@@ -1,10 +1,10 @@
 import { useState, useRef, useMemo, useCallback } from "react";
-import { Search, ScanBarcode, Trash2, ShoppingBag, Minus, Plus } from "lucide-react";
+import { Search, ScanBarcode, Trash2, ShoppingBag, AlertTriangle, TrendingUp, Layers } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
 import type { CatalogCategory, Product, CartItem } from "../types";
 import { UNCATEGORIZED_ID } from "../types";
-import { findProductByBarcode, generateId } from "../services/localDB";
+import { findProductByBarcode } from "../services/localDB";
 import QuickAddModal from "./QuickAddModal";
 import CartItemStrip from "./CartItemStrip";
 
@@ -21,23 +21,19 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
   const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
   const [quickAddBarcode, setQuickAddBarcode] = useState<string | null>(null);
   const [discount, setDiscount] = useState(0);
+  const [scannerActive, setScannerActive] = useState(false);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
 
-  const allProducts = useMemo(() => {
-    return categories.flatMap((cat) => cat.items);
-  }, [categories]);
+  const allProducts = useMemo(() => categories.flatMap((cat) => cat.items), [categories]);
 
   const filteredProducts = useMemo(() => {
     let prods = selectedCatId
       ? categories.find((c) => c.id === selectedCatId)?.items || []
       : allProducts;
-
     if (searchTerm.trim()) {
       const term = searchTerm.toLowerCase();
       prods = prods.filter(
-        (p) =>
-          p.name.toLowerCase().includes(term) ||
-          p.barcode?.includes(term)
+        (p) => p.name.toLowerCase().includes(term) || p.barcode?.includes(term)
       );
     }
     return prods;
@@ -56,6 +52,7 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
           qty: 1,
           barcode: found.product.barcode,
         });
+        setScannerActive(false);
       } else {
         setQuickAddBarcode(barcode.trim());
       }
@@ -82,32 +79,17 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
   };
 
   const handleQuickAddSave = (product: Product) => {
-    const updated = categories.map((cat) => {
-      if (cat.id === UNCATEGORIZED_ID) {
-        return { ...cat, items: [...cat.items, product] };
-      }
-      return cat;
-    });
+    const updated = categories.map((cat) =>
+      cat.id === UNCATEGORIZED_ID ? { ...cat, items: [...cat.items, product] } : cat
+    );
     onCategoriesChange(updated);
-    addItem({
-      productId: product.id,
-      name: product.name,
-      price: product.price,
-      cost: product.cost,
-      qty: 1,
-      barcode: product.barcode,
-    });
+    addItem({ productId: product.id, name: product.name, price: product.price, cost: product.cost, qty: 1, barcode: product.barcode });
     setQuickAddBarcode(null);
   };
 
   const handleCompleteSale = () => {
     if (items.length === 0) return;
-    onCompleteSale({
-      items: [...items],
-      total: total - discount,
-      profit: totalProfit - discount,
-      discount,
-    });
+    onCompleteSale({ items: [...items], total: total - discount, profit: totalProfit - discount, discount });
     clearCart();
     setDiscount(0);
   };
@@ -116,38 +98,75 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
 
   return (
     <div className="flex flex-col h-full pb-16" style={{ direction: "rtl" }}>
-      <div className="glass-card-strong border-b border-gold/20 px-4 py-3">
+
+      {/* ── Top Bar ── */}
+      <div className="glass-card-strong border-b border-gold/20 px-4 pt-3 pb-2">
         <div className="flex items-center justify-between mb-3">
           <h1 className="text-lg font-bold gold-text">{settings.storeName}</h1>
           <div className="flex items-center gap-2">
-            <div className="px-2 py-1 rounded-lg bg-gold/10 border border-gold/20">
-              <span className="text-[10px] text-muted-foreground">العناصر</span>
-              <span className="text-sm font-bold text-gold numeric mr-1">{itemCount}</span>
-            </div>
+            {itemCount > 0 && (
+              <div className="px-2.5 py-1 rounded-lg bg-gold/10 border border-gold/25 flex items-center gap-1.5">
+                <ShoppingBag size={12} className="text-gold" />
+                <span className="text-sm font-bold text-gold numeric">{itemCount}</span>
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="relative">
-          <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+        {/* ── Scanner Bar ── */}
+        <div
+          className={`relative flex items-center rounded-xl border transition-all duration-200 ${
+            scannerActive
+              ? "border-gold/60 shadow-[0_0_12px_rgba(212,175,55,0.25)] bg-gold/5"
+              : "border-gold/20 bg-white/5"
+          }`}
+        >
+          {/* scan icon / pulse */}
+          <button
+            onClick={() => {
+              setScannerActive(true);
+              barcodeInputRef.current?.focus();
+            }}
+            className={`flex items-center justify-center w-10 h-10 rounded-r-xl transition-colors ${
+              scannerActive ? "text-gold" : "text-muted-foreground"
+            }`}
+          >
+            <ScanBarcode size={18} strokeWidth={scannerActive ? 2.5 : 1.5} />
+          </button>
+
           <input
             ref={barcodeInputRef}
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             onKeyDown={handleSearchKeyDown}
-            placeholder="بحث أو مسح باركود..."
-            className="w-full bg-white/5 border border-gold/20 rounded-xl pr-10 pl-10 py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:outline-none focus:border-gold/40"
+            onFocus={() => setScannerActive(true)}
+            onBlur={() => { if (!searchTerm) setScannerActive(false); }}
+            placeholder={scannerActive ? "امسح الباركود أو ابحث..." : "بحث أو مسح باركود..."}
+            className="flex-1 bg-transparent py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:outline-none"
             dir="rtl"
           />
-          <button
-            onClick={() => barcodeInputRef.current?.focus()}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-gold"
-          >
-            <ScanBarcode size={16} />
-          </button>
+
+          {searchTerm && (
+            <button
+              onClick={() => {
+                handleBarcodeScan(searchTerm);
+              }}
+              className="flex items-center justify-center w-10 h-10 rounded-l-xl"
+            >
+              <Search size={16} className="text-gold" />
+            </button>
+          )}
         </div>
+
+        {scannerActive && (
+          <p className="text-[10px] text-gold/60 mt-1.5 px-1 animate-fade-in">
+            اضغط Enter أو زر البحث لمسح الباركود
+          </p>
+        )}
       </div>
 
+      {/* ── Category Pills ── */}
       <div className="flex gap-2 px-4 py-2 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
         <button
           onClick={() => setSelectedCatId(null)}
@@ -174,36 +193,100 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
         ))}
       </div>
 
+      {/* ── Product Grid ── */}
       <div className="flex-1 overflow-y-auto px-4 py-2">
         {filteredProducts.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-40 text-muted-foreground">
-            <Package size={32} className="mb-2 opacity-40" />
+            <Layers size={32} className="mb-2 opacity-30" />
             <p className="text-sm">لا توجد منتجات</p>
+            {searchTerm && (
+              <p className="text-[11px] mt-1 text-gold/50">
+                اضغط Enter لإضافة "{searchTerm}" كمنتج جديد
+              </p>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-            {filteredProducts.map((product) => (
-              <button
-                key={product.id}
-                onClick={() => handleAddProduct(product)}
-                className="glass-card rounded-xl p-3 text-right hover:border-gold/40 transition-all active:scale-95 group"
-              >
-                <p className="text-xs font-medium text-ivory truncate mb-1">{product.name}</p>
-                <p className="text-sm font-bold text-gold numeric">
-                  {product.price.toFixed(2)}
-                </p>
-                {product.stock <= product.stockAlert && product.stock > 0 && (
-                  <p className="text-[9px] text-amber-400 mt-0.5">مخزون منخفض</p>
-                )}
-                {product.stock === 0 && (
-                  <p className="text-[9px] text-red-400 mt-0.5">نفذ المخزون</p>
-                )}
-              </button>
-            ))}
+            {filteredProducts.map((product) => {
+              const isLowStock = product.stock > 0 && product.stock <= product.stockAlert;
+              const isOutOfStock = product.stock === 0;
+              const profitMargin = product.price > 0
+                ? Math.round(((product.price - product.cost) / product.price) * 100)
+                : 0;
+
+              return (
+                <button
+                  key={product.id}
+                  onClick={() => handleAddProduct(product)}
+                  className={`relative glass-card rounded-xl p-3 text-right transition-all duration-150 active:scale-95 group flex flex-col gap-1 ${
+                    isOutOfStock
+                      ? "opacity-50 cursor-not-allowed border-red-500/20"
+                      : "hover:border-gold/40"
+                  }`}
+                  disabled={isOutOfStock}
+                >
+                  {/* Stock badge */}
+                  {isLowStock && (
+                    <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                  )}
+                  {isOutOfStock && (
+                    <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-red-500" />
+                  )}
+
+                  {/* Product name */}
+                  <p className="text-xs font-semibold text-ivory leading-tight line-clamp-2">
+                    {product.name}
+                  </p>
+
+                  {/* Price */}
+                  <p className="text-base font-bold text-gold numeric leading-none">
+                    {product.price.toFixed(2)}
+                    <span className="text-[9px] font-normal text-gold/70 mr-0.5">{settings.currency}</span>
+                  </p>
+
+                  {/* Cost row */}
+                  {product.cost > 0 && (
+                    <div className="flex items-center gap-1">
+                      <TrendingUp size={9} className="text-green-400/70 shrink-0" />
+                      <span className="text-[9px] numeric text-muted-foreground">
+                        تكلفة: {product.cost.toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Stock */}
+                  <div className="flex items-center justify-between mt-0.5">
+                    <span className={`text-[9px] numeric font-medium ${
+                      isOutOfStock ? "text-red-400" : isLowStock ? "text-amber-400" : "text-muted-foreground"
+                    }`}>
+                      {isOutOfStock
+                        ? "نفذ المخزون"
+                        : isLowStock
+                        ? `⚠ ${product.stock} متبقي`
+                        : `مخزون: ${product.stock}`}
+                    </span>
+                    {profitMargin > 0 && (
+                      <span className="text-[9px] numeric text-green-400/80">
+                        {profitMargin}%
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Variants indicator */}
+                  {product.variants.length > 0 && (
+                    <div className="text-[9px] text-gold/50 flex items-center gap-0.5 mt-0.5">
+                      <span>•</span>
+                      <span>{product.variants.length} متغيرات</span>
+                    </div>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
 
+      {/* ── Cart & Checkout ── */}
       <div className="glass-card-strong border-t border-gold/20 px-4 py-3">
         {items.length > 0 && (
           <div className="max-h-36 overflow-y-auto mb-3 space-y-1" style={{ scrollbarWidth: "thin" }}>
@@ -226,9 +309,10 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
             />
           </div>
           <div className="text-left">
-            <span className="text-xs text-muted-foreground">الإجمالي</span>
+            <p className="text-[10px] text-muted-foreground">الإجمالي</p>
             <p className="text-xl font-bold text-gold numeric">
-              {finalTotal.toFixed(2)} <span className="text-xs">{settings.currency}</span>
+              {finalTotal.toFixed(2)}
+              <span className="text-xs font-normal mr-1">{settings.currency}</span>
             </p>
           </div>
         </div>
@@ -260,15 +344,5 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
         />
       )}
     </div>
-  );
-}
-
-function Package(props: { size: number; className?: string }) {
-  return (
-    <svg width={props.size} height={props.size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className={props.className}>
-      <path d="M12.89 1.45l8 4A2 2 0 0 1 22 7.24v9.53a2 2 0 0 1-1.11 1.79l-8 4a2 2 0 0 1-1.79 0l-8-4a2 2 0 0 1-1.1-1.8V7.24a2 2 0 0 1 1.11-1.79l8-4a2 2 0 0 1 1.78 0z"/>
-      <polyline points="2.32 6.16 12 11 21.68 6.16"/>
-      <line x1="12" y1="22.76" x2="12" y2="11"/>
-    </svg>
   );
 }

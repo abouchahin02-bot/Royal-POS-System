@@ -7,13 +7,14 @@ interface BottomNavProps {
   onNavigate: (view: ActiveView) => void;
 }
 
+// RTL display order: المنتجات | الفواتير | [المبيعات] | التقارير | المزيد
 const LEFT_ITEMS: { id: ActiveView; label: string; icon: typeof ShoppingCart }[] = [
-  { id: "reports", label: "التقارير", icon: BarChart3 },
   { id: "products", label: "المنتجات", icon: Package },
+  { id: "receipts", label: "الفواتير", icon: Receipt },
 ];
 
 const RIGHT_ITEMS: { id: ActiveView; label: string; icon: typeof ShoppingCart }[] = [
-  { id: "receipts", label: "الفواتير", icon: Receipt },
+  { id: "reports", label: "التقارير", icon: BarChart3 },
   { id: "more", label: "المزيد", icon: MoreHorizontal },
 ];
 
