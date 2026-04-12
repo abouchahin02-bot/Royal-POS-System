@@ -1,0 +1,92 @@
+export interface ProductVariant {
+  id: string;
+  name: string;
+  price: number;
+  cost: number;
+  stock: number;
+  barcode?: string;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  barcode?: string;
+  price: number;
+  cost: number;
+  stock: number;
+  stockAlert: number;
+  categoryId: string;
+  variants: ProductVariant[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CatalogCategory {
+  id: string;
+  name: string;
+  icon?: string;
+  items: Product[];
+}
+
+export interface CartItem {
+  productId: string;
+  variantId?: string;
+  name: string;
+  price: number;
+  cost: number;
+  qty: number;
+  barcode?: string;
+}
+
+export interface Receipt {
+  id: string;
+  items: CartItem[];
+  total: number;
+  profit: number;
+  discount: number;
+  customerName?: string;
+  createdAt: number;
+}
+
+export interface AppSettings {
+  fontFamily: "cairo" | "tajawal";
+  fontSize: number;
+  storeName: string;
+  currency: string;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  fontFamily: "cairo",
+  fontSize: 14,
+  storeName: "Royal POS",
+  currency: "ج.م",
+};
+
+export const UNCATEGORIZED_ID = "uncategorized";
+export const UNCATEGORIZED_CATEGORY: CatalogCategory = {
+  id: UNCATEGORIZED_ID,
+  name: "منتجات غير مصنفة",
+  icon: "🆕",
+  items: [],
+};
+
+export const SEED_CATEGORIES: CatalogCategory[] = [
+  {
+    id: "drinks",
+    name: "مشروبات",
+    icon: "🥤",
+    items: [],
+  },
+  {
+    id: "food",
+    name: "طعام",
+    icon: "🍔",
+    items: [],
+  },
+  {
+    id: "snacks",
+    name: "وجبات خفيفة",
+    icon: "🍫",
+    items: [],
+  },
+];

@@ -1,0 +1,135 @@
+import { useMemo } from "react";
+import { TrendingUp, DollarSign, ShoppingCart, Package, Calendar } from "lucide-react";
+import type { Receipt, CatalogCategory } from "../types";
+import { useSettings } from "../context/SettingsContext";
+
+interface ReportsPageProps {
+  receipts: Receipt[];
+  categories: CatalogCategory[];
+}
+
+export default function ReportsPage({ receipts, categories }: ReportsPageProps) {
+  const { settings } = useSettings();
+
+  const stats = useMemo(() => {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const weekStart = todayStart - 7 * 86400000;
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+
+    const todayReceipts = receipts.filter((r) => r.createdAt >= todayStart);
+    const weekReceipts = receipts.filter((r) => r.createdAt >= weekStart);
+    const monthReceipts = receipts.filter((r) => r.createdAt >= monthStart);
+
+    const totalRevenue = receipts.reduce((s, r) => s + r.total, 0);
+    const totalProfit = receipts.reduce((s, r) => s + r.profit, 0);
+    const todayRevenue = todayReceipts.reduce((s, r) => s + r.total, 0);
+    const todayProfit = todayReceipts.reduce((s, r) => s + r.profit, 0);
+    const weekRevenue = weekReceipts.reduce((s, r) => s + r.total, 0);
+    const monthRevenue = monthReceipts.reduce((s, r) => s + r.total, 0);
+
+    const productSales: Record<string, { name: string; qty: number; revenue: number }> = {};
+    for (const r of receipts) {
+      for (const item of r.items) {
+        const key = item.productId;
+        if (!productSales[key]) {
+          productSales[key] = { name: item.name, qty: 0, revenue: 0 };
+        }
+        productSales[key].qty += item.qty;
+        productSales[key].revenue += item.qty * item.price;
+      }
+    }
+    const topProducts = Object.values(productSales).sort((a, b) => b.revenue - a.revenue).slice(0, 5);
+
+    const totalProducts = categories.reduce((s, c) => s + c.items.length, 0);
+    const lowStock = categories.flatMap((c) => c.items).filter((p) => p.stock <= p.stockAlert && p.stock > 0).length;
+    const outOfStock = categories.flatMap((c) => c.items).filter((p) => p.stock === 0).length;
+
+    return {
+      totalRevenue, totalProfit, todayRevenue, todayProfit,
+      weekRevenue, monthRevenue, todayCount: todayReceipts.length,
+      totalCount: receipts.length, topProducts, totalProducts, lowStock, outOfStock,
+    };
+  }, [receipts, categories]);
+
+  return (
+    <div className="flex flex-col h-full pb-16" dir="rtl">
+      <div className="glass-card-strong border-b border-gold/20 px-4 py-3">
+        <h1 className="text-lg font-bold gold-text">التقارير</h1>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+        <div className="grid grid-cols-2 gap-2">
+          <StatCard icon={DollarSign} label="مبيعات اليوم" value={`${stats.todayRevenue.toFixed(2)} ${settings.currency}`} />
+          <StatCard icon={TrendingUp} label="ربح اليوم" value={`${stats.todayProfit.toFixed(2)} ${settings.currency}`} accent />
+          <StatCard icon={ShoppingCart} label="فواتير اليوم" value={stats.todayCount.toString()} />
+          <StatCard icon={Calendar} label="مبيعات الأسبوع" value={`${stats.weekRevenue.toFixed(2)} ${settings.currency}`} />
+        </div>
+
+        <div className="glass-card rounded-xl p-4">
+          <h3 className="text-sm font-semibold text-gold mb-3">ملخص عام</h3>
+          <div className="space-y-2">
+            <InfoRow label="إجمالي المبيعات" value={`${stats.totalRevenue.toFixed(2)} ${settings.currency}`} />
+            <InfoRow label="إجمالي الأرباح" value={`${stats.totalProfit.toFixed(2)} ${settings.currency}`} />
+            <InfoRow label="مبيعات الشهر" value={`${stats.monthRevenue.toFixed(2)} ${settings.currency}`} />
+            <InfoRow label="عدد الفواتير الكلي" value={stats.totalCount.toString()} />
+          </div>
+        </div>
+
+        <div className="glass-card rounded-xl p-4">
+          <h3 className="text-sm font-semibold text-gold mb-3">المنتجات الأكثر مبيعا</h3>
+          {stats.topProducts.length === 0 ? (
+            <p className="text-xs text-muted-foreground">لا توجد بيانات بعد</p>
+          ) : (
+            <div className="space-y-2">
+              {stats.topProducts.map((p, i) => (
+                <div key={i} className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full gold-gradient flex items-center justify-center text-[10px] text-black font-bold">{i + 1}</span>
+                    <span className="text-xs text-ivory truncate max-w-[140px]">{p.name}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-xs font-bold text-gold numeric">{p.revenue.toFixed(2)}</span>
+                    <span className="text-[10px] text-muted-foreground numeric mr-1">({p.qty}x)</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="glass-card rounded-xl p-4">
+          <h3 className="text-sm font-semibold text-gold mb-3">حالة المخزون</h3>
+          <div className="space-y-2">
+            <InfoRow label="إجمالي المنتجات" value={stats.totalProducts.toString()} />
+            <InfoRow label="مخزون منخفض" value={stats.lowStock.toString()} warn={stats.lowStock > 0} />
+            <InfoRow label="نفذ المخزون" value={stats.outOfStock.toString()} warn={stats.outOfStock > 0} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StatCard({ icon: Icon, label, value, accent }: { icon: typeof DollarSign; label: string; value: string; accent?: boolean }) {
+  return (
+    <div className="glass-card rounded-xl p-3 gold-glow animate-slide-up">
+      <div className="flex items-center gap-2 mb-2">
+        <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${accent ? "bg-green-500/10" : "bg-gold/10"}`}>
+          <Icon size={14} className={accent ? "text-green-400" : "text-gold"} />
+        </div>
+      </div>
+      <p className="text-[10px] text-muted-foreground">{label}</p>
+      <p className="text-sm font-bold text-ivory numeric mt-0.5">{value}</p>
+    </div>
+  );
+}
+
+function InfoRow({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+  return (
+    <div className="flex items-center justify-between py-1">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className={`text-xs font-medium numeric ${warn ? "text-amber-400" : "text-ivory"}`}>{value}</span>
+    </div>
+  );
+}

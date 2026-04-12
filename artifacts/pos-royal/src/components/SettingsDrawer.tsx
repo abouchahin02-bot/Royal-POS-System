@@ -1,0 +1,116 @@
+import { X, Type, Maximize2, Store } from "lucide-react";
+import { useSettings } from "../context/SettingsContext";
+
+interface SettingsDrawerProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export default function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
+  const { settings, updateSettings } = useSettings();
+
+  return (
+    <>
+      {open && (
+        <div
+          className="fixed inset-0 bg-black/60 z-[60] animate-fade-in"
+          onClick={onClose}
+        />
+      )}
+      <div
+        className={`fixed top-0 right-0 h-full w-[300px] max-w-[85vw] z-[70] glass-card-strong border-l border-gold/30 transition-transform duration-300 ease-out ${
+          open ? "translate-x-0" : "translate-x-full"
+        }`}
+        style={{ direction: "rtl" }}
+      >
+        <div className="flex items-center justify-between p-4 border-b border-gold/20">
+          <h2 className="text-lg font-bold gold-text">الإعدادات</h2>
+          <button
+            onClick={onClose}
+            className="p-2 rounded-lg hover:bg-white/5 text-muted-foreground"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-6 overflow-y-auto h-[calc(100%-64px)]">
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-gold">
+              <Store size={16} />
+              <span className="text-sm font-semibold">اسم المتجر</span>
+            </div>
+            <input
+              type="text"
+              value={settings.storeName}
+              onChange={(e) => updateSettings({ storeName: e.target.value })}
+              className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2 text-sm text-ivory focus:outline-none focus:border-gold/50"
+              dir="rtl"
+            />
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-gold">
+              <span className="text-sm font-semibold">العملة</span>
+            </div>
+            <input
+              type="text"
+              value={settings.currency}
+              onChange={(e) => updateSettings({ currency: e.target.value })}
+              className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2 text-sm text-ivory focus:outline-none focus:border-gold/50"
+              dir="rtl"
+            />
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-gold">
+              <Type size={16} />
+              <span className="text-sm font-semibold">نوع الخط</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {(["cairo", "tajawal"] as const).map((font) => (
+                <button
+                  key={font}
+                  onClick={() => updateSettings({ fontFamily: font })}
+                  className={`py-2.5 px-3 rounded-lg text-sm transition-all border ${
+                    settings.fontFamily === font
+                      ? "border-gold bg-gold/10 text-gold"
+                      : "border-white/10 bg-white/5 text-muted-foreground hover:border-gold/30"
+                  }`}
+                  style={{
+                    fontFamily: font === "cairo" ? '"Cairo", sans-serif' : '"Tajawal", sans-serif',
+                  }}
+                >
+                  {font === "cairo" ? "Cairo" : "Tajawal"}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-gold">
+                <Maximize2 size={16} />
+                <span className="text-sm font-semibold">حجم الخط</span>
+              </div>
+              <span className="text-xs numeric text-muted-foreground">{settings.fontSize}px</span>
+            </div>
+            <input
+              type="range"
+              min={12}
+              max={20}
+              step={1}
+              value={settings.fontSize}
+              onChange={(e) => updateSettings({ fontSize: Number(e.target.value) })}
+              className="w-full accent-gold h-1.5"
+            />
+            <div className="flex justify-between text-[10px] text-muted-foreground numeric">
+              <span>12</span>
+              <span>16</span>
+              <span>20</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}

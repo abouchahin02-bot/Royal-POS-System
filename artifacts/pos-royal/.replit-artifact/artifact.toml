@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Royal POS"
+version = "1.0.0"
+id = "artifacts/pos-royal"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 23680
+
+[services.development]
+run = "pnpm --filter @workspace/pos-royal run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/pos-royal", "run", "build" ]
+publicDir = "artifacts/pos-royal/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23680"
+BASE_PATH = "/"

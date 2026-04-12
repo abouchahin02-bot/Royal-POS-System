@@ -1,0 +1,105 @@
+import { useState } from "react";
+import { X, Plus } from "lucide-react";
+import type { Product } from "../types";
+import { UNCATEGORIZED_ID } from "../types";
+import { generateId } from "../services/localDB";
+
+interface QuickAddModalProps {
+  barcode: string;
+  onSave: (product: Product) => void;
+  onClose: () => void;
+}
+
+export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModalProps) {
+  const [name, setName] = useState("");
+  const [price, setPrice] = useState("");
+  const [cost, setCost] = useState("");
+
+  const handleSave = () => {
+    if (!name.trim() || !price) return;
+    const product: Product = {
+      id: generateId(),
+      name: name.trim(),
+      barcode,
+      price: parseFloat(price) || 0,
+      cost: parseFloat(cost) || 0,
+      stock: 0,
+      stockAlert: 5,
+      categoryId: UNCATEGORIZED_ID,
+      variants: [],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    onSave(product);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 animate-fade-in">
+      <div className="absolute inset-0 bg-black/70" onClick={onClose} />
+      <div className="relative glass-card-strong rounded-2xl w-full max-w-sm p-6 animate-slide-up">
+        <div className="flex items-center justify-between mb-5">
+          <h3 className="text-lg font-bold gold-text">إضافة منتج جديد</h3>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="mb-3 px-3 py-2 rounded-lg bg-gold/10 border border-gold/20">
+          <span className="text-[10px] text-muted-foreground">الباركود</span>
+          <p className="text-sm numeric text-gold font-medium" dir="ltr">{barcode}</p>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label className="text-xs text-muted-foreground mb-1 block">اسم المنتج</label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="أدخل اسم المنتج"
+              className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:outline-none focus:border-gold/50"
+              autoFocus
+              dir="rtl"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs text-muted-foreground mb-1 block">سعر البيع</label>
+              <input
+                type="number"
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+                placeholder="0.00"
+                className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/50"
+                dir="ltr"
+                step="0.01"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-muted-foreground mb-1 block">التكلفة</label>
+              <input
+                type="number"
+                value={cost}
+                onChange={(e) => setCost(e.target.value)}
+                placeholder="0.00"
+                className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/50"
+                dir="ltr"
+                step="0.01"
+              />
+            </div>
+          </div>
+        </div>
+
+        <button
+          onClick={handleSave}
+          disabled={!name.trim() || !price}
+          className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+        >
+          <Plus size={16} />
+          حفظ وإضافة للسلة
+        </button>
+      </div>
+    </div>
+  );
+}

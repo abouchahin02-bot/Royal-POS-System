@@ -16,6 +16,23 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - **API codegen**: Orval (from OpenAPI spec)
 - **Build**: esbuild (CJS bundle)
 
+## Artifacts
+
+### Royal POS (`artifacts/pos-royal`)
+- **Type**: React + Vite web app (frontend-only POS)
+- **Theme**: Royal Gold (#d4af37) on Deep Black (#000000) with glassmorphism cards
+- **Direction**: RTL Arabic
+- **Storage**: localStorage (no backend needed)
+- **Features**:
+  - Sales page with barcode scanning, product grid, inline cart editing
+  - Smart Scanner: unknown barcodes trigger Quick Add Modal → saves to uncategorized
+  - Products page with full CRUD (Cost, Price, Stock, Alert, Variants)
+  - Receipts page with expandable strips and inline qty/price editing
+  - Reports/analytics dashboard
+  - Settings drawer (hidden behind golden arrow) with font selection (Cairo/Tajawal) and size slider
+  - Data export/import (JSON backup)
+- **Fonts**: Cairo, Tajawal (selectable), Inter (numeric)
+
 ## Key Commands
 
 - `pnpm run typecheck` — full typecheck across all packages

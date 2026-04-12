@@ -1,0 +1,366 @@
+import { useState } from "react";
+import { Plus, Search, Edit2, Trash2, X, Check, ChevronDown, AlertTriangle } from "lucide-react";
+import type { CatalogCategory, Product, ProductVariant } from "../types";
+import { generateId } from "../services/localDB";
+import { useSettings } from "../context/SettingsContext";
+
+interface ProductsPageProps {
+  categories: CatalogCategory[];
+  onCategoriesChange: (cats: CatalogCategory[]) => void;
+}
+
+export default function ProductsPage({ categories, onCategoriesChange }: ProductsPageProps) {
+  const { settings } = useSettings();
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [showAddCat, setShowAddCat] = useState(false);
+  const [newCatName, setNewCatName] = useState("");
+
+  const allProducts = categories.flatMap((c) => c.items);
+  const filtered = (selectedCatId ? categories.find((c) => c.id === selectedCatId)?.items || [] : allProducts)
+    .filter((p) => !searchTerm || p.name.toLowerCase().includes(searchTerm.toLowerCase()) || p.barcode?.includes(searchTerm));
+
+  const handleDeleteProduct = (productId: string) => {
+    onCategoriesChange(
+      categories.map((c) => ({
+        ...c,
+        items: c.items.filter((i) => i.id !== productId),
+      }))
+    );
+  };
+
+  const handleSaveProduct = (product: Product) => {
+    const exists = categories.some((c) => c.items.some((i) => i.id === product.id));
+    if (exists) {
+      onCategoriesChange(
+        categories.map((c) => ({
+          ...c,
+          items: c.items.map((i) => (i.id === product.id ? { ...product, updatedAt: Date.now() } : i)),
+        }))
+      );
+    } else {
+      onCategoriesChange(
+        categories.map((c) => {
+          if (c.id === product.categoryId) {
+            return { ...c, items: [...c.items, product] };
+          }
+          return c;
+        })
+      );
+    }
+    setEditingProduct(null);
+    setShowAddModal(false);
+  };
+
+  const handleAddCategory = () => {
+    if (!newCatName.trim()) return;
+    onCategoriesChange([...categories, { id: generateId(), name: newCatName.trim(), items: [] }]);
+    setNewCatName("");
+    setShowAddCat(false);
+  };
+
+  return (
+    <div className="flex flex-col h-full pb-16" dir="rtl">
+      <div className="glass-card-strong border-b border-gold/20 px-4 py-3">
+        <div className="flex items-center justify-between mb-3">
+          <h1 className="text-lg font-bold gold-text">المنتجات</h1>
+          <div className="flex gap-2">
+            <button
+              onClick={() => setShowAddCat(true)}
+              className="px-3 py-1.5 rounded-lg bg-white/5 border border-gold/20 text-xs text-gold"
+            >
+              + فئة
+            </button>
+            <button
+              onClick={() => {
+                setEditingProduct(null);
+                setShowAddModal(true);
+              }}
+              className="px-3 py-1.5 rounded-lg gold-gradient text-black text-xs font-bold flex items-center gap-1"
+            >
+              <Plus size={14} /> منتج
+            </button>
+          </div>
+        </div>
+        <div className="relative">
+          <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="بحث في المنتجات..."
+            className="w-full bg-white/5 border border-gold/20 rounded-xl pr-10 pl-4 py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:outline-none focus:border-gold/40"
+          />
+        </div>
+      </div>
+
+      <div className="flex gap-2 px-4 py-2 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
+        <button
+          onClick={() => setSelectedCatId(null)}
+          className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+            !selectedCatId ? "gold-gradient text-black" : "bg-white/5 text-muted-foreground border border-white/10"
+          }`}
+        >
+          الكل ({allProducts.length})
+        </button>
+        {categories.map((c) => (
+          <button
+            key={c.id}
+            onClick={() => setSelectedCatId(c.id)}
+            className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+              selectedCatId === c.id ? "gold-gradient text-black" : "bg-white/5 text-muted-foreground border border-white/10"
+            }`}
+          >
+            {c.icon} {c.name} ({c.items.length})
+          </button>
+        ))}
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-4 py-2 space-y-2">
+        {filtered.map((product) => (
+          <div key={product.id} className="glass-card rounded-xl p-3 animate-slide-up">
+            <div className="flex items-start justify-between">
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-ivory truncate">{product.name}</p>
+                {product.barcode && (
+                  <p className="text-[10px] text-muted-foreground numeric mt-0.5" dir="ltr">{product.barcode}</p>
+                )}
+              </div>
+              <div className="flex gap-1 shrink-0 mr-2">
+                <button
+                  onClick={() => { setEditingProduct(product); setShowAddModal(true); }}
+                  className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground"
+                >
+                  <Edit2 size={14} />
+                </button>
+                <button
+                  onClick={() => handleDeleteProduct(product.id)}
+                  className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-400/60"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 mt-2 text-[11px]">
+              <span className="text-muted-foreground">تكلفة: <span className="numeric text-ivory">{product.cost.toFixed(2)}</span></span>
+              <span className="text-muted-foreground">سعر: <span className="numeric text-gold font-bold">{product.price.toFixed(2)}</span></span>
+              <span className={`${product.stock <= product.stockAlert ? "text-amber-400" : "text-muted-foreground"}`}>
+                مخزون: <span className="numeric">{product.stock}</span>
+                {product.stock <= product.stockAlert && <AlertTriangle size={10} className="inline mr-1" />}
+              </span>
+            </div>
+            {product.variants.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1">
+                {product.variants.map((v) => (
+                  <span key={v.id} className="px-2 py-0.5 rounded-md bg-gold/10 border border-gold/15 text-[10px] text-gold">
+                    {v.name}: <span className="numeric">{v.price.toFixed(2)}</span>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {(showAddModal || editingProduct) && (
+        <ProductEditModal
+          product={editingProduct}
+          categories={categories}
+          onSave={handleSaveProduct}
+          onClose={() => { setEditingProduct(null); setShowAddModal(false); }}
+          currency={settings.currency}
+        />
+      )}
+
+      {showAddCat && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 animate-fade-in">
+          <div className="absolute inset-0 bg-black/70" onClick={() => setShowAddCat(false)} />
+          <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 animate-slide-up">
+            <h3 className="text-base font-bold gold-text mb-4">إضافة فئة</h3>
+            <input
+              type="text"
+              value={newCatName}
+              onChange={(e) => setNewCatName(e.target.value)}
+              placeholder="اسم الفئة"
+              className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory focus:outline-none focus:border-gold/50 mb-4"
+              autoFocus
+            />
+            <button onClick={handleAddCategory} className="w-full py-2.5 rounded-xl gold-gradient text-black font-bold text-sm">
+              إضافة
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProductEditModal({
+  product,
+  categories,
+  onSave,
+  onClose,
+  currency,
+}: {
+  product: Product | null;
+  categories: CatalogCategory[];
+  onSave: (p: Product) => void;
+  onClose: () => void;
+  currency: string;
+}) {
+  const [name, setName] = useState(product?.name || "");
+  const [barcode, setBarcode] = useState(product?.barcode || "");
+  const [price, setPrice] = useState(product?.price?.toString() || "");
+  const [cost, setCost] = useState(product?.cost?.toString() || "");
+  const [stock, setStock] = useState(product?.stock?.toString() || "0");
+  const [stockAlert, setStockAlert] = useState(product?.stockAlert?.toString() || "5");
+  const [categoryId, setCategoryId] = useState(product?.categoryId || categories[0]?.id || "");
+  const [variants, setVariants] = useState<ProductVariant[]>(product?.variants || []);
+  const [showVariantForm, setShowVariantForm] = useState(false);
+  const [vName, setVName] = useState("");
+  const [vPrice, setVPrice] = useState("");
+  const [vCost, setVCost] = useState("");
+  const [vStock, setVStock] = useState("0");
+
+  const handleSave = () => {
+    if (!name.trim() || !price) return;
+    onSave({
+      id: product?.id || generateId(),
+      name: name.trim(),
+      barcode: barcode.trim() || undefined,
+      price: parseFloat(price) || 0,
+      cost: parseFloat(cost) || 0,
+      stock: parseInt(stock) || 0,
+      stockAlert: parseInt(stockAlert) || 5,
+      categoryId,
+      variants,
+      createdAt: product?.createdAt || Date.now(),
+      updatedAt: Date.now(),
+    });
+  };
+
+  const addVariant = () => {
+    if (!vName.trim()) return;
+    setVariants([...variants, {
+      id: generateId(),
+      name: vName.trim(),
+      price: parseFloat(vPrice) || 0,
+      cost: parseFloat(vCost) || 0,
+      stock: parseInt(vStock) || 0,
+    }]);
+    setVName(""); setVPrice(""); setVCost(""); setVStock("0");
+    setShowVariantForm(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center animate-fade-in">
+      <div className="absolute inset-0 bg-black/70" onClick={onClose} />
+      <div className="relative glass-card-strong rounded-t-2xl sm:rounded-2xl w-full max-w-md max-h-[85vh] overflow-y-auto animate-slide-up">
+        <div className="sticky top-0 glass-card-strong border-b border-gold/20 px-5 py-4 flex items-center justify-between z-10">
+          <h3 className="text-base font-bold gold-text">{product ? "تعديل المنتج" : "إضافة منتج"}</h3>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          <Field label="اسم المنتج" value={name} onChange={setName} autoFocus />
+          <Field label="الباركود" value={barcode} onChange={setBarcode} dir="ltr" />
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="التكلفة" value={cost} onChange={setCost} type="number" dir="ltr" />
+            <Field label="سعر البيع" value={price} onChange={setPrice} type="number" dir="ltr" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="المخزون" value={stock} onChange={setStock} type="number" dir="ltr" />
+            <Field label="تنبيه المخزون" value={stockAlert} onChange={setStockAlert} type="number" dir="ltr" />
+          </div>
+
+          <div>
+            <label className="text-xs text-muted-foreground mb-1 block">الفئة</label>
+            <select
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+              className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory focus:outline-none focus:border-gold/50 appearance-none"
+            >
+              {categories.map((c) => (
+                <option key={c.id} value={c.id} className="bg-black text-ivory">{c.icon} {c.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs text-muted-foreground">المتغيرات ({variants.length})</span>
+              <button onClick={() => setShowVariantForm(true)} className="text-xs text-gold">+ إضافة</button>
+            </div>
+            {variants.map((v, i) => (
+              <div key={v.id} className="flex items-center gap-2 mb-1.5 bg-white/3 rounded-lg px-2.5 py-1.5">
+                <span className="text-xs text-ivory flex-1">{v.name}</span>
+                <span className="text-[10px] numeric text-gold">{v.price.toFixed(2)}</span>
+                <button onClick={() => setVariants(variants.filter((_, j) => j !== i))} className="text-red-400/60 p-0.5">
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
+            {showVariantForm && (
+              <div className="glass-card rounded-lg p-3 mt-2 space-y-2 animate-slide-up">
+                <Field label="اسم المتغير" value={vName} onChange={setVName} autoFocus />
+                <div className="grid grid-cols-3 gap-2">
+                  <Field label="السعر" value={vPrice} onChange={setVPrice} type="number" dir="ltr" />
+                  <Field label="التكلفة" value={vCost} onChange={setVCost} type="number" dir="ltr" />
+                  <Field label="المخزون" value={vStock} onChange={setVStock} type="number" dir="ltr" />
+                </div>
+                <button onClick={addVariant} className="w-full py-2 rounded-lg bg-gold/10 border border-gold/20 text-xs text-gold font-medium">
+                  إضافة المتغير
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="sticky bottom-0 glass-card-strong border-t border-gold/20 p-4">
+          <button
+            onClick={handleSave}
+            disabled={!name.trim() || !price}
+            className="w-full py-3 rounded-xl gold-gradient text-black font-bold text-sm disabled:opacity-40 transition-opacity"
+          >
+            {product ? "حفظ التعديلات" : "إضافة المنتج"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  type = "text",
+  dir = "rtl",
+  autoFocus,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  type?: string;
+  dir?: string;
+  autoFocus?: boolean;
+}) {
+  return (
+    <div>
+      <label className="text-xs text-muted-foreground mb-1 block">{label}</label>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={`w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory focus:outline-none focus:border-gold/50 ${type === "number" ? "numeric" : ""}`}
+        dir={dir}
+        autoFocus={autoFocus}
+        step={type === "number" ? "0.01" : undefined}
+      />
+    </div>
+  );
+}
