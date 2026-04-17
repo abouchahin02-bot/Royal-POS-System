@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Plus, Search, Edit2, Trash2, X, Check, ChevronDown, AlertTriangle } from "lucide-react";
+import { Plus, Search, Edit2, Trash2, X, ScanBarcode, AlertTriangle } from "lucide-react";
 import type { CatalogCategory, Product, ProductVariant } from "../types";
 import { generateId } from "../services/localDB";
 import { useSettings } from "../context/SettingsContext";
+import CameraScanner from "./CameraScanner";
 
 interface ProductsPageProps {
   categories: CatalogCategory[];
@@ -23,32 +24,15 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
     .filter((p) => !searchTerm || p.name.toLowerCase().includes(searchTerm.toLowerCase()) || p.barcode?.includes(searchTerm));
 
   const handleDeleteProduct = (productId: string) => {
-    onCategoriesChange(
-      categories.map((c) => ({
-        ...c,
-        items: c.items.filter((i) => i.id !== productId),
-      }))
-    );
+    onCategoriesChange(categories.map((c) => ({ ...c, items: c.items.filter((i) => i.id !== productId) })));
   };
 
   const handleSaveProduct = (product: Product) => {
     const exists = categories.some((c) => c.items.some((i) => i.id === product.id));
     if (exists) {
-      onCategoriesChange(
-        categories.map((c) => ({
-          ...c,
-          items: c.items.map((i) => (i.id === product.id ? { ...product, updatedAt: Date.now() } : i)),
-        }))
-      );
+      onCategoriesChange(categories.map((c) => ({ ...c, items: c.items.map((i) => (i.id === product.id ? { ...product, updatedAt: Date.now() } : i)) })));
     } else {
-      onCategoriesChange(
-        categories.map((c) => {
-          if (c.id === product.categoryId) {
-            return { ...c, items: [...c.items, product] };
-          }
-          return c;
-        })
-      );
+      onCategoriesChange(categories.map((c) => c.id === product.categoryId ? { ...c, items: [...c.items, product] } : c));
     }
     setEditingProduct(null);
     setShowAddModal(false);
@@ -63,6 +47,7 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
 
   return (
     <div className="flex flex-col h-full pb-16" dir="rtl">
+      {/* Header */}
       <div className="glass-card-strong border-b border-gold/20 px-4 py-3">
         <div className="flex items-center justify-between mb-3">
           <h1 className="text-lg font-bold gold-text">المنتجات</h1>
@@ -74,10 +59,7 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
               + فئة
             </button>
             <button
-              onClick={() => {
-                setEditingProduct(null);
-                setShowAddModal(true);
-              }}
+              onClick={() => { setEditingProduct(null); setShowAddModal(true); }}
               className="px-3 py-1.5 rounded-lg gold-gradient text-black text-xs font-bold flex items-center gap-1"
             >
               <Plus size={14} /> منتج
@@ -96,6 +78,7 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
         </div>
       </div>
 
+      {/* Category filter */}
       <div className="flex gap-2 px-4 py-2 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
         <button
           onClick={() => setSelectedCatId(null)}
@@ -118,9 +101,10 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
         ))}
       </div>
 
+      {/* Product list */}
       <div className="flex-1 overflow-y-auto px-4 py-2 space-y-2">
         {filtered.map((product) => (
-          <div key={product.id} className="glass-card rounded-xl p-3 animate-slide-up">
+          <div key={product.id} className="glass-card rounded-xl p-3">
             <div className="flex items-start justify-between">
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-ivory truncate">{product.name}</p>
@@ -146,7 +130,7 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
             <div className="flex items-center gap-3 mt-2 text-[11px]">
               <span className="text-muted-foreground">تكلفة: <span className="numeric text-ivory">{product.cost.toFixed(2)}</span></span>
               <span className="text-muted-foreground">سعر: <span className="numeric text-gold font-bold">{product.price.toFixed(2)}</span></span>
-              <span className={`${product.stock <= product.stockAlert ? "text-amber-400" : "text-muted-foreground"}`}>
+              <span className={product.stock <= product.stockAlert ? "text-amber-400" : "text-muted-foreground"}>
                 مخزون: <span className="numeric">{product.stock}</span>
                 {product.stock <= product.stockAlert && <AlertTriangle size={10} className="inline mr-1" />}
               </span>
@@ -164,6 +148,7 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
         ))}
       </div>
 
+      {/* Product Edit/Add Modal */}
       {(showAddModal || editingProduct) && (
         <ProductEditModal
           product={editingProduct}
@@ -174,6 +159,7 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
         />
       )}
 
+      {/* Add Category Modal */}
       {showAddCat && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 animate-fade-in">
           <div className="absolute inset-0 bg-black/70" onClick={() => setShowAddCat(false)} />
@@ -196,6 +182,12 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
     </div>
   );
 }
+
+// ─────────────────────────────────────────────
+// Product Edit Modal (with camera scanner)
+// scannerTarget: "product" = product barcode, "new-variant" = new variant form barcode, number = existing variant index, null = closed
+// ─────────────────────────────────────────────
+type ScanTarget = "product" | "new-variant" | number | null;
 
 function ProductEditModal({
   product,
@@ -220,9 +212,26 @@ function ProductEditModal({
   const [variants, setVariants] = useState<ProductVariant[]>(product?.variants || []);
   const [showVariantForm, setShowVariantForm] = useState(false);
   const [vName, setVName] = useState("");
+  const [vBarcode, setVBarcode] = useState("");
   const [vPrice, setVPrice] = useState("");
   const [vCost, setVCost] = useState("");
   const [vStock, setVStock] = useState("0");
+
+  // Camera scanner state
+  const [scannerTarget, setScannerTarget] = useState<ScanTarget>(null);
+
+  const handleScanDetected = (code: string) => {
+    if (scannerTarget === "product") {
+      setBarcode(code);
+    } else if (scannerTarget === "new-variant") {
+      setVBarcode(code);
+    } else if (typeof scannerTarget === "number") {
+      setVariants((prev) =>
+        prev.map((v, i) => (i === scannerTarget ? { ...v, barcode: code } : v))
+      );
+    }
+    setScannerTarget(null);
+  };
 
   const handleSave = () => {
     if (!name.trim() || !price) return;
@@ -243,97 +252,208 @@ function ProductEditModal({
 
   const addVariant = () => {
     if (!vName.trim()) return;
-    setVariants([...variants, {
-      id: generateId(),
-      name: vName.trim(),
-      price: parseFloat(vPrice) || 0,
-      cost: parseFloat(vCost) || 0,
-      stock: parseInt(vStock) || 0,
-    }]);
-    setVName(""); setVPrice(""); setVCost(""); setVStock("0");
+    setVariants([
+      ...variants,
+      {
+        id: generateId(),
+        name: vName.trim(),
+        barcode: vBarcode.trim() || undefined,
+        price: parseFloat(vPrice) || 0,
+        cost: parseFloat(vCost) || 0,
+        stock: parseInt(vStock) || 0,
+      },
+    ]);
+    setVName(""); setVBarcode(""); setVPrice(""); setVCost(""); setVStock("0");
     setShowVariantForm(false);
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center animate-fade-in">
-      <div className="absolute inset-0 bg-black/70" onClick={onClose} />
-      <div className="relative glass-card-strong rounded-t-2xl sm:rounded-2xl w-full max-w-md max-h-[85vh] overflow-y-auto animate-slide-up">
-        <div className="sticky top-0 glass-card-strong border-b border-gold/20 px-5 py-4 flex items-center justify-between z-10">
-          <h3 className="text-base font-bold gold-text">{product ? "تعديل المنتج" : "إضافة منتج"}</h3>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground">
-            <X size={18} />
-          </button>
-        </div>
-
-        <div className="p-5 space-y-4">
-          <Field label="اسم المنتج" value={name} onChange={setName} autoFocus />
-          <Field label="الباركود" value={barcode} onChange={setBarcode} dir="ltr" />
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="التكلفة" value={cost} onChange={setCost} type="number" dir="ltr" />
-            <Field label="سعر البيع" value={price} onChange={setPrice} type="number" dir="ltr" />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="المخزون" value={stock} onChange={setStock} type="number" dir="ltr" />
-            <Field label="تنبيه المخزون" value={stockAlert} onChange={setStockAlert} type="number" dir="ltr" />
+    <>
+      <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center animate-fade-in">
+        <div className="absolute inset-0 bg-black/70" onClick={onClose} />
+        <div className="relative glass-card-strong rounded-t-2xl sm:rounded-2xl w-full max-w-md max-h-[85vh] overflow-y-auto animate-slide-up">
+          {/* Modal Header */}
+          <div className="sticky top-0 glass-card-strong border-b border-gold/20 px-5 py-4 flex items-center justify-between z-10">
+            <h3 className="text-base font-bold gold-text">{product ? "تعديل المنتج" : "إضافة منتج"}</h3>
+            <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground">
+              <X size={18} />
+            </button>
           </div>
 
-          <div>
-            <label className="text-xs text-muted-foreground mb-1 block">الفئة</label>
-            <select
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-              className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory focus:outline-none focus:border-gold/50 appearance-none"
-            >
-              {categories.map((c) => (
-                <option key={c.id} value={c.id} className="bg-black text-ivory">{c.icon} {c.name}</option>
-              ))}
-            </select>
-          </div>
+          <div className="p-5 space-y-4">
+            <Field label="اسم المنتج" value={name} onChange={setName} autoFocus />
 
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs text-muted-foreground">المتغيرات ({variants.length})</span>
-              <button onClick={() => setShowVariantForm(true)} className="text-xs text-gold">+ إضافة</button>
+            {/* Product barcode with scanner */}
+            <BarcodeField
+              label="باركود المنتج"
+              value={barcode}
+              onChange={setBarcode}
+              onScan={() => setScannerTarget("product")}
+            />
+
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="التكلفة" value={cost} onChange={setCost} type="number" dir="ltr" />
+              <Field label="سعر البيع" value={price} onChange={setPrice} type="number" dir="ltr" />
             </div>
-            {variants.map((v, i) => (
-              <div key={v.id} className="flex items-center gap-2 mb-1.5 bg-white/3 rounded-lg px-2.5 py-1.5">
-                <span className="text-xs text-ivory flex-1">{v.name}</span>
-                <span className="text-[10px] numeric text-gold">{v.price.toFixed(2)}</span>
-                <button onClick={() => setVariants(variants.filter((_, j) => j !== i))} className="text-red-400/60 p-0.5">
-                  <X size={12} />
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="المخزون" value={stock} onChange={setStock} type="number" dir="ltr" />
+              <Field label="تنبيه المخزون" value={stockAlert} onChange={setStockAlert} type="number" dir="ltr" />
+            </div>
+
+            {/* Category */}
+            <div>
+              <label className="text-xs text-muted-foreground mb-1 block">الفئة</label>
+              <select
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory focus:outline-none focus:border-gold/50 appearance-none"
+              >
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id} className="bg-black text-ivory">
+                    {c.icon} {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Variants */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs text-muted-foreground">المتغيرات ({variants.length})</span>
+                <button onClick={() => setShowVariantForm(true)} className="text-xs text-gold">
+                  + إضافة
                 </button>
               </div>
-            ))}
-            {showVariantForm && (
-              <div className="glass-card rounded-lg p-3 mt-2 space-y-2 animate-slide-up">
-                <Field label="اسم المتغير" value={vName} onChange={setVName} autoFocus />
-                <div className="grid grid-cols-3 gap-2">
-                  <Field label="السعر" value={vPrice} onChange={setVPrice} type="number" dir="ltr" />
-                  <Field label="التكلفة" value={vCost} onChange={setVCost} type="number" dir="ltr" />
-                  <Field label="المخزون" value={vStock} onChange={setVStock} type="number" dir="ltr" />
+
+              {/* Existing variants */}
+              {variants.map((v, i) => (
+                <div key={v.id} className="mb-1.5 bg-white/3 rounded-lg px-2.5 py-2">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-xs text-ivory flex-1 font-medium">{v.name}</span>
+                    <span className="text-[10px] numeric text-gold">{v.price.toFixed(2)} {currency}</span>
+                    <button
+                      onClick={() => setVariants(variants.filter((_, j) => j !== i))}
+                      className="text-red-400/60 p-0.5"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                  {/* Variant barcode with scanner */}
+                  <BarcodeField
+                    label=""
+                    value={v.barcode || ""}
+                    onChange={(val) =>
+                      setVariants((prev) => prev.map((vv, j) => j === i ? { ...vv, barcode: val } : vv))
+                    }
+                    onScan={() => setScannerTarget(i)}
+                    compact
+                    placeholder="باركود المتغير (اختياري)"
+                  />
                 </div>
-                <button onClick={addVariant} className="w-full py-2 rounded-lg bg-gold/10 border border-gold/20 text-xs text-gold font-medium">
-                  إضافة المتغير
-                </button>
-              </div>
-            )}
+              ))}
+
+              {/* New variant form */}
+              {showVariantForm && (
+                <div className="glass-card rounded-lg p-3 mt-2 space-y-2 animate-slide-up">
+                  <Field label="اسم المتغير" value={vName} onChange={setVName} autoFocus />
+                  <BarcodeField
+                    label="باركود المتغير"
+                    value={vBarcode}
+                    onChange={setVBarcode}
+                    onScan={() => setScannerTarget("new-variant")}
+                    compact
+                    placeholder="اختياري"
+                  />
+                  <div className="grid grid-cols-3 gap-2">
+                    <Field label="السعر" value={vPrice} onChange={setVPrice} type="number" dir="ltr" />
+                    <Field label="التكلفة" value={vCost} onChange={setVCost} type="number" dir="ltr" />
+                    <Field label="المخزون" value={vStock} onChange={setVStock} type="number" dir="ltr" />
+                  </div>
+                  <button
+                    onClick={addVariant}
+                    className="w-full py-2 rounded-lg bg-gold/10 border border-gold/20 text-xs text-gold font-medium"
+                  >
+                    إضافة المتغير
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="sticky bottom-0 glass-card-strong border-t border-gold/20 p-4">
+            <button
+              onClick={handleSave}
+              disabled={!name.trim() || !price}
+              className="w-full py-3 rounded-xl gold-gradient text-black font-bold text-sm disabled:opacity-40 transition-opacity"
+            >
+              {product ? "حفظ التعديلات" : "إضافة المنتج"}
+            </button>
           </div>
         </div>
+      </div>
 
-        <div className="sticky bottom-0 glass-card-strong border-t border-gold/20 p-4">
-          <button
-            onClick={handleSave}
-            disabled={!name.trim() || !price}
-            className="w-full py-3 rounded-xl gold-gradient text-black font-bold text-sm disabled:opacity-40 transition-opacity"
-          >
-            {product ? "حفظ التعديلات" : "إضافة المنتج"}
-          </button>
-        </div>
+      {/* Camera Scanner overlay (z above modal) */}
+      {scannerTarget !== null && (
+        <CameraScanner
+          onDetected={handleScanDetected}
+          onClose={() => setScannerTarget(null)}
+          label={
+            scannerTarget === "product"
+              ? "مسح باركود المنتج"
+              : "مسح باركود المتغير"
+          }
+        />
+      )}
+    </>
+  );
+}
+
+// ── BarcodeField: text input + camera scan button ──
+function BarcodeField({
+  label,
+  value,
+  onChange,
+  onScan,
+  compact = false,
+  placeholder = "",
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  onScan: () => void;
+  compact?: boolean;
+  placeholder?: string;
+}) {
+  return (
+    <div>
+      {label && <label className="text-xs text-muted-foreground mb-1 block">{label}</label>}
+      <div className="flex gap-1.5">
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder || "أدخل الباركود يدوياً..."}
+          className={`flex-1 bg-white/5 border border-gold/20 rounded-lg px-3 text-ivory numeric focus:outline-none focus:border-gold/50 ${
+            compact ? "py-1.5 text-xs" : "py-2.5 text-sm"
+          }`}
+          dir="ltr"
+        />
+        <button
+          type="button"
+          onClick={onScan}
+          title="مسح بالكاميرا"
+          className={`flex items-center justify-center rounded-lg bg-gold/10 border border-gold/25 text-gold hover:bg-gold/20 transition-colors shrink-0 ${
+            compact ? "w-8 h-8" : "w-10 h-10"
+          }`}
+        >
+          <ScanBarcode size={compact ? 14 : 18} />
+        </button>
       </div>
     </div>
   );
 }
 
+// ── Simple text/number Field ──
 function Field({
   label,
   value,
@@ -356,7 +476,9 @@ function Field({
         type={type}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className={`w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory focus:outline-none focus:border-gold/50 ${type === "number" ? "numeric" : ""}`}
+        className={`w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory focus:outline-none focus:border-gold/50 ${
+          type === "number" ? "numeric" : ""
+        }`}
         dir={dir}
         autoFocus={autoFocus}
         step={type === "number" ? "0.01" : undefined}

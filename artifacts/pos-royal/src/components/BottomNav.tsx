@@ -1,10 +1,11 @@
-import { ShoppingCart, Package, BarChart3, Receipt, MoreHorizontal } from "lucide-react";
+import { ShoppingCart, Package, BarChart3, Receipt, MoreHorizontal, ScanBarcode } from "lucide-react";
 
 export type ActiveView = "sales" | "products" | "reports" | "receipts" | "more";
 
 interface BottomNavProps {
   activeView: ActiveView;
   onNavigate: (view: ActiveView) => void;
+  onOpenScanner?: () => void;
 }
 
 // RTL display order: المنتجات | الفواتير | [المبيعات] | التقارير | المزيد
@@ -18,8 +19,17 @@ const RIGHT_ITEMS: { id: ActiveView; label: string; icon: typeof ShoppingCart }[
   { id: "more", label: "المزيد", icon: MoreHorizontal },
 ];
 
-export default function BottomNav({ activeView, onNavigate }: BottomNavProps) {
+export default function BottomNav({ activeView, onNavigate, onOpenScanner }: BottomNavProps) {
   const isSalesActive = activeView === "sales";
+
+  const handleCenterPress = () => {
+    if (isSalesActive && onOpenScanner) {
+      // already on sales page → open the camera scanner
+      onOpenScanner();
+    } else {
+      onNavigate("sales");
+    }
+  };
 
   return (
     <nav
@@ -45,37 +55,38 @@ export default function BottomNav({ activeView, onNavigate }: BottomNavProps) {
           );
         })}
 
-        {/* ── Center Sales Button ── */}
-        <div className="relative flex flex-col items-center justify-center flex-1" style={{ marginTop: "-20px" }}>
+        {/* ── Center Button: Scanner (on sales) / Navigate (elsewhere) ── */}
+        <div
+          className="relative flex flex-col items-center justify-center flex-1"
+          style={{ marginTop: "-20px" }}
+        >
           <button
-            onClick={() => onNavigate("sales")}
-            className={`relative flex items-center justify-center w-14 h-14 rounded-full transition-all duration-300 active:scale-90 ${
+            onClick={handleCenterPress}
+            className={`relative flex items-center justify-center w-14 h-14 rounded-full transition-all duration-300 active:scale-90 gold-gradient ${
               isSalesActive
-                ? "gold-gradient shadow-[0_0_24px_rgba(212,175,55,0.6)]"
-                : "gold-gradient shadow-[0_4px_16px_rgba(212,175,55,0.35)] opacity-90 hover:opacity-100"
+                ? "shadow-[0_0_24px_rgba(212,175,55,0.6)]"
+                : "shadow-[0_4px_16px_rgba(212,175,55,0.35)] opacity-90 hover:opacity-100"
             }`}
           >
             {isSalesActive && (
               <span
                 className="absolute inset-0 rounded-full"
-                style={{
-                  boxShadow: "0 0 0 4px rgba(212,175,55,0.2)",
-                  animation: "pulse-gold 2s ease-in-out infinite",
-                }}
+                style={{ boxShadow: "0 0 0 4px rgba(212,175,55,0.2)", animation: "pulse-gold 2s ease-in-out infinite" }}
               />
             )}
-            <ShoppingCart
-              size={24}
-              strokeWidth={isSalesActive ? 2.5 : 2}
-              className="text-black relative z-10"
-            />
+            {/* Scanner icon when on sales, cart icon otherwise */}
+            {isSalesActive ? (
+              <ScanBarcode size={24} strokeWidth={2} className="text-black relative z-10" />
+            ) : (
+              <ShoppingCart size={24} strokeWidth={2} className="text-black relative z-10" />
+            )}
           </button>
           <span
             className={`text-[10px] font-medium mt-1 transition-colors duration-200 ${
               isSalesActive ? "text-gold" : "text-muted-foreground"
             }`}
           >
-            المبيعات
+            {isSalesActive ? "مسح" : "المبيعات"}
           </span>
         </div>
 

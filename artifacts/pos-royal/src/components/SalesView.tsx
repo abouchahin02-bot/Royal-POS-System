@@ -1,5 +1,5 @@
-import { useState, useRef, useMemo, useCallback } from "react";
-import { Search, ScanBarcode, Trash2, ShoppingBag, AlertTriangle, TrendingUp, Layers } from "lucide-react";
+import { useState, useRef, useMemo, useCallback, useEffect } from "react";
+import { Search, ScanBarcode, Trash2, ShoppingBag, TrendingUp, Layers } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
 import type { CatalogCategory, Product, CartItem } from "../types";
@@ -7,22 +7,34 @@ import { UNCATEGORIZED_ID } from "../types";
 import { findProductByBarcode } from "../services/localDB";
 import QuickAddModal from "./QuickAddModal";
 import CartItemStrip from "./CartItemStrip";
+import CameraScanner from "./CameraScanner";
 
 interface SalesViewProps {
   categories: CatalogCategory[];
   onCategoriesChange: (cats: CatalogCategory[]) => void;
   onCompleteSale: (receipt: { items: CartItem[]; total: number; profit: number; discount: number }) => void;
+  externalScannerOpen?: boolean;
+  onExternalScannerClose?: () => void;
 }
 
-export default function SalesView({ categories, onCategoriesChange, onCompleteSale }: SalesViewProps) {
+export default function SalesView({
+  categories,
+  onCategoriesChange,
+  onCompleteSale,
+  externalScannerOpen = false,
+  onExternalScannerClose,
+}: SalesViewProps) {
   const { items, addItem, clearCart, total, totalProfit, itemCount } = useCart();
   const { settings } = useSettings();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
   const [quickAddBarcode, setQuickAddBarcode] = useState<string | null>(null);
   const [discount, setDiscount] = useState(0);
-  const [scannerActive, setScannerActive] = useState(false);
+  const [inlineScannerActive, setInlineScannerActive] = useState(false);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
+
+  // Open camera scanner when triggered from BottomNav
+  const showCameraScanner = externalScannerOpen;
 
   const allProducts = useMemo(() => categories.flatMap((cat) => cat.items), [categories]);
 
@@ -39,7 +51,7 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
     return prods;
   }, [categories, selectedCatId, searchTerm, allProducts]);
 
-  const handleBarcodeScan = useCallback(
+  const handleBarcode = useCallback(
     (barcode: string) => {
       if (!barcode.trim()) return;
       const found = findProductByBarcode(categories, barcode.trim());
@@ -52,18 +64,21 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
           qty: 1,
           barcode: found.product.barcode,
         });
-        setScannerActive(false);
+        // close camera if open
+        onExternalScannerClose?.();
       } else {
         setQuickAddBarcode(barcode.trim());
+        onExternalScannerClose?.();
       }
       setSearchTerm("");
+      setInlineScannerActive(false);
     },
-    [categories, addItem]
+    [categories, addItem, onExternalScannerClose]
   );
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && searchTerm.trim()) {
-      handleBarcodeScan(searchTerm.trim());
+      handleBarcode(searchTerm.trim());
     }
   };
 
@@ -103,35 +118,32 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
       <div className="glass-card-strong border-b border-gold/20 px-4 pt-3 pb-2">
         <div className="flex items-center justify-between mb-3">
           <h1 className="text-lg font-bold gold-text">{settings.storeName}</h1>
-          <div className="flex items-center gap-2">
-            {itemCount > 0 && (
-              <div className="px-2.5 py-1 rounded-lg bg-gold/10 border border-gold/25 flex items-center gap-1.5">
-                <ShoppingBag size={12} className="text-gold" />
-                <span className="text-sm font-bold text-gold numeric">{itemCount}</span>
-              </div>
-            )}
-          </div>
+          {itemCount > 0 && (
+            <div className="px-2.5 py-1 rounded-lg bg-gold/10 border border-gold/25 flex items-center gap-1.5">
+              <ShoppingBag size={12} className="text-gold" />
+              <span className="text-sm font-bold text-gold numeric">{itemCount}</span>
+            </div>
+          )}
         </div>
 
-        {/* ── Scanner Bar ── */}
+        {/* ── Inline Search / Barcode Row ── */}
         <div
           className={`relative flex items-center rounded-xl border transition-all duration-200 ${
-            scannerActive
-              ? "border-gold/60 shadow-[0_0_12px_rgba(212,175,55,0.25)] bg-gold/5"
+            inlineScannerActive
+              ? "border-gold/60 shadow-[0_0_12px_rgba(212,175,55,0.2)] bg-gold/5"
               : "border-gold/20 bg-white/5"
           }`}
         >
-          {/* scan icon / pulse */}
           <button
             onClick={() => {
-              setScannerActive(true);
+              setInlineScannerActive(true);
               barcodeInputRef.current?.focus();
             }}
-            className={`flex items-center justify-center w-10 h-10 rounded-r-xl transition-colors ${
-              scannerActive ? "text-gold" : "text-muted-foreground"
+            className={`flex items-center justify-center w-10 h-10 rounded-r-xl transition-colors shrink-0 ${
+              inlineScannerActive ? "text-gold" : "text-muted-foreground"
             }`}
           >
-            <ScanBarcode size={18} strokeWidth={scannerActive ? 2.5 : 1.5} />
+            <ScanBarcode size={18} strokeWidth={inlineScannerActive ? 2.5 : 1.5} />
           </button>
 
           <input
@@ -140,28 +152,26 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             onKeyDown={handleSearchKeyDown}
-            onFocus={() => setScannerActive(true)}
-            onBlur={() => { if (!searchTerm) setScannerActive(false); }}
-            placeholder={scannerActive ? "امسح الباركود أو ابحث..." : "بحث أو مسح باركود..."}
+            onFocus={() => setInlineScannerActive(true)}
+            onBlur={() => { if (!searchTerm) setInlineScannerActive(false); }}
+            placeholder="بحث أو اكتب باركود + Enter..."
             className="flex-1 bg-transparent py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:outline-none"
             dir="rtl"
           />
 
           {searchTerm && (
             <button
-              onClick={() => {
-                handleBarcodeScan(searchTerm);
-              }}
-              className="flex items-center justify-center w-10 h-10 rounded-l-xl"
+              onClick={() => handleBarcode(searchTerm)}
+              className="flex items-center justify-center w-10 h-10 rounded-l-xl shrink-0"
             >
               <Search size={16} className="text-gold" />
             </button>
           )}
         </div>
 
-        {scannerActive && (
-          <p className="text-[10px] text-gold/60 mt-1.5 px-1 animate-fade-in">
-            اضغط Enter أو زر البحث لمسح الباركود
+        {inlineScannerActive && (
+          <p className="text-[10px] text-gold/50 mt-1 px-1 animate-fade-in">
+            اضغط زر الماسح في الشريط السفلي للمسح بالكاميرا
           </p>
         )}
       </div>
@@ -210,22 +220,23 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
             {filteredProducts.map((product) => {
               const isLowStock = product.stock > 0 && product.stock <= product.stockAlert;
               const isOutOfStock = product.stock === 0;
-              const profitMargin = product.price > 0
-                ? Math.round(((product.price - product.cost) / product.price) * 100)
-                : 0;
+              const profitMargin =
+                product.price > 0
+                  ? Math.round(((product.price - product.cost) / product.price) * 100)
+                  : 0;
 
               return (
                 <button
                   key={product.id}
                   onClick={() => handleAddProduct(product)}
-                  className={`relative glass-card rounded-xl p-3 text-right transition-all duration-150 active:scale-95 group flex flex-col gap-1 ${
+                  disabled={isOutOfStock}
+                  className={`relative glass-card rounded-xl p-3 text-right transition-all duration-150 active:scale-95 flex flex-col gap-1 ${
                     isOutOfStock
                       ? "opacity-50 cursor-not-allowed border-red-500/20"
                       : "hover:border-gold/40"
                   }`}
-                  disabled={isOutOfStock}
                 >
-                  {/* Stock badge */}
+                  {/* Stock dot */}
                   {isLowStock && (
                     <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
                   )}
@@ -233,18 +244,15 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
                     <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-red-500" />
                   )}
 
-                  {/* Product name */}
                   <p className="text-xs font-semibold text-ivory leading-tight line-clamp-2">
                     {product.name}
                   </p>
 
-                  {/* Price */}
                   <p className="text-base font-bold text-gold numeric leading-none">
                     {product.price.toFixed(2)}
                     <span className="text-[9px] font-normal text-gold/70 mr-0.5">{settings.currency}</span>
                   </p>
 
-                  {/* Cost row */}
                   {product.cost > 0 && (
                     <div className="flex items-center gap-1">
                       <TrendingUp size={9} className="text-green-400/70 shrink-0" />
@@ -254,11 +262,12 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
                     </div>
                   )}
 
-                  {/* Stock */}
                   <div className="flex items-center justify-between mt-0.5">
-                    <span className={`text-[9px] numeric font-medium ${
-                      isOutOfStock ? "text-red-400" : isLowStock ? "text-amber-400" : "text-muted-foreground"
-                    }`}>
+                    <span
+                      className={`text-[9px] numeric font-medium ${
+                        isOutOfStock ? "text-red-400" : isLowStock ? "text-amber-400" : "text-muted-foreground"
+                      }`}
+                    >
                       {isOutOfStock
                         ? "نفذ المخزون"
                         : isLowStock
@@ -266,15 +275,12 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
                         : `مخزون: ${product.stock}`}
                     </span>
                     {profitMargin > 0 && (
-                      <span className="text-[9px] numeric text-green-400/80">
-                        {profitMargin}%
-                      </span>
+                      <span className="text-[9px] numeric text-green-400/80">{profitMargin}%</span>
                     )}
                   </div>
 
-                  {/* Variants indicator */}
                   {product.variants.length > 0 && (
-                    <div className="text-[9px] text-gold/50 flex items-center gap-0.5 mt-0.5">
+                    <div className="text-[9px] text-gold/50 flex items-center gap-0.5">
                       <span>•</span>
                       <span>{product.variants.length} متغيرات</span>
                     </div>
@@ -336,6 +342,16 @@ export default function SalesView({ categories, onCategoriesChange, onCompleteSa
         </div>
       </div>
 
+      {/* ── Camera Scanner (from BottomNav trigger) ── */}
+      {showCameraScanner && (
+        <CameraScanner
+          onDetected={handleBarcode}
+          onClose={() => onExternalScannerClose?.()}
+          label="مسح منتج"
+        />
+      )}
+
+      {/* ── Quick Add Modal for unknown barcodes ── */}
       {quickAddBarcode && (
         <QuickAddModal
           barcode={quickAddBarcode}
