@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Receipt as ReceiptIcon, ChevronDown, ChevronUp, Trash2, Edit2, Check, X, Calendar } from "lucide-react";
+import { Receipt as ReceiptIcon, ChevronDown, ChevronUp, Trash2, Edit2, Check, X, Printer } from "lucide-react";
 import type { Receipt, CartItem } from "../types";
 import { useSettings } from "../context/SettingsContext";
+import { printReceipt } from "./ReceiptPrinter";
 
 interface ReceiptsPageProps {
   receipts: Receipt[];
@@ -167,7 +168,14 @@ export default function ReceiptsPage({ receipts, onUpdateReceipt, onDeleteReceip
                         <span className="numeric text-red-400">-{receipt.discount.toFixed(2)}</span>
                       </div>
                     )}
-                    <div className="flex justify-end pt-2 border-t border-gold/10">
+                    <div className="flex justify-between items-center pt-2 border-t border-gold/10">
+                      <button
+                        onClick={() => printReceipt(receipt, settings)}
+                        className="p-1.5 rounded-lg hover:bg-gold/10 text-gold text-[10px] flex items-center gap-1 border border-gold/20"
+                      >
+                        <Printer size={12} />
+                        طباعة
+                      </button>
                       <button
                         onClick={() => onDeleteReceipt(receipt.id)}
                         className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-400/60 text-[10px] flex items-center gap-1"

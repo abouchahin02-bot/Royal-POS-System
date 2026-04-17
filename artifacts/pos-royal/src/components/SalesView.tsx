@@ -1,5 +1,5 @@
-import { useState, useRef, useMemo, useCallback, useEffect } from "react";
-import { Search, ScanBarcode, Trash2, ShoppingBag, TrendingUp, Layers } from "lucide-react";
+import { useState, useRef, useMemo, useCallback } from "react";
+import { Search, ScanBarcode, Trash2, ShoppingBag, TrendingUp, Layers, Plus, Package } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
 import type { CatalogCategory, Product, CartItem } from "../types";
@@ -31,10 +31,9 @@ export default function SalesView({
   const [quickAddBarcode, setQuickAddBarcode] = useState<string | null>(null);
   const [discount, setDiscount] = useState(0);
   const [inlineScannerActive, setInlineScannerActive] = useState(false);
+  // Product shown in scanner bottom panel
+  const [scanPreviewBarcode, setScanPreviewBarcode] = useState<string | null>(null);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
-
-  // Open camera scanner when triggered from BottomNav
-  const showCameraScanner = externalScannerOpen;
 
   const allProducts = useMemo(() => categories.flatMap((cat) => cat.items), [categories]);
 
@@ -64,7 +63,6 @@ export default function SalesView({
           qty: 1,
           barcode: found.product.barcode,
         });
-        // close camera if open
         onExternalScannerClose?.();
       } else {
         setQuickAddBarcode(barcode.trim());
@@ -72,8 +70,17 @@ export default function SalesView({
       }
       setSearchTerm("");
       setInlineScannerActive(false);
+      setScanPreviewBarcode(null);
     },
     [categories, addItem, onExternalScannerClose]
+  );
+
+  // Called by scanner on each detection — just updates the preview, doesn't add to cart
+  const handleScanPreview = useCallback(
+    (barcode: string) => {
+      setScanPreviewBarcode(barcode.trim());
+    },
+    []
   );
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -111,6 +118,110 @@ export default function SalesView({
 
   const finalTotal = total - discount;
 
+  // Build the bottom panel for the sales scanner
+  const scanPreviewPanel = useMemo(() => {
+    if (!externalScannerOpen) return undefined;
+
+    const found = scanPreviewBarcode ? findProductByBarcode(categories, scanPreviewBarcode) : null;
+    const product = found?.product ?? null;
+
+    return (
+      <div className="flex flex-col h-full" style={{ direction: "rtl" }}>
+        <div className="px-4 pt-3 pb-1">
+          <p className="text-[11px] text-muted-foreground mb-1">المنتج الممسوح</p>
+        </div>
+
+        {!scanPreviewBarcode ? (
+          /* waiting state */
+          <div className="flex-1 flex flex-col items-center justify-center gap-3 text-muted-foreground px-6">
+            <ScanBarcode size={36} className="text-gold/30" />
+            <p className="text-sm text-center">وجّه الكاميرا فوق نحو الباركود</p>
+          </div>
+        ) : product ? (
+          /* product found */
+          <div className="flex-1 flex flex-col px-4 pb-4">
+            <div className="glass-card rounded-2xl p-4 flex gap-4 mb-3">
+              {product.imageUrl ? (
+                <img
+                  src={product.imageUrl}
+                  alt={product.name}
+                  className="w-16 h-16 rounded-xl object-cover border border-gold/20 shrink-0"
+                />
+              ) : (
+                <div className="w-16 h-16 rounded-xl bg-gold/10 border border-gold/20 flex items-center justify-center shrink-0">
+                  <Package size={24} className="text-gold/40" />
+                </div>
+              )}
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-bold text-ivory mb-0.5">{product.name}</p>
+                {scanPreviewBarcode && (
+                  <p className="text-[10px] numeric text-muted-foreground mb-1" dir="ltr">{scanPreviewBarcode}</p>
+                )}
+                <p className="text-xl font-bold text-gold numeric">
+                  {product.price.toFixed(2)}
+                  <span className="text-xs font-normal mr-1">{settings.currency}</span>
+                </p>
+                {product.stock <= product.stockAlert && product.stock > 0 && (
+                  <p className="text-[10px] text-amber-400 mt-1">⚠ مخزون منخفض ({product.stock})</p>
+                )}
+                {product.stock === 0 && (
+                  <p className="text-[10px] text-red-400 mt-1">✕ نفذ المخزون</p>
+                )}
+              </div>
+            </div>
+
+            {/* Add to cart button */}
+            <button
+              onClick={() => { handleAddProduct(product); onExternalScannerClose?.(); setScanPreviewBarcode(null); }}
+              disabled={product.stock === 0}
+              className="w-full py-3.5 rounded-xl gold-gradient text-black font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-40 active:scale-[0.98] transition-all"
+            >
+              <Plus size={18} />
+              إضافة للسلة
+            </button>
+
+            {/* Scan again */}
+            <button
+              onClick={() => setScanPreviewBarcode(null)}
+              className="w-full mt-2 py-2 text-xs text-muted-foreground hover:text-gold transition-colors"
+            >
+              مسح منتج آخر
+            </button>
+          </div>
+        ) : (
+          /* barcode not found */
+          <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 pb-4">
+            <div className="w-14 h-14 rounded-2xl bg-white/5 border border-gold/20 flex items-center justify-center">
+              <ScanBarcode size={24} className="text-muted-foreground" />
+            </div>
+            <div className="text-center">
+              <p className="text-sm text-ivory font-medium mb-0.5">باركود غير معروف</p>
+              <p className="text-[11px] numeric text-muted-foreground" dir="ltr">{scanPreviewBarcode}</p>
+            </div>
+            <button
+              onClick={() => { onExternalScannerClose?.(); setQuickAddBarcode(scanPreviewBarcode); setScanPreviewBarcode(null); }}
+              className="px-5 py-2.5 rounded-xl gold-gradient text-black text-sm font-bold w-full"
+            >
+              إضافة كمنتج جديد
+            </button>
+            <button
+              onClick={() => setScanPreviewBarcode(null)}
+              className="text-xs text-muted-foreground hover:text-gold transition-colors"
+            >
+              مسح مرة أخرى
+            </button>
+          </div>
+        )}
+
+        {/* Manual entry row */}
+        <div className="px-4 pb-3 border-t border-gold/10 pt-2 shrink-0">
+          <p className="text-[9px] text-muted-foreground mb-1.5">أو أدخل الباركود يدوياً</p>
+          <ManualBarcodeRow onSubmit={(code) => { handleBarcode(code); }} />
+        </div>
+      </div>
+    );
+  }, [externalScannerOpen, scanPreviewBarcode, categories, settings.currency, handleAddProduct, handleBarcode, onExternalScannerClose]);
+
   return (
     <div className="flex flex-col h-full pb-16" style={{ direction: "rtl" }}>
 
@@ -126,7 +237,7 @@ export default function SalesView({
           )}
         </div>
 
-        {/* ── Inline Search / Barcode Row ── */}
+        {/* Search / Barcode row */}
         <div
           className={`relative flex items-center rounded-xl border transition-all duration-200 ${
             inlineScannerActive
@@ -135,10 +246,7 @@ export default function SalesView({
           }`}
         >
           <button
-            onClick={() => {
-              setInlineScannerActive(true);
-              barcodeInputRef.current?.focus();
-            }}
+            onClick={() => { setInlineScannerActive(true); barcodeInputRef.current?.focus(); }}
             className={`flex items-center justify-center w-10 h-10 rounded-r-xl transition-colors shrink-0 ${
               inlineScannerActive ? "text-gold" : "text-muted-foreground"
             }`}
@@ -160,20 +268,11 @@ export default function SalesView({
           />
 
           {searchTerm && (
-            <button
-              onClick={() => handleBarcode(searchTerm)}
-              className="flex items-center justify-center w-10 h-10 rounded-l-xl shrink-0"
-            >
+            <button onClick={() => handleBarcode(searchTerm)} className="flex items-center justify-center w-10 h-10 rounded-l-xl shrink-0">
               <Search size={16} className="text-gold" />
             </button>
           )}
         </div>
-
-        {inlineScannerActive && (
-          <p className="text-[10px] text-gold/50 mt-1 px-1 animate-fade-in">
-            اضغط زر الماسح في الشريط السفلي للمسح بالكاميرا
-          </p>
-        )}
       </div>
 
       {/* ── Category Pills ── */}
@@ -181,9 +280,7 @@ export default function SalesView({
         <button
           onClick={() => setSelectedCatId(null)}
           className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-            !selectedCatId
-              ? "gold-gradient text-black"
-              : "bg-white/5 text-muted-foreground border border-white/10 hover:border-gold/30"
+            !selectedCatId ? "gold-gradient text-black" : "bg-white/5 text-muted-foreground border border-white/10 hover:border-gold/30"
           }`}
         >
           الكل
@@ -193,9 +290,7 @@ export default function SalesView({
             key={cat.id}
             onClick={() => setSelectedCatId(cat.id)}
             className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-              selectedCatId === cat.id
-                ? "gold-gradient text-black"
-                : "bg-white/5 text-muted-foreground border border-white/10 hover:border-gold/30"
+              selectedCatId === cat.id ? "gold-gradient text-black" : "bg-white/5 text-muted-foreground border border-white/10 hover:border-gold/30"
             }`}
           >
             {cat.icon} {cat.name}
@@ -210,9 +305,7 @@ export default function SalesView({
             <Layers size={32} className="mb-2 opacity-30" />
             <p className="text-sm">لا توجد منتجات</p>
             {searchTerm && (
-              <p className="text-[11px] mt-1 text-gold/50">
-                اضغط Enter لإضافة "{searchTerm}" كمنتج جديد
-              </p>
+              <p className="text-[11px] mt-1 text-gold/50">اضغط Enter لإضافة "{searchTerm}" كمنتج جديد</p>
             )}
           </div>
         ) : (
@@ -220,10 +313,7 @@ export default function SalesView({
             {filteredProducts.map((product) => {
               const isLowStock = product.stock > 0 && product.stock <= product.stockAlert;
               const isOutOfStock = product.stock === 0;
-              const profitMargin =
-                product.price > 0
-                  ? Math.round(((product.price - product.cost) / product.price) * 100)
-                  : 0;
+              const profitMargin = product.price > 0 ? Math.round(((product.price - product.cost) / product.price) * 100) : 0;
 
               return (
                 <button
@@ -231,34 +321,19 @@ export default function SalesView({
                   onClick={() => handleAddProduct(product)}
                   disabled={isOutOfStock}
                   className={`relative glass-card rounded-xl p-3 text-right transition-all duration-150 active:scale-95 flex flex-col gap-1 ${
-                    isOutOfStock
-                      ? "opacity-50 cursor-not-allowed border-red-500/20"
-                      : "hover:border-gold/40"
+                    isOutOfStock ? "opacity-50 cursor-not-allowed border-red-500/20" : "hover:border-gold/40"
                   }`}
                 >
-                  {/* Stock dot */}
-                  {isLowStock && (
-                    <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-                  )}
-                  {isOutOfStock && (
-                    <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-red-500" />
-                  )}
+                  {isLowStock && <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-amber-400 animate-pulse" />}
+                  {isOutOfStock && <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-red-500" />}
 
-                  {/* Product image */}
                   {product.imageUrl && (
-                    <div className="w-full aspect-square rounded-lg overflow-hidden mb-1 -mx-0.5">
-                      <img
-                        src={product.imageUrl}
-                        alt={product.name}
-                        className="w-full h-full object-cover"
-                      />
+                    <div className="w-full aspect-square rounded-lg overflow-hidden mb-1">
+                      <img src={product.imageUrl} alt={product.name} className="w-full h-full object-cover" />
                     </div>
                   )}
 
-                  <p className="text-xs font-semibold text-ivory leading-tight line-clamp-2">
-                    {product.name}
-                  </p>
-
+                  <p className="text-xs font-semibold text-ivory leading-tight line-clamp-2">{product.name}</p>
                   <p className="text-base font-bold text-gold numeric leading-none">
                     {product.price.toFixed(2)}
                     <span className="text-[9px] font-normal text-gold/70 mr-0.5">{settings.currency}</span>
@@ -267,35 +342,16 @@ export default function SalesView({
                   {product.cost > 0 && (
                     <div className="flex items-center gap-1">
                       <TrendingUp size={9} className="text-green-400/70 shrink-0" />
-                      <span className="text-[9px] numeric text-muted-foreground">
-                        تكلفة: {product.cost.toFixed(2)}
-                      </span>
+                      <span className="text-[9px] numeric text-muted-foreground">تكلفة: {product.cost.toFixed(2)}</span>
                     </div>
                   )}
 
                   <div className="flex items-center justify-between mt-0.5">
-                    <span
-                      className={`text-[9px] numeric font-medium ${
-                        isOutOfStock ? "text-red-400" : isLowStock ? "text-amber-400" : "text-muted-foreground"
-                      }`}
-                    >
-                      {isOutOfStock
-                        ? "نفذ المخزون"
-                        : isLowStock
-                        ? `⚠ ${product.stock} متبقي`
-                        : `مخزون: ${product.stock}`}
+                    <span className={`text-[9px] numeric font-medium ${isOutOfStock ? "text-red-400" : isLowStock ? "text-amber-400" : "text-muted-foreground"}`}>
+                      {isOutOfStock ? "نفذ" : isLowStock ? `⚠ ${product.stock}` : `${product.stock}`}
                     </span>
-                    {profitMargin > 0 && (
-                      <span className="text-[9px] numeric text-green-400/80">{profitMargin}%</span>
-                    )}
+                    {profitMargin > 0 && <span className="text-[9px] numeric text-green-400/80">{profitMargin}%</span>}
                   </div>
-
-                  {product.variants.length > 0 && (
-                    <div className="text-[9px] text-gold/50 flex items-center gap-0.5">
-                      <span>•</span>
-                      <span>{product.variants.length} متغيرات</span>
-                    </div>
-                  )}
                 </button>
               );
             })}
@@ -353,16 +409,17 @@ export default function SalesView({
         </div>
       </div>
 
-      {/* ── Camera Scanner (from BottomNav trigger) ── */}
-      {showCameraScanner && (
+      {/* ── Camera Scanner with split layout ── */}
+      {externalScannerOpen && (
         <CameraScanner
           onDetected={handleBarcode}
-          onClose={() => onExternalScannerClose?.()}
+          onClose={() => { onExternalScannerClose?.(); setScanPreviewBarcode(null); }}
+          onPreview={handleScanPreview}
           label="مسح منتج"
+          bottomPanel={scanPreviewPanel}
         />
       )}
 
-      {/* ── Quick Add Modal for unknown barcodes ── */}
       {quickAddBarcode && (
         <QuickAddModal
           barcode={quickAddBarcode}
@@ -370,6 +427,30 @@ export default function SalesView({
           onClose={() => setQuickAddBarcode(null)}
         />
       )}
+    </div>
+  );
+}
+
+function ManualBarcodeRow({ onSubmit }: { onSubmit: (code: string) => void }) {
+  const [val, setVal] = useState("");
+  return (
+    <div className="flex gap-2">
+      <input
+        type="text"
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && val.trim()) { onSubmit(val.trim()); setVal(""); } }}
+        placeholder="الباركود..."
+        className="flex-1 bg-white/5 border border-gold/20 rounded-lg px-2.5 py-1.5 text-xs text-ivory numeric focus:outline-none focus:border-gold/50"
+        dir="ltr"
+      />
+      <button
+        onClick={() => { if (val.trim()) { onSubmit(val.trim()); setVal(""); } }}
+        disabled={!val.trim()}
+        className="px-3 py-1.5 rounded-lg gold-gradient text-black text-xs font-bold disabled:opacity-40"
+      >
+        إضافة
+      </button>
     </div>
   );
 }
