@@ -4,6 +4,7 @@ import type { CatalogCategory, Product, ProductVariant } from "../types";
 import { generateId } from "../services/localDB";
 import { useSettings } from "../context/SettingsContext";
 import CameraScanner from "./CameraScanner";
+import ImagePicker from "./ImagePicker";
 
 interface ProductsPageProps {
   categories: CatalogCategory[];
@@ -105,7 +106,14 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
       <div className="flex-1 overflow-y-auto px-4 py-2 space-y-2">
         {filtered.map((product) => (
           <div key={product.id} className="glass-card rounded-xl p-3">
-            <div className="flex items-start justify-between">
+            <div className="flex items-start justify-between gap-2">
+              {product.imageUrl && (
+                <img
+                  src={product.imageUrl}
+                  alt={product.name}
+                  className="w-12 h-12 rounded-lg object-cover border border-gold/20 shrink-0"
+                />
+              )}
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-ivory truncate">{product.name}</p>
                 {product.barcode && (
@@ -209,10 +217,12 @@ function ProductEditModal({
   const [stock, setStock] = useState(product?.stock?.toString() || "0");
   const [stockAlert, setStockAlert] = useState(product?.stockAlert?.toString() || "5");
   const [categoryId, setCategoryId] = useState(product?.categoryId || categories[0]?.id || "");
+  const [imageUrl, setImageUrl] = useState<string | undefined>(product?.imageUrl);
   const [variants, setVariants] = useState<ProductVariant[]>(product?.variants || []);
   const [showVariantForm, setShowVariantForm] = useState(false);
   const [vName, setVName] = useState("");
   const [vBarcode, setVBarcode] = useState("");
+  const [vImageUrl, setVImageUrl] = useState<string | undefined>();
   const [vPrice, setVPrice] = useState("");
   const [vCost, setVCost] = useState("");
   const [vStock, setVStock] = useState("0");
@@ -244,6 +254,7 @@ function ProductEditModal({
       stock: parseInt(stock) || 0,
       stockAlert: parseInt(stockAlert) || 5,
       categoryId,
+      imageUrl,
       variants,
       createdAt: product?.createdAt || Date.now(),
       updatedAt: Date.now(),
@@ -258,12 +269,13 @@ function ProductEditModal({
         id: generateId(),
         name: vName.trim(),
         barcode: vBarcode.trim() || undefined,
+        imageUrl: vImageUrl,
         price: parseFloat(vPrice) || 0,
         cost: parseFloat(vCost) || 0,
         stock: parseInt(vStock) || 0,
       },
     ]);
-    setVName(""); setVBarcode(""); setVPrice(""); setVCost(""); setVStock("0");
+    setVName(""); setVBarcode(""); setVImageUrl(undefined); setVPrice(""); setVCost(""); setVStock("0");
     setShowVariantForm(false);
   };
 
@@ -281,7 +293,13 @@ function ProductEditModal({
           </div>
 
           <div className="p-5 space-y-4">
-            <Field label="اسم المنتج" value={name} onChange={setName} autoFocus />
+            {/* Product image + name row */}
+            <div className="flex gap-3 items-start">
+              <ImagePicker value={imageUrl} onChange={setImageUrl} />
+              <div className="flex-1">
+                <Field label="اسم المنتج" value={name} onChange={setName} autoFocus />
+              </div>
+            </div>
 
             {/* Product barcode with scanner */}
             <BarcodeField
@@ -327,13 +345,23 @@ function ProductEditModal({
 
               {/* Existing variants */}
               {variants.map((v, i) => (
-                <div key={v.id} className="mb-1.5 bg-white/3 rounded-lg px-2.5 py-2">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="text-xs text-ivory flex-1 font-medium">{v.name}</span>
-                    <span className="text-[10px] numeric text-gold">{v.price.toFixed(2)} {currency}</span>
+                <div key={v.id} className="mb-1.5 bg-white/3 rounded-lg px-2.5 py-2 space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    {/* Variant image thumbnail */}
+                    <ImagePicker
+                      value={v.imageUrl}
+                      onChange={(url) =>
+                        setVariants((prev) => prev.map((vv, j) => j === i ? { ...vv, imageUrl: url } : vv))
+                      }
+                      size="sm"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <span className="text-xs text-ivory font-medium block truncate">{v.name}</span>
+                      <span className="text-[10px] numeric text-gold">{v.price.toFixed(2)} {currency}</span>
+                    </div>
                     <button
                       onClick={() => setVariants(variants.filter((_, j) => j !== i))}
-                      className="text-red-400/60 p-0.5"
+                      className="text-red-400/60 p-0.5 shrink-0"
                     >
                       <X size={12} />
                     </button>
@@ -355,7 +383,12 @@ function ProductEditModal({
               {/* New variant form */}
               {showVariantForm && (
                 <div className="glass-card rounded-lg p-3 mt-2 space-y-2 animate-slide-up">
-                  <Field label="اسم المتغير" value={vName} onChange={setVName} autoFocus />
+                  <div className="flex gap-3 items-center">
+                    <ImagePicker value={vImageUrl} onChange={setVImageUrl} size="sm" />
+                    <div className="flex-1">
+                      <Field label="اسم المتغير" value={vName} onChange={setVName} autoFocus />
+                    </div>
+                  </div>
                   <BarcodeField
                     label="باركود المتغير"
                     value={vBarcode}

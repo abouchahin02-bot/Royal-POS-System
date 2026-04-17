@@ -5,6 +5,7 @@ export interface ProductVariant {
   cost: number;
   stock: number;
   barcode?: string;
+  imageUrl?: string;
 }
 
 export interface Product {
@@ -17,6 +18,7 @@ export interface Product {
   stockAlert: number;
   categoryId: string;
   variants: ProductVariant[];
+  imageUrl?: string;
   createdAt: number;
   updatedAt: number;
 }

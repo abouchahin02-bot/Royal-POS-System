@@ -75,8 +75,7 @@
     "zod": "catalog:"
   },
   "dependencies": {
-    "@zxing/browser": "^0.1.5",
-    "@zxing/library": "^0.21.3",
+    "html5-qrcode": "^2.3.8",
     "idb": "8.0.1",
     "uuid": "11.1.0"
   }

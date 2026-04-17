@@ -244,6 +244,17 @@ export default function SalesView({
                     <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-red-500" />
                   )}
 
+                  {/* Product image */}
+                  {product.imageUrl && (
+                    <div className="w-full aspect-square rounded-lg overflow-hidden mb-1 -mx-0.5">
+                      <img
+                        src={product.imageUrl}
+                        alt={product.name}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  )}
+
                   <p className="text-xs font-semibold text-ivory leading-tight line-clamp-2">
                     {product.name}
                   </p>
