@@ -7,3 +7,7 @@
  */
 
 export * from "./healthStatus";
+export * from "./posSyncState";
+export * from "./posSyncStateCategoriesItem";
+export * from "./posSyncStateReceiptsItem";
+export * from "./posSyncStateSettings";

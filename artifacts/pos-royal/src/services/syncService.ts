@@ -1,0 +1,174 @@
+/**
+ * Offline-first sync service.
+ * - localStorage is the primary source of truth (always works offline).
+ * - When online, pushes local state to the server and pulls back the merged result.
+ * - Uses "last-write-wins" per section (categories & settings).
+ * - Receipts are merged by ID: local + server, deduplicated.
+ */
+import type { CatalogCategory, Receipt, AppSettings } from "../types";
+import {
+  saveCategories,
+  saveReceipts,
+  saveSettings,
+  setCategoriesUpdatedAt,
+  setSettingsUpdatedAt,
+  setLastSyncedAt,
+} from "./localDB";
+
+const API_BASE = "/api";
+
+export type SyncStatus = "idle" | "syncing" | "synced" | "error" | "offline";
+
+export interface SyncResult {
+  categories: CatalogCategory[];
+  receipts: Receipt[];
+  settings: AppSettings;
+}
+
+async function fetchSync(): Promise<{
+  categories: unknown[];
+  receipts: unknown[];
+  settings: Record<string, unknown>;
+  categoriesUpdatedAt: number;
+  settingsUpdatedAt: number;
+}> {
+  const res = await fetch(`${API_BASE}/pos/sync`, {
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!res.ok) throw new Error(`Server error ${res.status}`);
+  return res.json();
+}
+
+async function pushSync(payload: {
+  categories: CatalogCategory[];
+  receipts: Receipt[];
+  settings: AppSettings;
+  categoriesUpdatedAt: number;
+  settingsUpdatedAt: number;
+}): Promise<{
+  categories: unknown[];
+  receipts: unknown[];
+  settings: Record<string, unknown>;
+  categoriesUpdatedAt: number;
+  settingsUpdatedAt: number;
+}> {
+  const res = await fetch(`${API_BASE}/pos/sync`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(`Server error ${res.status}`);
+  return res.json();
+}
+
+/**
+ * Full sync: push local state to server, get back merged state.
+ * Returns merged data to update React state from.
+ */
+export async function syncNow(
+  local: {
+    categories: CatalogCategory[];
+    receipts: Receipt[];
+    settings: AppSettings;
+    categoriesUpdatedAt: number;
+    settingsUpdatedAt: number;
+  },
+  onStatus: (s: SyncStatus) => void
+): Promise<SyncResult | null> {
+  if (!navigator.onLine) {
+    onStatus("offline");
+    return null;
+  }
+
+  onStatus("syncing");
+  try {
+    const merged = await pushSync(local);
+
+    const mergedCategories = merged.categories as CatalogCategory[];
+    const mergedReceipts = merged.receipts as Receipt[];
+    const mergedSettings = merged.settings as AppSettings;
+
+    // Persist merged state locally
+    saveCategories(mergedCategories);
+    saveReceipts(mergedReceipts);
+    saveSettings(mergedSettings);
+    setCategoriesUpdatedAt(merged.categoriesUpdatedAt);
+    setSettingsUpdatedAt(merged.settingsUpdatedAt);
+    setLastSyncedAt(Date.now());
+
+    onStatus("synced");
+    return {
+      categories: mergedCategories,
+      receipts: mergedReceipts,
+      settings: mergedSettings,
+    };
+  } catch (err) {
+    console.warn("[sync] failed:", err);
+    onStatus("error");
+    return null;
+  }
+}
+
+/**
+ * Pull-only: fetch server state and merge into local.
+ * Local wins for categories/settings if local is newer.
+ */
+export async function pullSync(
+  local: {
+    categories: CatalogCategory[];
+    receipts: Receipt[];
+    settings: AppSettings;
+    categoriesUpdatedAt: number;
+    settingsUpdatedAt: number;
+  },
+  onStatus: (s: SyncStatus) => void
+): Promise<SyncResult | null> {
+  if (!navigator.onLine) {
+    onStatus("offline");
+    return null;
+  }
+
+  onStatus("syncing");
+  try {
+    const server = await fetchSync();
+
+    const serverCats = server.categories as CatalogCategory[];
+    const serverReceipts = server.receipts as Receipt[];
+    const serverSettings = server.settings as AppSettings;
+
+    // Last-write-wins for categories & settings
+    const finalCats =
+      local.categoriesUpdatedAt >= server.categoriesUpdatedAt
+        ? local.categories
+        : serverCats;
+    const finalCatsTs = Math.max(local.categoriesUpdatedAt, server.categoriesUpdatedAt);
+
+    const finalSettings =
+      local.settingsUpdatedAt >= server.settingsUpdatedAt
+        ? local.settings
+        : serverSettings;
+    const finalSetTs = Math.max(local.settingsUpdatedAt, server.settingsUpdatedAt);
+
+    // Receipts: merge by ID
+    const receiptMap = new Map<string, Receipt>();
+    for (const r of serverReceipts) receiptMap.set(r.id, r);
+    for (const r of local.receipts) receiptMap.set(r.id, r); // local wins on conflict
+    const finalReceipts = [...receiptMap.values()].sort(
+      (a, b) => b.createdAt - a.createdAt
+    );
+
+    saveCategories(finalCats);
+    saveReceipts(finalReceipts);
+    saveSettings(finalSettings);
+    setCategoriesUpdatedAt(finalCatsTs);
+    setSettingsUpdatedAt(finalSetTs);
+    setLastSyncedAt(Date.now());
+
+    onStatus("synced");
+    return { categories: finalCats, receipts: finalReceipts, settings: finalSettings };
+  } catch (err) {
+    console.warn("[sync] pull failed:", err);
+    onStatus("error");
+    return null;
+  }
+}

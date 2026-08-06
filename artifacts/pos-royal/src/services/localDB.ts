@@ -31,6 +31,7 @@ export function getCategories(): CatalogCategory[] {
 
 export function saveCategories(cats: CatalogCategory[]) {
   safeSet("categories", cats);
+  // Only update timestamp if not already set externally (sync will call setCategoriesUpdatedAt)
 }
 
 export function getReceipts(): Receipt[] {
@@ -47,6 +48,32 @@ export function getSettings(): AppSettings {
 
 export function saveSettings(s: AppSettings) {
   safeSet("settings", s);
+  safeSet("settings_updated_at", Date.now());
+}
+
+// ── Sync timestamps ──────────────────────────────────────────
+export function getCategoriesUpdatedAt(): number {
+  return safeGet<number>("categories_updated_at", 0);
+}
+
+export function setCategoriesUpdatedAt(ts: number) {
+  safeSet("categories_updated_at", ts);
+}
+
+export function getSettingsUpdatedAt(): number {
+  return safeGet<number>("settings_updated_at", 0);
+}
+
+export function setSettingsUpdatedAt(ts: number) {
+  safeSet("settings_updated_at", ts);
+}
+
+export function getLastSyncedAt(): number {
+  return safeGet<number>("last_synced_at", 0);
+}
+
+export function setLastSyncedAt(ts: number) {
+  safeSet("last_synced_at", ts);
 }
 
 export function getCart(): { items: import("../types").CartItem[] } {

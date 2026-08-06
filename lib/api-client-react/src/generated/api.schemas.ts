@@ -8,3 +8,17 @@
 export interface HealthStatus {
   status: string;
 }
+
+export type PosSyncStateCategoriesItem = { [key: string]: unknown };
+
+export type PosSyncStateReceiptsItem = { [key: string]: unknown };
+
+export type PosSyncStateSettings = { [key: string]: unknown };
+
+export interface PosSyncState {
+  categories: PosSyncStateCategoriesItem[];
+  receipts: PosSyncStateReceiptsItem[];
+  settings: PosSyncStateSettings;
+  categoriesUpdatedAt: number;
+  settingsUpdatedAt: number;
+}

@@ -5,18 +5,21 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
+  MutationFunction,
   QueryFunction,
   QueryKey,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult,
 } from "@tanstack/react-query";
 
-import type { HealthStatus } from "./api.schemas";
+import type { HealthStatus, PosSyncState } from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
-import type { ErrorType } from "../custom-fetch";
+import type { ErrorType, BodyType } from "../custom-fetch";
 
 type AwaitedInput<T> = PromiseLike<T> | T;
 
@@ -99,3 +102,164 @@ export function useHealthCheck<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Pull full POS state from server
+ */
+export const getGetPosSyncUrl = () => {
+  return `/api/pos/sync`;
+};
+
+export const getPosSync = async (
+  options?: RequestInit,
+): Promise<PosSyncState> => {
+  return customFetch<PosSyncState>(getGetPosSyncUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetPosSyncQueryKey = () => {
+  return [`/api/pos/sync`] as const;
+};
+
+export const getGetPosSyncQueryOptions = <
+  TData = Awaited<ReturnType<typeof getPosSync>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getPosSync>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetPosSyncQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getPosSync>>> = ({
+    signal,
+  }) => getPosSync({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getPosSync>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetPosSyncQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getPosSync>>
+>;
+export type GetPosSyncQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Pull full POS state from server
+ */
+
+export function useGetPosSync<
+  TData = Awaited<ReturnType<typeof getPosSync>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getPosSync>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetPosSyncQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Push POS state to server (last-write-wins per section)
+ */
+export const getPutPosSyncUrl = () => {
+  return `/api/pos/sync`;
+};
+
+export const putPosSync = async (
+  posSyncState: PosSyncState,
+  options?: RequestInit,
+): Promise<PosSyncState> => {
+  return customFetch<PosSyncState>(getPutPosSyncUrl(), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(posSyncState),
+  });
+};
+
+export const getPutPosSyncMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof putPosSync>>,
+    TError,
+    { data: BodyType<PosSyncState> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof putPosSync>>,
+  TError,
+  { data: BodyType<PosSyncState> },
+  TContext
+> => {
+  const mutationKey = ["putPosSync"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof putPosSync>>,
+    { data: BodyType<PosSyncState> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return putPosSync(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PutPosSyncMutationResult = NonNullable<
+  Awaited<ReturnType<typeof putPosSync>>
+>;
+export type PutPosSyncMutationBody = BodyType<PosSyncState>;
+export type PutPosSyncMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Push POS state to server (last-write-wins per section)
+ */
+export const usePutPosSync = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof putPosSync>>,
+    TError,
+    { data: BodyType<PosSyncState> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof putPosSync>>,
+  TError,
+  { data: BodyType<PosSyncState> },
+  TContext
+> => {
+  return useMutation(getPutPosSyncMutationOptions(options));
+};

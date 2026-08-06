@@ -10,6 +10,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: pos
+    description: POS sync operations
 paths:
   /healthz:
     get:
@@ -24,6 +26,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /pos/sync:
+    get:
+      operationId: getPosSync
+      tags: [pos]
+      summary: Pull full POS state from server
+      responses:
+        "200":
+          description: Current POS state on server
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PosSyncState"
+    put:
+      operationId: putPosSync
+      tags: [pos]
+      summary: Push POS state to server (last-write-wins per section)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PosSyncState"
+      responses:
+        "200":
+          description: Merged POS state after push
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PosSyncState"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +64,31 @@ components:
           type: string
       required:
         - status
-
+    PosSyncState:
+      type: object
+      properties:
+        categories:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        receipts:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        settings:
+          type: object
+          additionalProperties: true
+        categoriesUpdatedAt:
+          type: integer
+          format: int64
+        settingsUpdatedAt:
+          type: integer
+          format: int64
+      required:
+        - categories
+        - receipts
+        - settings
+        - categoriesUpdatedAt
+        - settingsUpdatedAt

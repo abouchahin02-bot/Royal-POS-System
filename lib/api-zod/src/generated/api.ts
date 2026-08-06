@@ -14,3 +14,33 @@ import * as zod from "zod";
 export const HealthCheckResponse = zod.object({
   status: zod.string(),
 });
+
+/**
+ * @summary Pull full POS state from server
+ */
+export const GetPosSyncResponse = zod.object({
+  categories: zod.array(zod.record(zod.string(), zod.unknown())),
+  receipts: zod.array(zod.record(zod.string(), zod.unknown())),
+  settings: zod.record(zod.string(), zod.unknown()),
+  categoriesUpdatedAt: zod.number(),
+  settingsUpdatedAt: zod.number(),
+});
+
+/**
+ * @summary Push POS state to server (last-write-wins per section)
+ */
+export const PutPosSyncBody = zod.object({
+  categories: zod.array(zod.record(zod.string(), zod.unknown())),
+  receipts: zod.array(zod.record(zod.string(), zod.unknown())),
+  settings: zod.record(zod.string(), zod.unknown()),
+  categoriesUpdatedAt: zod.number(),
+  settingsUpdatedAt: zod.number(),
+});
+
+export const PutPosSyncResponse = zod.object({
+  categories: zod.array(zod.record(zod.string(), zod.unknown())),
+  receipts: zod.array(zod.record(zod.string(), zod.unknown())),
+  settings: zod.record(zod.string(), zod.unknown()),
+  categoriesUpdatedAt: zod.number(),
+  settingsUpdatedAt: zod.number(),
+});
