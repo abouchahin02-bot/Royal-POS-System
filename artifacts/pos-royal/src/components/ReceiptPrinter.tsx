@@ -118,6 +118,41 @@ function buildReceiptHTML(receipt: Receipt, settings: AppSettings): string {
 </html>`;
 }
 
+/** Builds a plain-text receipt string suitable for copying */
+export function buildReceiptText(receipt: Receipt, settings: AppSettings): string {
+  const formatDate = (ts: number) => {
+    const d = new Date(ts);
+    return d.toLocaleString("ar-EG", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+  const line = "─".repeat(28);
+  const subtotal = receipt.items.reduce((s, i) => s + i.price * i.qty, 0);
+  const rows = receipt.items
+    .map((item) => `${item.name}\n  ${item.qty} × ${item.price.toFixed(2)} = ${(item.qty * item.price).toFixed(2)} ${settings.currency}`)
+    .join("\n");
+  return [
+    `🏪 ${settings.storeName}`,
+    `📅 ${formatDate(receipt.createdAt)}`,
+    `🔖 رقم الفاتورة: ${receipt.id.slice(-8).toUpperCase()}`,
+    receipt.customerName ? `👤 العميل: ${receipt.customerName}` : "",
+    line,
+    rows,
+    line,
+    receipt.discount > 0 ? `المجموع الفرعي: ${subtotal.toFixed(2)} ${settings.currency}` : "",
+    receipt.discount > 0 ? `الخصم: -${receipt.discount.toFixed(2)} ${settings.currency}` : "",
+    `💰 الإجمالي: ${receipt.total.toFixed(2)} ${settings.currency}`,
+    line,
+    "شكراً لزيارتكم 🙏",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 /** Opens a print popup with a thermal receipt */
 export function printReceipt(receipt: Receipt, settings: AppSettings) {
   const html = buildReceiptHTML(receipt, settings);

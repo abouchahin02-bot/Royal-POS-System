@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Receipt as ReceiptIcon, ChevronDown, ChevronUp, Trash2, Edit2, Check, X, Printer } from "lucide-react";
+import { Receipt as ReceiptIcon, ChevronDown, ChevronUp, Trash2, Edit2, Check, X, Printer, Copy, CheckCheck } from "lucide-react";
 import type { Receipt, CartItem } from "../types";
 import { useSettings } from "../context/SettingsContext";
-import { printReceipt } from "./ReceiptPrinter";
+import { printReceipt, buildReceiptText } from "./ReceiptPrinter";
 
 interface ReceiptsPageProps {
   receipts: Receipt[];
@@ -17,6 +17,24 @@ export default function ReceiptsPage({ receipts, onUpdateReceipt, onDeleteReceip
   const [editQty, setEditQty] = useState("");
   const [editPrice, setEditPrice] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopy = async (receipt: Receipt) => {
+    const text = buildReceiptText(receipt, settings);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // fallback for older browsers
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+    setCopiedId(receipt.id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
 
   const sortedReceipts = [...receipts].sort((a, b) => b.createdAt - a.createdAt);
   const filtered = searchTerm
@@ -169,13 +187,26 @@ export default function ReceiptsPage({ receipts, onUpdateReceipt, onDeleteReceip
                       </div>
                     )}
                     <div className="flex justify-between items-center pt-2 border-t border-gold/10">
-                      <button
-                        onClick={() => printReceipt(receipt, settings)}
-                        className="p-1.5 rounded-lg hover:bg-gold/10 text-gold text-[10px] flex items-center gap-1 border border-gold/20"
-                      >
-                        <Printer size={12} />
-                        طباعة
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => printReceipt(receipt, settings)}
+                          className="p-1.5 rounded-lg hover:bg-gold/10 text-gold text-[10px] flex items-center gap-1 border border-gold/20"
+                        >
+                          <Printer size={12} />
+                          طباعة
+                        </button>
+                        <button
+                          onClick={() => handleCopy(receipt)}
+                          className={`p-1.5 rounded-lg text-[10px] flex items-center gap-1 border transition-all duration-200 ${
+                            copiedId === receipt.id
+                              ? "bg-green-500/10 text-green-400 border-green-500/30"
+                              : "hover:bg-white/5 text-muted-foreground border-white/10"
+                          }`}
+                        >
+                          {copiedId === receipt.id ? <CheckCheck size={12} /> : <Copy size={12} />}
+                          {copiedId === receipt.id ? "تم النسخ!" : "نسخ"}
+                        </button>
+                      </div>
                       <button
                         onClick={() => onDeleteReceipt(receipt.id)}
                         className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-400/60 text-[10px] flex items-center gap-1"
