@@ -120,14 +120,23 @@ function BranchWorkspace({
   const [lastSyncedAt, setLastSyncedAt] = useState<number>(() => getLastSyncedAt(branchId));
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSyncRef = useRef(false);
+  const categoriesRef = useRef(categories);
+  const receiptsRef = useRef(receipts);
+  const localVersionRef = useRef(0);
+
+  // Keep async sync callbacks on the latest in-memory state. A callback
+  // created by an earlier render must never push an older snapshot over a
+  // product or receipt just added by the user.
+  categoriesRef.current = categories;
+  receiptsRef.current = receipts;
 
   const getLocalState = useCallback(() => ({
-    categories,
-    receipts,
+    categories: categoriesRef.current,
+    receipts: receiptsRef.current,
     settings: getSettings(branchId),
     categoriesUpdatedAt: getCategoriesUpdatedAt(branchId),
     settingsUpdatedAt: getSettingsUpdatedAt(branchId),
-  }), [branchId, categories, receipts]);
+  }), [branchId]);
 
   const applyMerged = useCallback((merged: {
     categories: CatalogCategory[];
@@ -136,6 +145,8 @@ function BranchWorkspace({
     if (!merged) return;
     setCategories(merged.categories);
     setReceipts(merged.receipts);
+    categoriesRef.current = merged.categories;
+    receiptsRef.current = merged.receipts;
     setLastSyncedAt(getLastSyncedAt(branchId));
   }, [branchId]);
 
@@ -146,7 +157,12 @@ function BranchWorkspace({
   }, [branchId, getLocalState, applyMerged]);
 
   useEffect(() => {
-    pullSync(branchId, getLocalState(), setSyncStatus).then(applyMerged);
+    const versionAtStart = localVersionRef.current;
+    pullSync(branchId, getLocalState(), setSyncStatus).then((merged) => {
+      // Do not let the initial pull clobber a local edit made while it was
+      // in flight. The pending push will send that edit afterwards.
+      if (localVersionRef.current === versionAtStart) applyMerged(merged);
+    });
     // The branch is stable for this mounted workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchId]);
@@ -168,6 +184,7 @@ function BranchWorkspace({
 
   const triggerDebouncedSync = useCallback(() => {
     pendingSyncRef.current = true;
+    localVersionRef.current += 1;
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(async () => {
       if (!pendingSyncRef.current) return;
