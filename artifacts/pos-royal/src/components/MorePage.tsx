@@ -2,6 +2,7 @@ import { Download, Upload, Trash2, Info, Database, FileDown } from "lucide-react
 import { useState } from "react";
 import type { CatalogCategory, Receipt } from "../types";
 import { useSettings } from "../context/SettingsContext";
+import { getActiveBranchId, saveCategories, saveReceipts } from "../services/localDB";
 
 interface MorePageProps {
   categories: CatalogCategory[];
@@ -52,7 +53,11 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
   const handleClearData = () => {
     onCategoriesChange([]);
     onReceiptsChange([]);
-    localStorage.clear();
+    const branchId = getActiveBranchId();
+    if (branchId) {
+      saveCategories([], branchId);
+      saveReceipts([], branchId);
+    }
     setShowConfirmClear(false);
   };
 

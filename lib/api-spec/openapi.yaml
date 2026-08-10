@@ -11,7 +11,7 @@ tags:
   - name: health
     description: Health operations
   - name: pos
-    description: POS sync operations
+    description: Branch and POS synchronization operations
 paths:
   /healthz:
     get:
@@ -26,14 +26,53 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /pos/branches:
+    get:
+      operationId: listPosBranches
+      tags: [pos]
+      summary: List all branches
+      responses:
+        "200":
+          description: Branch directory
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PosBranch"
+    post:
+      operationId: createPosBranch
+      tags: [pos]
+      summary: Create a branch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePosBranch"
+      responses:
+        "201":
+          description: Created branch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PosBranch"
+        "409":
+          description: Branch already exists
   /pos/sync:
     get:
       operationId: getPosSync
       tags: [pos]
-      summary: Pull full POS state from server
+      summary: Pull state for a branch
+      parameters:
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
       responses:
         "200":
-          description: Current POS state on server
+          description: Current branch state
           content:
             application/json:
               schema:
@@ -41,7 +80,13 @@ paths:
     put:
       operationId: putPosSync
       tags: [pos]
-      summary: Push POS state to server (last-write-wins per section)
+      summary: Push state for a branch
+      parameters:
+        - name: branchId
+          in: query
+          required: true
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -50,7 +95,7 @@ paths:
               $ref: "#/components/schemas/PosSyncState"
       responses:
         "200":
-          description: Merged POS state after push
+          description: Merged branch state
           content:
             application/json:
               schema:
@@ -64,6 +109,34 @@ components:
           type: string
       required:
         - status
+    PosBranch:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        createdAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+      required: [id, name, createdAt, updatedAt]
+    CreatePosBranch:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        createdAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+      required: [name]
     PosSyncState:
       type: object
       properties:

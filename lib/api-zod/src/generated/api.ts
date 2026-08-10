@@ -16,8 +16,33 @@ export const HealthCheckResponse = zod.object({
 });
 
 /**
- * @summary Pull full POS state from server
+ * @summary List all branches
  */
+export const ListPosBranchesResponseItem = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  createdAt: zod.number(),
+  updatedAt: zod.number(),
+});
+export const ListPosBranchesResponse = zod.array(ListPosBranchesResponseItem);
+
+/**
+ * @summary Create a branch
+ */
+export const CreatePosBranchBody = zod.object({
+  id: zod.string().optional(),
+  name: zod.string(),
+  createdAt: zod.number().optional(),
+  updatedAt: zod.number().optional(),
+});
+
+/**
+ * @summary Pull state for a branch
+ */
+export const GetPosSyncQueryParams = zod.object({
+  branchId: zod.coerce.string(),
+});
+
 export const GetPosSyncResponse = zod.object({
   categories: zod.array(zod.record(zod.string(), zod.unknown())),
   receipts: zod.array(zod.record(zod.string(), zod.unknown())),
@@ -27,8 +52,12 @@ export const GetPosSyncResponse = zod.object({
 });
 
 /**
- * @summary Push POS state to server (last-write-wins per section)
+ * @summary Push state for a branch
  */
+export const PutPosSyncQueryParams = zod.object({
+  branchId: zod.coerce.string(),
+});
+
 export const PutPosSyncBody = zod.object({
   categories: zod.array(zod.record(zod.string(), zod.unknown())),
   receipts: zod.array(zod.record(zod.string(), zod.unknown())),

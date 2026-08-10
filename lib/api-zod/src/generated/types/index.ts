@@ -6,8 +6,12 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from "./createPosBranch";
+export * from "./getPosSyncParams";
 export * from "./healthStatus";
+export * from "./posBranch";
 export * from "./posSyncState";
 export * from "./posSyncStateCategoriesItem";
 export * from "./posSyncStateReceiptsItem";
 export * from "./posSyncStateSettings";
+export * from "./putPosSyncParams";

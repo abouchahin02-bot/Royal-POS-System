@@ -25,14 +25,14 @@ export interface SyncResult {
   settings: AppSettings;
 }
 
-async function fetchSync(): Promise<{
+async function fetchSync(branchId: string): Promise<{
   categories: unknown[];
   receipts: unknown[];
   settings: Record<string, unknown>;
   categoriesUpdatedAt: number;
   settingsUpdatedAt: number;
 }> {
-  const res = await fetch(`${API_BASE}/pos/sync`, {
+  const res = await fetch(`${API_BASE}/pos/sync?branchId=${encodeURIComponent(branchId)}`, {
     headers: { "Content-Type": "application/json" },
   });
   if (!res.ok) throw new Error(`Server error ${res.status}`);
@@ -45,14 +45,14 @@ async function pushSync(payload: {
   settings: AppSettings;
   categoriesUpdatedAt: number;
   settingsUpdatedAt: number;
-}): Promise<{
+}, branchId: string): Promise<{
   categories: unknown[];
   receipts: unknown[];
   settings: Record<string, unknown>;
   categoriesUpdatedAt: number;
   settingsUpdatedAt: number;
 }> {
-  const res = await fetch(`${API_BASE}/pos/sync`, {
+  const res = await fetch(`${API_BASE}/pos/sync?branchId=${encodeURIComponent(branchId)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -66,6 +66,7 @@ async function pushSync(payload: {
  * Returns merged data to update React state from.
  */
 export async function syncNow(
+  branchId: string,
   local: {
     categories: CatalogCategory[];
     receipts: Receipt[];
@@ -82,19 +83,19 @@ export async function syncNow(
 
   onStatus("syncing");
   try {
-    const merged = await pushSync(local);
+    const merged = await pushSync(local, branchId);
 
     const mergedCategories = merged.categories as CatalogCategory[];
     const mergedReceipts = merged.receipts as Receipt[];
-    const mergedSettings = merged.settings as AppSettings;
+    const mergedSettings = merged.settings as unknown as AppSettings;
 
     // Persist merged state locally
-    saveCategories(mergedCategories);
-    saveReceipts(mergedReceipts);
-    saveSettings(mergedSettings);
-    setCategoriesUpdatedAt(merged.categoriesUpdatedAt);
-    setSettingsUpdatedAt(merged.settingsUpdatedAt);
-    setLastSyncedAt(Date.now());
+    saveCategories(mergedCategories, branchId);
+    saveReceipts(mergedReceipts, branchId);
+    saveSettings(mergedSettings, branchId);
+    setCategoriesUpdatedAt(merged.categoriesUpdatedAt, branchId);
+    setSettingsUpdatedAt(merged.settingsUpdatedAt, branchId);
+    setLastSyncedAt(Date.now(), branchId);
 
     onStatus("synced");
     return {
@@ -114,6 +115,7 @@ export async function syncNow(
  * Local wins for categories/settings if local is newer.
  */
 export async function pullSync(
+  branchId: string,
   local: {
     categories: CatalogCategory[];
     receipts: Receipt[];
@@ -130,11 +132,11 @@ export async function pullSync(
 
   onStatus("syncing");
   try {
-    const server = await fetchSync();
+    const server = await fetchSync(branchId);
 
     const serverCats = server.categories as CatalogCategory[];
     const serverReceipts = server.receipts as Receipt[];
-    const serverSettings = server.settings as AppSettings;
+    const serverSettings = server.settings as unknown as AppSettings;
 
     // Last-write-wins for categories & settings
     const finalCats =
@@ -157,12 +159,12 @@ export async function pullSync(
       (a, b) => b.createdAt - a.createdAt
     );
 
-    saveCategories(finalCats);
-    saveReceipts(finalReceipts);
-    saveSettings(finalSettings);
-    setCategoriesUpdatedAt(finalCatsTs);
-    setSettingsUpdatedAt(finalSetTs);
-    setLastSyncedAt(Date.now());
+    saveCategories(finalCats, branchId);
+    saveReceipts(finalReceipts, branchId);
+    saveSettings(finalSettings, branchId);
+    setCategoriesUpdatedAt(finalCatsTs, branchId);
+    setSettingsUpdatedAt(finalSetTs, branchId);
+    setLastSyncedAt(Date.now(), branchId);
 
     onStatus("synced");
     return { categories: finalCats, receipts: finalReceipts, settings: finalSettings };

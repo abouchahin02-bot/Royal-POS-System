@@ -9,6 +9,20 @@ export interface HealthStatus {
   status: string;
 }
 
+export interface PosBranch {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CreatePosBranch {
+  id?: string;
+  name: string;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
 export type PosSyncStateCategoriesItem = { [key: string]: unknown };
 
 export type PosSyncStateReceiptsItem = { [key: string]: unknown };
@@ -22,3 +36,11 @@ export interface PosSyncState {
   categoriesUpdatedAt: number;
   settingsUpdatedAt: number;
 }
+
+export type GetPosSyncParams = {
+  branchId: string;
+};
+
+export type PutPosSyncParams = {
+  branchId: string;
+};

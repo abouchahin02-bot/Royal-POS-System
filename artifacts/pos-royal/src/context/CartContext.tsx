@@ -26,12 +26,12 @@ const CartContext = createContext<CartContextType>({
   itemCount: 0,
 });
 
-export function CartProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<CartItem[]>(() => getCart().items);
+export function CartProvider({ children, branchId }: { children: ReactNode; branchId: string }) {
+  const [items, setItems] = useState<CartItem[]>(() => getCart(branchId).items);
 
   useEffect(() => {
-    saveCart({ items });
-  }, [items]);
+    saveCart({ items }, branchId);
+  }, [items, branchId]);
 
   const addItem = useCallback((item: CartItem) => {
     setItems((prev) => {

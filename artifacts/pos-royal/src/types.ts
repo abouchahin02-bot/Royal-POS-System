@@ -57,6 +57,13 @@ export interface AppSettings {
   currency: string;
 }
 
+export interface Branch {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export const DEFAULT_SETTINGS: AppSettings = {
   fontFamily: "cairo",
   fontSize: 14,

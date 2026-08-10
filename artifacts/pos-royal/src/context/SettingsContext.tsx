@@ -13,8 +13,8 @@ const SettingsContext = createContext<SettingsContextType>({
   updateSettings: () => {},
 });
 
-export function SettingsProvider({ children }: { children: ReactNode }) {
-  const [settings, setSettings] = useState<AppSettings>(() => getSettings());
+export function SettingsProvider({ children, branchId }: { children: ReactNode; branchId: string }) {
+  const [settings, setSettings] = useState<AppSettings>(() => getSettings(branchId));
 
   useEffect(() => {
     const root = document.documentElement;
@@ -29,10 +29,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const updateSettings = useCallback((partial: Partial<AppSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...partial };
-      saveSettings(next);
+      saveSettings(next, branchId);
       return next;
     });
-  }, []);
+  }, [branchId]);
 
   return (
     <SettingsContext.Provider value={{ settings, updateSettings }}>

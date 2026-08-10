@@ -1,54 +1,161 @@
 import { Router, type IRouter } from "express";
-import { db } from "@workspace/db";
-import { posStoreTable, posReceiptsTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { db, posBranchesTable, posReceiptsTable, posStoreTable } from "@workspace/db";
+import { asc, eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 
 const router: IRouter = Router();
+const LEGACY_BRANCH_ID = "main";
+const LEGACY_BRANCH_NAME = "الفرع الرئيسي";
 
-/** GET /pos/sync — pull full POS state */
-router.get("/pos/sync", async (req, res): Promise<void> => {
-  // Ensure store row exists
-  const [store] = await db
+type SyncPayload = {
+  categories: unknown[];
+  receipts: unknown[];
+  settings: Record<string, unknown>;
+  categoriesUpdatedAt: number;
+  settingsUpdatedAt: number;
+};
+
+function queryBranchId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const id = value.trim();
+  return id.length > 0 && id.length <= 120 ? id : null;
+}
+
+async function ensureLegacyBranch() {
+  const branches = await db.select().from(posBranchesTable).limit(1);
+  if (branches.length > 0) return;
+
+  const legacyStore = await db
+    .select()
+    .from(posStoreTable)
+    .where(eq(posStoreTable.id, "default"));
+  if (!legacyStore[0]) return;
+
+  const now = Date.now();
+
+  await db
+    .insert(posBranchesTable)
+    .values({
+      id: LEGACY_BRANCH_ID,
+      name: LEGACY_BRANCH_NAME,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+
+  await db
     .insert(posStoreTable)
-    .values({ id: "default" })
-    .onConflictDoNothing()
-    .returning();
+    .values({
+      id: LEGACY_BRANCH_ID,
+      categoriesData: legacyStore[0].categoriesData,
+      categoriesUpdatedAt: legacyStore[0].categoriesUpdatedAt,
+      settingsData: legacyStore[0].settingsData,
+      settingsUpdatedAt: legacyStore[0].settingsUpdatedAt,
+    })
+    .onConflictDoNothing();
 
-  const storeRow = store ??
-    (await db.select().from(posStoreTable).where(eq(posStoreTable.id, "default")))[0];
+  await db
+    .update(posReceiptsTable)
+    .set({ branchId: LEGACY_BRANCH_ID })
+    .where(eq(posReceiptsTable.branchId, "default"));
+}
 
-  if (!storeRow) {
-    res.status(500).json({ error: "Store row missing" });
+async function ensureBranchState(branchId: string) {
+  const [branch] = await db
+    .select()
+    .from(posBranchesTable)
+    .where(eq(posBranchesTable.id, branchId));
+  if (!branch) return null;
+
+  await db
+    .insert(posStoreTable)
+    .values({ id: branchId })
+    .onConflictDoNothing();
+  return branch;
+}
+
+router.get("/pos/branches", async (_req, res): Promise<void> => {
+  await ensureLegacyBranch();
+  const branches = await db
+    .select()
+    .from(posBranchesTable)
+    .orderBy(asc(posBranchesTable.createdAt));
+  res.json(branches);
+});
+
+router.post("/pos/branches", async (req, res): Promise<void> => {
+  const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+  if (name.length < 2 || name.length > 80) {
+    res.status(400).json({ error: "Branch name must be between 2 and 80 characters" });
     return;
   }
 
+  const now = Date.now();
+  const branch = {
+    id: typeof req.body?.id === "string" && req.body.id.trim()
+      ? req.body.id.trim()
+      : randomUUID(),
+    name,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const [created] = await db
+    .insert(posBranchesTable)
+    .values(branch)
+    .returning();
+
+  await db.insert(posStoreTable).values({ id: created.id });
+  res.status(201).json(created);
+});
+
+router.get("/pos/sync", async (req, res): Promise<void> => {
+  const branchId = queryBranchId(req.query.branchId);
+  if (!branchId) {
+    res.status(400).json({ error: "branchId is required" });
+    return;
+  }
+  const branch = await ensureBranchState(branchId);
+  if (!branch) {
+    res.status(404).json({ error: "Branch not found" });
+    return;
+  }
+
+  const [storeRow] = await db
+    .select()
+    .from(posStoreTable)
+    .where(eq(posStoreTable.id, branchId));
   const receipts = await db
     .select()
     .from(posReceiptsTable)
-    .orderBy(posReceiptsTable.createdAt);
+    .where(eq(posReceiptsTable.branchId, branchId))
+    .orderBy(asc(posReceiptsTable.createdAt));
 
   res.json({
-    categories: storeRow.categoriesData ?? [],
-    settings: storeRow.settingsData ?? {},
+    categories: storeRow?.categoriesData ?? [],
+    settings: storeRow?.settingsData ?? {},
     receipts: receipts.map((r) => r.data),
-    categoriesUpdatedAt: storeRow.categoriesUpdatedAt,
-    settingsUpdatedAt: storeRow.settingsUpdatedAt,
+    categoriesUpdatedAt: storeRow?.categoriesUpdatedAt ?? 0,
+    settingsUpdatedAt: storeRow?.settingsUpdatedAt ?? 0,
   });
 });
 
-/** PUT /pos/sync — push POS state, last-write-wins per section */
 router.put("/pos/sync", async (req, res): Promise<void> => {
-  const body = req.body as {
-    categories: unknown[];
-    receipts: unknown[];
-    settings: Record<string, unknown>;
-    categoriesUpdatedAt: number;
-    settingsUpdatedAt: number;
-  };
+  const branchId = queryBranchId(req.query.branchId);
+  if (!branchId) {
+    res.status(400).json({ error: "branchId is required" });
+    return;
+  }
+  const branch = await ensureBranchState(branchId);
+  if (!branch) {
+    res.status(404).json({ error: "Branch not found" });
+    return;
+  }
 
+  const body = req.body as Partial<SyncPayload>;
   if (
     !Array.isArray(body.categories) ||
     !Array.isArray(body.receipts) ||
+    !body.settings ||
     typeof body.settings !== "object" ||
     typeof body.categoriesUpdatedAt !== "number" ||
     typeof body.settingsUpdatedAt !== "number"
@@ -57,71 +164,63 @@ router.put("/pos/sync", async (req, res): Promise<void> => {
     return;
   }
 
-  // Fetch current server state
   const [existing] = await db
     .select()
     .from(posStoreTable)
-    .where(eq(posStoreTable.id, "default"));
-
+    .where(eq(posStoreTable.id, branchId));
   const serverCatsTs = existing?.categoriesUpdatedAt ?? 0;
   const serverSetTs = existing?.settingsUpdatedAt ?? 0;
-
-  const newCatsData = body.categoriesUpdatedAt >= serverCatsTs
+  const categoriesData = body.categoriesUpdatedAt >= serverCatsTs
     ? body.categories
     : (existing?.categoriesData ?? []);
-  const newCatsTs = Math.max(body.categoriesUpdatedAt, serverCatsTs);
-
-  const newSetData = body.settingsUpdatedAt >= serverSetTs
+  const categoriesUpdatedAt = Math.max(body.categoriesUpdatedAt, serverCatsTs);
+  const settingsData = body.settingsUpdatedAt >= serverSetTs
     ? body.settings
     : (existing?.settingsData ?? {});
-  const newSetTs = Math.max(body.settingsUpdatedAt, serverSetTs);
+  const settingsUpdatedAt = Math.max(body.settingsUpdatedAt, serverSetTs);
 
-  // Upsert store row
   const [storeRow] = await db
     .insert(posStoreTable)
     .values({
-      id: "default",
-      categoriesData: newCatsData,
-      categoriesUpdatedAt: newCatsTs,
-      settingsData: newSetData,
-      settingsUpdatedAt: newSetTs,
+      id: branchId,
+      categoriesData,
+      categoriesUpdatedAt,
+      settingsData,
+      settingsUpdatedAt,
     })
     .onConflictDoUpdate({
       target: posStoreTable.id,
-      set: {
-        categoriesData: newCatsData,
-        categoriesUpdatedAt: newCatsTs,
-        settingsData: newSetData,
-        settingsUpdatedAt: newSetTs,
-      },
+      set: { categoriesData, categoriesUpdatedAt, settingsData, settingsUpdatedAt },
     })
     .returning();
 
-  // Upsert receipts (client receipts always upserted; pull any server-only ones)
-  if (body.receipts.length > 0) {
-    for (const r of body.receipts) {
-      const rec = r as { id: string; createdAt: number };
-      if (typeof rec.id === "string") {
-        await db
-          .insert(posReceiptsTable)
-          .values({ id: rec.id, data: r, createdAt: rec.createdAt ?? Date.now() })
-          .onConflictDoUpdate({
-            target: posReceiptsTable.id,
-            set: { data: r },
-          });
-      }
-    }
+  for (const value of body.receipts) {
+    const receipt = value as { id?: unknown; createdAt?: unknown };
+    if (typeof receipt.id !== "string") continue;
+    await db
+      .insert(posReceiptsTable)
+      .values({
+        id: `${branchId}:${receipt.id}`,
+        branchId,
+        data: value,
+        createdAt: typeof receipt.createdAt === "number" ? receipt.createdAt : Date.now(),
+      })
+      .onConflictDoUpdate({
+        target: posReceiptsTable.id,
+        set: { data: value },
+      });
   }
 
-  const allReceipts = await db
+  const receipts = await db
     .select()
     .from(posReceiptsTable)
-    .orderBy(posReceiptsTable.createdAt);
+    .where(eq(posReceiptsTable.branchId, branchId))
+    .orderBy(asc(posReceiptsTable.createdAt));
 
   res.json({
     categories: storeRow.categoriesData ?? [],
     settings: storeRow.settingsData ?? {},
-    receipts: allReceipts.map((r) => r.data),
+    receipts: receipts.map((r) => r.data),
     categoriesUpdatedAt: storeRow.categoriesUpdatedAt,
     settingsUpdatedAt: storeRow.settingsUpdatedAt,
   });

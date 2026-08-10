@@ -1,0 +1,1 @@
+- [Branch data isolation](branch-data-isolation.md) — every local and server POS dataset must be scoped by the selected branch ID.

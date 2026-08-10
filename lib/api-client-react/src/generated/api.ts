@@ -16,7 +16,14 @@ import type {
   UseQueryResult,
 } from "@tanstack/react-query";
 
-import type { HealthStatus, PosSyncState } from "./api.schemas";
+import type {
+  CreatePosBranch,
+  GetPosSyncParams,
+  HealthStatus,
+  PosBranch,
+  PosSyncState,
+  PutPosSyncParams,
+} from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
 import type { ErrorType, BodyType } from "../custom-fetch";
@@ -104,31 +111,31 @@ export function useHealthCheck<
 }
 
 /**
- * @summary Pull full POS state from server
+ * @summary List all branches
  */
-export const getGetPosSyncUrl = () => {
-  return `/api/pos/sync`;
+export const getListPosBranchesUrl = () => {
+  return `/api/pos/branches`;
 };
 
-export const getPosSync = async (
+export const listPosBranches = async (
   options?: RequestInit,
-): Promise<PosSyncState> => {
-  return customFetch<PosSyncState>(getGetPosSyncUrl(), {
+): Promise<PosBranch[]> => {
+  return customFetch<PosBranch[]>(getListPosBranchesUrl(), {
     ...options,
     method: "GET",
   });
 };
 
-export const getGetPosSyncQueryKey = () => {
-  return [`/api/pos/sync`] as const;
+export const getListPosBranchesQueryKey = () => {
+  return [`/api/pos/branches`] as const;
 };
 
-export const getGetPosSyncQueryOptions = <
-  TData = Awaited<ReturnType<typeof getPosSync>>,
+export const getListPosBranchesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listPosBranches>>,
   TError = ErrorType<unknown>,
 >(options?: {
   query?: UseQueryOptions<
-    Awaited<ReturnType<typeof getPosSync>>,
+    Awaited<ReturnType<typeof listPosBranches>>,
     TError,
     TData
   >;
@@ -136,11 +143,188 @@ export const getGetPosSyncQueryOptions = <
 }) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getGetPosSyncQueryKey();
+  const queryKey = queryOptions?.queryKey ?? getListPosBranchesQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listPosBranches>>> = ({
+    signal,
+  }) => listPosBranches({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listPosBranches>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListPosBranchesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listPosBranches>>
+>;
+export type ListPosBranchesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List all branches
+ */
+
+export function useListPosBranches<
+  TData = Awaited<ReturnType<typeof listPosBranches>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listPosBranches>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListPosBranchesQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Create a branch
+ */
+export const getCreatePosBranchUrl = () => {
+  return `/api/pos/branches`;
+};
+
+export const createPosBranch = async (
+  createPosBranch: CreatePosBranch,
+  options?: RequestInit,
+): Promise<PosBranch> => {
+  return customFetch<PosBranch>(getCreatePosBranchUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createPosBranch),
+  });
+};
+
+export const getCreatePosBranchMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createPosBranch>>,
+    TError,
+    { data: BodyType<CreatePosBranch> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createPosBranch>>,
+  TError,
+  { data: BodyType<CreatePosBranch> },
+  TContext
+> => {
+  const mutationKey = ["createPosBranch"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createPosBranch>>,
+    { data: BodyType<CreatePosBranch> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createPosBranch(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreatePosBranchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createPosBranch>>
+>;
+export type CreatePosBranchMutationBody = BodyType<CreatePosBranch>;
+export type CreatePosBranchMutationError = ErrorType<void>;
+
+/**
+ * @summary Create a branch
+ */
+export const useCreatePosBranch = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createPosBranch>>,
+    TError,
+    { data: BodyType<CreatePosBranch> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createPosBranch>>,
+  TError,
+  { data: BodyType<CreatePosBranch> },
+  TContext
+> => {
+  return useMutation(getCreatePosBranchMutationOptions(options));
+};
+
+/**
+ * @summary Pull state for a branch
+ */
+export const getGetPosSyncUrl = (params: GetPosSyncParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/pos/sync?${stringifiedParams}`
+    : `/api/pos/sync`;
+};
+
+export const getPosSync = async (
+  params: GetPosSyncParams,
+  options?: RequestInit,
+): Promise<PosSyncState> => {
+  return customFetch<PosSyncState>(getGetPosSyncUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetPosSyncQueryKey = (params?: GetPosSyncParams) => {
+  return [`/api/pos/sync`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetPosSyncQueryOptions = <
+  TData = Awaited<ReturnType<typeof getPosSync>>,
+  TError = ErrorType<unknown>,
+>(
+  params: GetPosSyncParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getPosSync>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetPosSyncQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getPosSync>>> = ({
     signal,
-  }) => getPosSync({ signal, ...requestOptions });
+  }) => getPosSync(params, { signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getPosSync>>,
@@ -155,21 +339,24 @@ export type GetPosSyncQueryResult = NonNullable<
 export type GetPosSyncQueryError = ErrorType<unknown>;
 
 /**
- * @summary Pull full POS state from server
+ * @summary Pull state for a branch
  */
 
 export function useGetPosSync<
   TData = Awaited<ReturnType<typeof getPosSync>>,
   TError = ErrorType<unknown>,
->(options?: {
-  query?: UseQueryOptions<
-    Awaited<ReturnType<typeof getPosSync>>,
-    TError,
-    TData
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getGetPosSyncQueryOptions(options);
+>(
+  params: GetPosSyncParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getPosSync>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetPosSyncQueryOptions(params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;
@@ -179,17 +366,30 @@ export function useGetPosSync<
 }
 
 /**
- * @summary Push POS state to server (last-write-wins per section)
+ * @summary Push state for a branch
  */
-export const getPutPosSyncUrl = () => {
-  return `/api/pos/sync`;
+export const getPutPosSyncUrl = (params: PutPosSyncParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/pos/sync?${stringifiedParams}`
+    : `/api/pos/sync`;
 };
 
 export const putPosSync = async (
   posSyncState: PosSyncState,
+  params: PutPosSyncParams,
   options?: RequestInit,
 ): Promise<PosSyncState> => {
-  return customFetch<PosSyncState>(getPutPosSyncUrl(), {
+  return customFetch<PosSyncState>(getPutPosSyncUrl(params), {
     ...options,
     method: "PUT",
     headers: { "Content-Type": "application/json", ...options?.headers },
@@ -204,14 +404,14 @@ export const getPutPosSyncMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof putPosSync>>,
     TError,
-    { data: BodyType<PosSyncState> },
+    { data: BodyType<PosSyncState>; params: PutPosSyncParams },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof putPosSync>>,
   TError,
-  { data: BodyType<PosSyncState> },
+  { data: BodyType<PosSyncState>; params: PutPosSyncParams },
   TContext
 > => {
   const mutationKey = ["putPosSync"];
@@ -225,11 +425,11 @@ export const getPutPosSyncMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof putPosSync>>,
-    { data: BodyType<PosSyncState> }
+    { data: BodyType<PosSyncState>; params: PutPosSyncParams }
   > = (props) => {
-    const { data } = props ?? {};
+    const { data, params } = props ?? {};
 
-    return putPosSync(data, requestOptions);
+    return putPosSync(data, params, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -242,7 +442,7 @@ export type PutPosSyncMutationBody = BodyType<PosSyncState>;
 export type PutPosSyncMutationError = ErrorType<unknown>;
 
 /**
- * @summary Push POS state to server (last-write-wins per section)
+ * @summary Push state for a branch
  */
 export const usePutPosSync = <
   TError = ErrorType<unknown>,
@@ -251,14 +451,14 @@ export const usePutPosSync = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof putPosSync>>,
     TError,
-    { data: BodyType<PosSyncState> },
+    { data: BodyType<PosSyncState>; params: PutPosSyncParams },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
   Awaited<ReturnType<typeof putPosSync>>,
   TError,
-  { data: BodyType<PosSyncState> },
+  { data: BodyType<PosSyncState>; params: PutPosSyncParams },
   TContext
 > => {
   return useMutation(getPutPosSyncMutationOptions(options));

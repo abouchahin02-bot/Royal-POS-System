@@ -10,103 +10,187 @@ import ReceiptsPage from "./components/ReceiptsPage";
 import ReportsPage from "./components/ReportsPage";
 import MorePage from "./components/MorePage";
 import SyncIndicator from "./components/SyncIndicator";
-import type { CatalogCategory, Receipt, CartItem } from "./types";
+import BranchSelector from "./components/BranchSelector";
+import type { Branch, CatalogCategory, Receipt, CartItem } from "./types";
 import {
+  getActiveBranchId,
+  getBranches,
   getCategories,
-  saveCategories,
-  getReceipts,
-  saveReceipts,
-  generateId,
   getCategoriesUpdatedAt,
-  setCategoriesUpdatedAt,
-  getSettingsUpdatedAt,
   getLastSyncedAt,
+  getReceipts,
+  getSettings,
+  getSettingsUpdatedAt,
+  saveActiveBranchId,
+  saveCategories,
+  saveReceipts,
+  setCategoriesUpdatedAt,
+  generateId,
 } from "./services/localDB";
-import { getSettings } from "./services/localDB";
+import { createBranch, syncBranchDirectory } from "./services/branchService";
 import { syncNow, pullSync, type SyncStatus } from "./services/syncService";
 
 const SYNC_DEBOUNCE_MS = 3000;
 
-function AppInner() {
+function BranchGate() {
+  const [branches, setBranches] = useState<Branch[]>(() => getBranches());
+  const [activeBranchId, setActiveBranchId] = useState<string | null>(() => getActiveBranchId());
+  const [online, setOnline] = useState(() => navigator.onLine);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setOnline(true);
+      syncBranchDirectory().then(setBranches);
+    };
+    const handleOffline = () => setOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
+    if (navigator.onLine) {
+      syncBranchDirectory().then((updated) => {
+        setBranches(updated);
+        const storedActive = getActiveBranchId();
+        if (storedActive && updated.some((branch) => branch.id === storedActive)) {
+          setActiveBranchId(storedActive);
+        }
+      });
+    }
+
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  const handleCreate = useCallback(async (name: string) => {
+    const branch = await createBranch(name);
+    setBranches((current) => [
+      ...current.filter((item) => item.id !== branch.id),
+      branch,
+    ].sort((a, b) => a.createdAt - b.createdAt));
+    return branch;
+  }, []);
+
+  const handleSelect = useCallback((branch: Branch) => {
+    saveActiveBranchId(branch.id);
+    setActiveBranchId(branch.id);
+  }, []);
+
+  const activeBranch = branches.find((branch) => branch.id === activeBranchId);
+  if (!activeBranch) {
+    return (
+      <BranchSelector
+        branches={branches}
+        online={online}
+        onSelect={handleSelect}
+        onCreate={handleCreate}
+      />
+    );
+  }
+
+  return (
+    <SettingsProvider key={activeBranch.id} branchId={activeBranch.id}>
+      <CartProvider key={activeBranch.id} branchId={activeBranch.id}>
+        <BranchWorkspace
+          branch={activeBranch}
+          onSwitchBranch={() => {
+            saveActiveBranchId("");
+            setActiveBranchId(null);
+          }}
+        />
+      </CartProvider>
+    </SettingsProvider>
+  );
+}
+
+function BranchWorkspace({
+  branch,
+  onSwitchBranch,
+}: {
+  branch: Branch;
+  onSwitchBranch: () => void;
+}) {
+  const branchId = branch.id;
   const [activeView, setActiveView] = useState<ActiveView>("sales");
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [categories, setCategories] = useState<CatalogCategory[]>(() => getCategories());
-  const [receipts, setReceipts] = useState<Receipt[]>(() => getReceipts());
+  const [categories, setCategories] = useState<CatalogCategory[]>(() => getCategories(branchId));
+  const [receipts, setReceipts] = useState<Receipt[]>(() => getReceipts(branchId));
   const [salesScannerOpen, setSalesScannerOpen] = useState(false);
-
-  // Sync state
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
-  const [lastSyncedAt, setLastSyncedAt] = useState<number>(() => getLastSyncedAt());
+  const [lastSyncedAt, setLastSyncedAt] = useState<number>(() => getLastSyncedAt(branchId));
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSyncRef = useRef(false);
 
   const getLocalState = useCallback(() => ({
     categories,
     receipts,
-    settings: getSettings(),
-    categoriesUpdatedAt: getCategoriesUpdatedAt(),
-    settingsUpdatedAt: getSettingsUpdatedAt(),
-  }), [categories, receipts]);
+    settings: getSettings(branchId),
+    categoriesUpdatedAt: getCategoriesUpdatedAt(branchId),
+    settingsUpdatedAt: getSettingsUpdatedAt(branchId),
+  }), [branchId, categories, receipts]);
 
-  const applyMerged = useCallback((merged: { categories: CatalogCategory[]; receipts: Receipt[] } | null) => {
+  const applyMerged = useCallback((merged: {
+    categories: CatalogCategory[];
+    receipts: Receipt[];
+  } | null) => {
     if (!merged) return;
     setCategories(merged.categories);
     setReceipts(merged.receipts);
-    setLastSyncedAt(getLastSyncedAt());
-  }, []);
+    setLastSyncedAt(getLastSyncedAt(branchId));
+  }, [branchId]);
 
   const handleManualSync = useCallback(async () => {
-    const result = await syncNow(getLocalState(), setSyncStatus);
+    const result = await syncNow(branchId, getLocalState(), setSyncStatus);
     applyMerged(result);
-    setLastSyncedAt(getLastSyncedAt());
-  }, [getLocalState, applyMerged]);
+    setLastSyncedAt(getLastSyncedAt(branchId));
+  }, [branchId, getLocalState, applyMerged]);
 
-  // Initial pull on mount
   useEffect(() => {
-    pullSync(getLocalState(), setSyncStatus).then((result) => {
-      applyMerged(result);
-    });
+    pullSync(branchId, getLocalState(), setSyncStatus).then(applyMerged);
+    // The branch is stable for this mounted workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [branchId]);
 
-  // Auto-sync when back online
   useEffect(() => {
-    const onOnline = () => {
+    const handleOnline = () => {
       setSyncStatus("idle");
-      handleManualSync();
+      syncBranchDirectory().then(() => handleManualSync());
     };
-    const onOffline = () => setSyncStatus("offline");
-    window.addEventListener("online", onOnline);
-    window.addEventListener("offline", onOffline);
+    const handleOffline = () => setSyncStatus("offline");
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
     if (!navigator.onLine) setSyncStatus("offline");
     return () => {
-      window.removeEventListener("online", onOnline);
-      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
     };
   }, [handleManualSync]);
 
-  // Debounced push whenever categories or receipts change
   const triggerDebouncedSync = useCallback(() => {
     pendingSyncRef.current = true;
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(async () => {
       if (!pendingSyncRef.current) return;
       pendingSyncRef.current = false;
-      const result = await syncNow(getLocalState(), setSyncStatus);
+      const result = await syncNow(branchId, getLocalState(), setSyncStatus);
       applyMerged(result);
-      setLastSyncedAt(getLastSyncedAt());
+      setLastSyncedAt(getLastSyncedAt(branchId));
     }, SYNC_DEBOUNCE_MS);
-  }, [getLocalState, applyMerged]);
+  }, [branchId, getLocalState, applyMerged]);
 
-  // ── Data handlers ────────────────────────────────────────────────
   const handleCategoriesChange = useCallback((cats: CatalogCategory[]) => {
     setCategories(cats);
-    saveCategories(cats);
-    setCategoriesUpdatedAt(Date.now());
+    saveCategories(cats, branchId);
+    setCategoriesUpdatedAt(Date.now(), branchId);
     triggerDebouncedSync();
-  }, [triggerDebouncedSync]);
+  }, [branchId, triggerDebouncedSync]);
 
-  const handleCompleteSale = useCallback((sale: { items: CartItem[]; total: number; profit: number; discount: number }) => {
+  const handleCompleteSale = useCallback((sale: {
+    items: CartItem[];
+    total: number;
+    profit: number;
+    discount: number;
+  }) => {
     const receipt: Receipt = {
       id: generateId(),
       items: sale.items,
@@ -117,7 +201,7 @@ function AppInner() {
     };
     setReceipts((prev) => {
       const next = [receipt, ...prev];
-      saveReceipts(next);
+      saveReceipts(next, branchId);
       return next;
     });
     setCategories((prev) => {
@@ -128,40 +212,39 @@ function AppInner() {
           if (soldItem) return { ...item, stock: item.stock - soldItem.qty };
           return {
             ...item,
-            variants: item.variants.map((v) => {
-              const soldV = sale.items.find((s) => s.variantId === v.id);
-              return soldV ? { ...v, stock: v.stock - soldV.qty } : v;
+            variants: item.variants.map((variant) => {
+              const soldVariant = sale.items.find((s) => s.variantId === variant.id);
+              return soldVariant
+                ? { ...variant, stock: variant.stock - soldVariant.qty }
+                : variant;
             }),
           };
         }),
       }));
-      saveCategories(next);
-      setCategoriesUpdatedAt(Date.now());
+      saveCategories(next, branchId);
+      setCategoriesUpdatedAt(Date.now(), branchId);
       return next;
     });
     triggerDebouncedSync();
-  }, [triggerDebouncedSync]);
+  }, [branchId, triggerDebouncedSync]);
 
   const handleUpdateReceipt = useCallback((updated: Receipt) => {
     setReceipts((prev) => {
-      const next = prev.map((r) => (r.id === updated.id ? updated : r));
-      saveReceipts(next);
+      const next = prev.map((receipt) => receipt.id === updated.id ? updated : receipt);
+      saveReceipts(next, branchId);
       return next;
     });
     triggerDebouncedSync();
-  }, [triggerDebouncedSync]);
+  }, [branchId, triggerDebouncedSync]);
 
   const handleDeleteReceipt = useCallback((id: string) => {
     setReceipts((prev) => {
-      const next = prev.filter((r) => r.id !== id);
-      saveReceipts(next);
+      const next = prev.filter((receipt) => receipt.id !== id);
+      saveReceipts(next, branchId);
       return next;
     });
     triggerDebouncedSync();
-  }, [triggerDebouncedSync]);
-
-  const handleOpenScanner = useCallback(() => setSalesScannerOpen(true), []);
-  const handleCloseScanner = useCallback(() => setSalesScannerOpen(false), []);
+  }, [branchId, triggerDebouncedSync]);
 
   return (
     <div
@@ -174,7 +257,6 @@ function AppInner() {
         background: "#000000",
       }}
     >
-      {/* Sync indicator — top-left corner */}
       <div className="absolute top-2 left-2 z-30">
         <SyncIndicator
           status={syncStatus}
@@ -184,7 +266,15 @@ function AppInner() {
       </div>
 
       <DrawerToggle onClick={() => setSettingsOpen(true)} />
-      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <SettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        branch={branch}
+        onSwitchBranch={() => {
+          setSettingsOpen(false);
+          onSwitchBranch();
+        }}
+      />
 
       <div className="h-full">
         {activeView === "sales" && (
@@ -193,38 +283,43 @@ function AppInner() {
             onCategoriesChange={handleCategoriesChange}
             onCompleteSale={handleCompleteSale}
             externalScannerOpen={salesScannerOpen}
-            onExternalScannerClose={handleCloseScanner}
+            onExternalScannerClose={() => setSalesScannerOpen(false)}
           />
         )}
         {activeView === "products" && (
           <ProductsPage categories={categories} onCategoriesChange={handleCategoriesChange} />
         )}
         {activeView === "receipts" && (
-          <ReceiptsPage receipts={receipts} onUpdateReceipt={handleUpdateReceipt} onDeleteReceipt={handleDeleteReceipt} />
+          <ReceiptsPage
+            receipts={receipts}
+            onUpdateReceipt={handleUpdateReceipt}
+            onDeleteReceipt={handleDeleteReceipt}
+          />
         )}
-        {activeView === "reports" && (
-          <ReportsPage receipts={receipts} categories={categories} />
-        )}
+        {activeView === "reports" && <ReportsPage receipts={receipts} categories={categories} />}
         {activeView === "more" && (
-          <MorePage categories={categories} receipts={receipts} onCategoriesChange={handleCategoriesChange} onReceiptsChange={setReceipts} />
+          <MorePage
+            categories={categories}
+            receipts={receipts}
+            onCategoriesChange={handleCategoriesChange}
+            onReceiptsChange={(next) => {
+              setReceipts(next);
+              saveReceipts(next, branchId);
+              triggerDebouncedSync();
+            }}
+          />
         )}
       </div>
 
       <BottomNav
         activeView={activeView}
         onNavigate={setActiveView}
-        onOpenScanner={handleOpenScanner}
+        onOpenScanner={() => setSalesScannerOpen(true)}
       />
     </div>
   );
 }
 
 export default function App() {
-  return (
-    <SettingsProvider>
-      <CartProvider>
-        <AppInner />
-      </CartProvider>
-    </SettingsProvider>
-  );
+  return <BranchGate />;
 }

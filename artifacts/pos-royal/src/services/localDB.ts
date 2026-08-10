@@ -1,15 +1,17 @@
-import type { CatalogCategory, Receipt, AppSettings, Product } from "../types";
+import type { Branch, CatalogCategory, Receipt, AppSettings, Product } from "../types";
 import { DEFAULT_SETTINGS, UNCATEGORIZED_CATEGORY, SEED_CATEGORIES } from "../types";
 
 const DB_PREFIX = "royal_pos_";
+const LEGACY_BRANCH_ID = "main";
+const LEGACY_BRANCH_NAME = "الفرع الرئيسي";
 
-function getKey(key: string) {
-  return `${DB_PREFIX}${key}`;
+function getKey(key: string, branchId?: string) {
+  return branchId ? `${DB_PREFIX}branch_${branchId}_${key}` : `${DB_PREFIX}${key}`;
 }
 
-function safeGet<T>(key: string, fallback: T): T {
+function safeGet<T>(key: string, fallback: T, branchId?: string): T {
   try {
-    const raw = localStorage.getItem(getKey(key));
+    const raw = localStorage.getItem(getKey(key, branchId));
     if (!raw) return fallback;
     return JSON.parse(raw) as T;
   } catch {
@@ -17,71 +19,114 @@ function safeGet<T>(key: string, fallback: T): T {
   }
 }
 
-function safeSet(key: string, value: unknown) {
+function safeSet(key: string, value: unknown, branchId?: string) {
   try {
-    localStorage.setItem(getKey(key), JSON.stringify(value));
+    localStorage.setItem(getKey(key, branchId), JSON.stringify(value));
   } catch {
     // ignore
   }
 }
 
-export function getCategories(): CatalogCategory[] {
-  return safeGet<CatalogCategory[]>("categories", [UNCATEGORIZED_CATEGORY, ...SEED_CATEGORIES]);
+function defaultCategories() {
+  return [structuredClone(UNCATEGORIZED_CATEGORY), ...structuredClone(SEED_CATEGORIES)];
 }
 
-export function saveCategories(cats: CatalogCategory[]) {
-  safeSet("categories", cats);
-  // Only update timestamp if not already set externally (sync will call setCategoriesUpdatedAt)
+export function getBranches(): Branch[] {
+  const stored = safeGet<Branch[]>("branches", []);
+  if (stored.length > 0) return stored;
+
+  // Migrate the pre-branch local installation into a named main branch.
+  const hasLegacyData = Boolean(
+    localStorage.getItem(getKey("categories")) ||
+    localStorage.getItem(getKey("receipts")) ||
+    localStorage.getItem(getKey("settings")),
+  );
+  const now = Date.now();
+  const main: Branch = {
+    id: LEGACY_BRANCH_ID,
+    name: LEGACY_BRANCH_NAME,
+    createdAt: now,
+    updatedAt: now,
+  };
+  if (!hasLegacyData) return [];
+
+  saveBranches([main]);
+  saveCategories(safeGet("categories", defaultCategories()), main.id);
+  saveReceipts(safeGet("receipts", []), main.id);
+  saveSettings(safeGet("settings", DEFAULT_SETTINGS), main.id);
+  setCategoriesUpdatedAt(safeGet("categories_updated_at", 0), main.id);
+  setSettingsUpdatedAt(safeGet("settings_updated_at", 0), main.id);
+  return [main];
 }
 
-export function getReceipts(): Receipt[] {
-  return safeGet<Receipt[]>("receipts", []);
+export function saveBranches(branches: Branch[]) {
+  safeSet("branches", branches);
 }
 
-export function saveReceipts(receipts: Receipt[]) {
-  safeSet("receipts", receipts);
+export function getActiveBranchId(): string | null {
+  return safeGet<string | null>("active_branch_id", null);
 }
 
-export function getSettings(): AppSettings {
-  return safeGet<AppSettings>("settings", DEFAULT_SETTINGS);
+export function saveActiveBranchId(branchId: string) {
+  safeSet("active_branch_id", branchId);
 }
 
-export function saveSettings(s: AppSettings) {
-  safeSet("settings", s);
-  safeSet("settings_updated_at", Date.now());
+export function getCategories(branchId: string): CatalogCategory[] {
+  return safeGet<CatalogCategory[]>("categories", defaultCategories(), branchId);
+}
+
+export function saveCategories(cats: CatalogCategory[], branchId: string) {
+  safeSet("categories", cats, branchId);
+}
+
+export function getReceipts(branchId: string): Receipt[] {
+  return safeGet<Receipt[]>("receipts", [], branchId);
+}
+
+export function saveReceipts(receipts: Receipt[], branchId: string) {
+  safeSet("receipts", receipts, branchId);
+}
+
+export function getSettings(branchId: string): AppSettings {
+  return safeGet<AppSettings>("settings", DEFAULT_SETTINGS, branchId);
+}
+
+export function saveSettings(s: AppSettings, branchId: string) {
+  safeSet("settings", s, branchId);
+  setSettingsUpdatedAt(Date.now(), branchId);
 }
 
 // ── Sync timestamps ──────────────────────────────────────────
-export function getCategoriesUpdatedAt(): number {
-  return safeGet<number>("categories_updated_at", 0);
+export function getCategoriesUpdatedAt(branchId: string): number {
+  return safeGet<number>("categories_updated_at", 0, branchId);
 }
 
-export function setCategoriesUpdatedAt(ts: number) {
-  safeSet("categories_updated_at", ts);
+export function setCategoriesUpdatedAt(ts: number, branchId: string) {
+  safeSet("categories_updated_at", ts, branchId);
 }
 
-export function getSettingsUpdatedAt(): number {
-  return safeGet<number>("settings_updated_at", 0);
+export function getSettingsUpdatedAt(branchId: string): number {
+  return safeGet<number>("settings_updated_at", 0, branchId);
 }
 
-export function setSettingsUpdatedAt(ts: number) {
-  safeSet("settings_updated_at", ts);
+export function setSettingsUpdatedAt(ts: number, branchId: string) {
+  safeSet("settings_updated_at", ts, branchId);
 }
 
-export function getLastSyncedAt(): number {
-  return safeGet<number>("last_synced_at", 0);
+export function getLastSyncedAt(branchId: string): number {
+  return safeGet<number>("last_synced_at", 0, branchId);
 }
 
-export function setLastSyncedAt(ts: number) {
-  safeSet("last_synced_at", ts);
+export function setLastSyncedAt(ts: number, branchId: string) {
+  safeSet("last_synced_at", ts, branchId);
 }
 
-export function getCart(): { items: import("../types").CartItem[] } {
-  return safeGet("cart", { items: [] });
+export function getCart(branchId: string): { items: import("../types").CartItem[] } {
+  return safeGet("cart", { items: [] }, branchId);
 }
 
-export function saveCart(cart: { items: import("../types").CartItem[] }) {
-  safeSet("cart", cart);
+export function saveCart(cart: { items: import("../types").CartItem[] }, branchId: string) {
+  safeSet("cart", cart, branchId);
 }
 
 export function findProductByBarcode(categories: CatalogCategory[], barcode: string): { product: Product; categoryId: string } | null {

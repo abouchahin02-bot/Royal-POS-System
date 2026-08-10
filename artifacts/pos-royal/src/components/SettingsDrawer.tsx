@@ -1,12 +1,15 @@
-import { X, Type, Maximize2, Store } from "lucide-react";
+import { X, Type, Maximize2, Store, GitBranch } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
+import type { Branch } from "../types";
 
 interface SettingsDrawerProps {
   open: boolean;
   onClose: () => void;
+  branch: Branch;
+  onSwitchBranch: () => void;
 }
 
-export default function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
+export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }: SettingsDrawerProps) {
   const { settings, updateSettings } = useSettings();
 
   return (
@@ -34,6 +37,19 @@ export default function SettingsDrawer({ open, onClose }: SettingsDrawerProps) {
         </div>
 
         <div className="p-4 space-y-6 overflow-y-auto h-[calc(100%-64px)]">
+          <div className="rounded-xl border border-gold/20 bg-gold/5 p-3">
+            <div className="flex items-center gap-2 text-gold mb-2">
+              <GitBranch size={16} />
+              <span className="text-sm font-semibold">الفرع الحالي</span>
+            </div>
+            <p className="text-sm text-ivory font-bold">{branch.name}</p>
+            <button
+              onClick={onSwitchBranch}
+              className="mt-3 w-full rounded-lg border border-gold/30 py-2 text-xs text-gold hover:bg-gold/10 transition-colors"
+            >
+              تغيير الفرع
+            </button>
+          </div>
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-gold">
               <Store size={16} />
