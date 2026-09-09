@@ -47,8 +47,14 @@ export interface Receipt {
   profit: number;
   discount: number;
   customerName?: string;
+  paymentMethod?: PaymentMethod;
+  paidAmount?: number;
+  remainingAmount?: number;
+  debtorName?: string;
   createdAt: number;
 }
+
+export type PaymentMethod = "cash" | "credit" | "partial";
 
 export interface AppSettings {
   fontFamily: "cairo" | "tajawal";

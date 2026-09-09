@@ -108,6 +108,45 @@ function buildReceiptHTML(receipt: Receipt, settings: AppSettings): string {
     </tr>
   </table>
 
+  ${
+    receipt.paymentMethod
+      ? `<div class="divider"></div>
+  <table>
+    <tr>
+      <td class="row-label">طريقة الدفع</td>
+      <td class="row-val">${
+        receipt.paymentMethod === "cash"
+          ? "نقداً"
+          : receipt.paymentMethod === "credit"
+            ? "دين"
+            : "دفع جزئي"
+      }</td>
+    </tr>
+    ${
+      receipt.paidAmount !== undefined
+        ? `<tr>
+      <td class="row-label">المدفوع</td>
+      <td class="row-val">${receipt.paidAmount.toFixed(2)} ${settings.currency}</td>
+    </tr>`
+        : ""
+    }
+    ${
+      receipt.remainingAmount !== undefined && receipt.remainingAmount > 0
+        ? `<tr>
+      <td class="row-label">المتبقي</td>
+      <td class="row-val">${receipt.remainingAmount.toFixed(2)} ${settings.currency}</td>
+    </tr>`
+        : ""
+    }
+  </table>
+  ${
+    receipt.debtorName
+      ? `<p class="center meta" style="margin-top:4px">المدين: ${receipt.debtorName}</p>`
+      : ""
+  }`
+      : ""
+  }
+
   <div class="divider-solid"></div>
 
   <p class="footer">شكراً لزيارتكم</p>
@@ -140,6 +179,14 @@ export function buildReceiptText(receipt: Receipt, settings: AppSettings): strin
     `📅 ${formatDate(receipt.createdAt)}`,
     `🔖 رقم الفاتورة: ${receipt.id.slice(-8).toUpperCase()}`,
     receipt.customerName ? `👤 العميل: ${receipt.customerName}` : "",
+    receipt.debtorName ? `👤 المدين: ${receipt.debtorName}` : "",
+    receipt.paymentMethod === "credit"
+      ? `طريقة الدفع: دين | المدفوع: ${(receipt.paidAmount ?? 0).toFixed(2)} | المتبقي: ${(receipt.remainingAmount ?? 0).toFixed(2)}`
+      : receipt.paymentMethod === "partial"
+        ? `طريقة الدفع: دفع جزئي | المدفوع: ${(receipt.paidAmount ?? 0).toFixed(2)} | المتبقي: ${(receipt.remainingAmount ?? 0).toFixed(2)}`
+        : receipt.paymentMethod === "cash"
+          ? `طريقة الدفع: نقداً`
+          : "",
     line,
     rows,
     line,

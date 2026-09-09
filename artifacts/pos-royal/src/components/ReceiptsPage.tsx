@@ -187,6 +187,35 @@ export default function ReceiptsPage({ receipts, onUpdateReceipt, onDeleteReceip
                       </div>
                     )}
                     <div className="flex justify-between items-center pt-2 border-t border-gold/10">
+                      {(receipt.paymentMethod || (receipt.remainingAmount ?? 0) > 0) && (
+                        <div className="w-full mb-2 rounded-lg bg-white/3 border border-gold/10 px-2.5 py-2 text-[10px]">
+                          <div className="flex items-center justify-between">
+                            <span className="text-muted-foreground">
+                              طريقة الدفع:{" "}
+                              <span className="text-ivory">
+                                {receipt.paymentMethod === "credit"
+                                  ? "دين"
+                                  : receipt.paymentMethod === "partial"
+                                    ? "دفع جزئي"
+                                    : "نقداً"}
+                              </span>
+                            </span>
+                            <span className="numeric text-green-300">
+                              مدفوع {(receipt.paidAmount ?? receipt.total).toFixed(2)}
+                            </span>
+                          </div>
+                          {(receipt.remainingAmount ?? 0) > 0 && (
+                            <div className="flex items-center justify-between mt-1">
+                              <span className="text-muted-foreground">
+                                المدين: <span className="text-ivory">{receipt.debtorName || "غير محدد"}</span>
+                              </span>
+                              <span className="numeric text-red-300">
+                                متبقي {(receipt.remainingAmount ?? 0).toFixed(2)}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <div className="flex items-center gap-1.5">
                         <button
                           onClick={() => printReceipt(receipt, settings)}

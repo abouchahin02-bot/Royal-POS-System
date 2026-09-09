@@ -11,7 +11,7 @@ import ReportsPage from "./components/ReportsPage";
 import MorePage from "./components/MorePage";
 import SyncIndicator from "./components/SyncIndicator";
 import BranchSelector from "./components/BranchSelector";
-import type { Branch, CatalogCategory, Receipt, CartItem } from "./types";
+import type { Branch, CatalogCategory, Receipt, CartItem, PaymentMethod } from "./types";
 import {
   getActiveBranchId,
   getBranches,
@@ -207,6 +207,10 @@ function BranchWorkspace({
     total: number;
     profit: number;
     discount: number;
+    paymentMethod: PaymentMethod;
+    paidAmount: number;
+    remainingAmount: number;
+    debtorName?: string;
   }) => {
     const receipt: Receipt = {
       id: generateId(),
@@ -214,6 +218,10 @@ function BranchWorkspace({
       total: sale.total,
       profit: sale.profit,
       discount: sale.discount,
+      paymentMethod: sale.paymentMethod,
+      paidAmount: sale.paidAmount,
+      remainingAmount: sale.remainingAmount,
+      debtorName: sale.debtorName,
       createdAt: Date.now(),
     };
     setReceipts((prev) => {

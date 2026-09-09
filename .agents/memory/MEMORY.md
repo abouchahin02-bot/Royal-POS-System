@@ -1,1 +1,2 @@
 - [Branch data isolation](branch-data-isolation.md) — every local and server POS dataset must be scoped by the selected branch ID.
+- [Development schema sync](development-schema-sync.md) — push reviewed Drizzle changes to the development database before validating schema-backed API routes.

@@ -1,8 +1,8 @@
 import { useState, useRef, useMemo, useCallback } from "react";
-import { Search, ScanBarcode, Trash2, ShoppingBag, TrendingUp, Layers, Plus, Package } from "lucide-react";
+import { Search, ScanBarcode, Trash2, ShoppingBag, TrendingUp, Layers, Plus, Package, Banknote, HandCoins, X } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
-import type { CatalogCategory, Product, CartItem } from "../types";
+import type { CatalogCategory, Product, CartItem, PaymentMethod } from "../types";
 import { UNCATEGORIZED_ID } from "../types";
 import { findProductByBarcode } from "../services/localDB";
 import QuickAddModal from "./QuickAddModal";
@@ -12,7 +12,16 @@ import CameraScanner from "./CameraScanner";
 interface SalesViewProps {
   categories: CatalogCategory[];
   onCategoriesChange: (cats: CatalogCategory[]) => void;
-  onCompleteSale: (receipt: { items: CartItem[]; total: number; profit: number; discount: number }) => void;
+  onCompleteSale: (receipt: {
+    items: CartItem[];
+    total: number;
+    profit: number;
+    discount: number;
+    paymentMethod: PaymentMethod;
+    paidAmount: number;
+    remainingAmount: number;
+    debtorName?: string;
+  }) => void;
   externalScannerOpen?: boolean;
   onExternalScannerClose?: () => void;
 }
@@ -30,6 +39,7 @@ export default function SalesView({
   const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
   const [quickAddBarcode, setQuickAddBarcode] = useState<string | null>(null);
   const [discount, setDiscount] = useState(0);
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [inlineScannerActive, setInlineScannerActive] = useState(false);
   // Product shown in scanner bottom panel
   const [scanPreviewBarcode, setScanPreviewBarcode] = useState<string | null>(null);
@@ -111,12 +121,28 @@ export default function SalesView({
 
   const handleCompleteSale = () => {
     if (items.length === 0) return;
-    onCompleteSale({ items: [...items], total: total - discount, profit: totalProfit - discount, discount });
+    setPaymentModalOpen(true);
+  };
+
+  const handlePaymentConfirm = (payment: {
+    paymentMethod: PaymentMethod;
+    paidAmount: number;
+    remainingAmount: number;
+    debtorName?: string;
+  }) => {
+    onCompleteSale({
+      items: [...items],
+      total: finalTotal,
+      profit: totalProfit - discount,
+      discount,
+      ...payment,
+    });
+    setPaymentModalOpen(false);
     clearCart();
     setDiscount(0);
   };
 
-  const finalTotal = total - discount;
+  const finalTotal = Math.max(0, total - discount);
 
   // Build the bottom panel for the sales scanner
   const scanPreviewPanel = useMemo(() => {
@@ -427,7 +453,165 @@ export default function SalesView({
           onClose={() => setQuickAddBarcode(null)}
         />
       )}
+
+      {paymentModalOpen && (
+        <PaymentModal
+          total={finalTotal}
+          currency={settings.currency}
+          onConfirm={handlePaymentConfirm}
+          onClose={() => setPaymentModalOpen(false)}
+        />
+      )}
     </div>
+  );
+}
+
+function PaymentModal({
+  total,
+  currency,
+  onConfirm,
+  onClose,
+}: {
+  total: number;
+  currency: string;
+  onConfirm: (payment: {
+    paymentMethod: PaymentMethod;
+    paidAmount: number;
+    remainingAmount: number;
+    debtorName?: string;
+  }) => void;
+  onClose: () => void;
+}) {
+  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [paidInput, setPaidInput] = useState("");
+  const [debtorName, setDebtorName] = useState("");
+
+  const paidAmount =
+    method === "cash"
+      ? total
+      : Math.min(Math.max(parseFloat(paidInput) || 0, 0), total);
+  const remainingAmount = Math.max(0, total - paidAmount);
+  const needsDebtor = remainingAmount > 0;
+  const canConfirm = !needsDebtor || debtorName.trim().length >= 2;
+
+  const confirm = () => {
+    if (!canConfirm) return;
+    onConfirm({
+      paymentMethod: method,
+      paidAmount,
+      remainingAmount,
+      debtorName: needsDebtor ? debtorName.trim() : undefined,
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-4" dir="rtl">
+      <div className="absolute inset-0 bg-black/75" onClick={onClose} />
+      <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-5 animate-slide-up">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <p className="text-xs text-muted-foreground">إتمام البيع</p>
+            <h3 className="text-lg font-bold gold-text">اختر طريقة الدفع</h3>
+          </div>
+          <button onClick={onClose} className="p-2 rounded-lg hover:bg-white/5 text-muted-foreground">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="rounded-xl border border-gold/20 bg-gold/5 p-3 mb-4 flex items-center justify-between">
+          <span className="text-sm text-muted-foreground">الإجمالي</span>
+          <span className="text-xl font-bold text-gold numeric">{total.toFixed(2)} {currency}</span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2">
+          <PaymentMethodButton
+            active={method === "cash"}
+            icon={Banknote}
+            label="نقداً"
+            onClick={() => setMethod("cash")}
+          />
+          <PaymentMethodButton
+            active={method === "credit"}
+            icon={HandCoins}
+            label="دين"
+            onClick={() => setMethod("credit")}
+          />
+          <PaymentMethodButton
+            active={method === "partial"}
+            icon={Banknote}
+            label="دفع جزئي"
+            onClick={() => setMethod("partial")}
+          />
+        </div>
+
+        {method !== "cash" && (
+          <div className="mt-4 space-y-3">
+            <div>
+              <label className="text-xs text-muted-foreground mb-1 block">المبلغ المدفوع</label>
+              <input
+                type="number"
+                min="0"
+                max={total}
+                step="0.01"
+                value={paidInput}
+                onChange={(event) => setPaidInput(event.target.value)}
+                placeholder="0.00"
+                className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 text-sm text-ivory numeric focus:outline-none focus:border-gold/50"
+                dir="ltr"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-muted-foreground mb-1 block">اسم الزبون المدين</label>
+              <input
+                type="text"
+                value={debtorName}
+                onChange={(event) => setDebtorName(event.target.value)}
+                placeholder="اكتب اسم الزبون"
+                className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 text-sm text-ivory focus:outline-none focus:border-gold/50"
+              />
+            </div>
+            <div className="flex items-center justify-between rounded-xl bg-red-500/10 border border-red-500/20 px-3 py-2">
+              <span className="text-xs text-muted-foreground">المتبقي على الزبون</span>
+              <span className="text-sm font-bold text-red-300 numeric">{remainingAmount.toFixed(2)} {currency}</span>
+            </div>
+          </div>
+        )}
+
+        <button
+          onClick={confirm}
+          disabled={!canConfirm}
+          className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm disabled:opacity-40"
+        >
+          تأكيد البيع
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PaymentMethodButton({
+  active,
+  icon: Icon,
+  label,
+  onClick,
+}: {
+  active: boolean;
+  icon: typeof Banknote;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`rounded-xl border px-2 py-3 flex flex-col items-center gap-1 text-xs transition-colors ${
+        active
+          ? "border-gold bg-gold/15 text-gold"
+          : "border-white/10 bg-white/5 text-muted-foreground hover:border-gold/30"
+      }`}
+    >
+      <Icon size={18} />
+      {label}
+    </button>
   );
 }
 

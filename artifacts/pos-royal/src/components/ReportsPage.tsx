@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { TrendingUp, DollarSign, ShoppingCart, Package, Calendar } from "lucide-react";
+import { TrendingUp, DollarSign, ShoppingCart, Calendar, HandCoins, UserRound } from "lucide-react";
 import type { Receipt, CatalogCategory } from "../types";
 import { useSettings } from "../context/SettingsContext";
 
@@ -45,10 +45,23 @@ export default function ReportsPage({ receipts, categories }: ReportsPageProps) 
     const lowStock = categories.flatMap((c) => c.items).filter((p) => p.stock <= p.stockAlert && p.stock > 0).length;
     const outOfStock = categories.flatMap((c) => c.items).filter((p) => p.stock === 0).length;
 
+    const debtorMap: Record<string, { name: string; total: number; invoices: number }> = {};
+    for (const receipt of receipts) {
+      const remaining = receipt.remainingAmount ?? 0;
+      const name = receipt.debtorName?.trim();
+      if (remaining <= 0 || !name) continue;
+      if (!debtorMap[name]) debtorMap[name] = { name, total: 0, invoices: 0 };
+      debtorMap[name].total += remaining;
+      debtorMap[name].invoices += 1;
+    }
+    const debtors = Object.values(debtorMap).sort((a, b) => b.total - a.total);
+    const totalDebt = debtors.reduce((sum, debtor) => sum + debtor.total, 0);
+
     return {
       totalRevenue, totalProfit, todayRevenue, todayProfit,
       weekRevenue, monthRevenue, todayCount: todayReceipts.length,
       totalCount: receipts.length, topProducts, totalProducts, lowStock, outOfStock,
+      debtors, totalDebt,
     };
   }, [receipts, categories]);
 
@@ -105,6 +118,43 @@ export default function ReportsPage({ receipts, categories }: ReportsPageProps) 
             <InfoRow label="مخزون منخفض" value={stats.lowStock.toString()} warn={stats.lowStock > 0} />
             <InfoRow label="نفذ المخزون" value={stats.outOfStock.toString()} warn={stats.outOfStock > 0} />
           </div>
+        </div>
+
+        <div className="glass-card rounded-xl p-4">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <HandCoins size={16} className="text-gold" />
+              <h3 className="text-sm font-semibold text-gold">المدينون</h3>
+            </div>
+            <span className="text-sm font-bold text-red-300 numeric">
+              {stats.totalDebt.toFixed(2)} {settings.currency}
+            </span>
+          </div>
+          {stats.debtors.length === 0 ? (
+            <p className="text-xs text-muted-foreground">لا توجد مبالغ مستحقة على الزبائن</p>
+          ) : (
+            <div className="space-y-2">
+              {stats.debtors.map((debtor) => (
+                <div
+                  key={debtor.name}
+                  className="flex items-center justify-between rounded-xl bg-red-500/5 border border-red-500/15 px-3 py-2.5"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-red-500/10 flex items-center justify-center shrink-0">
+                      <UserRound size={15} className="text-red-300" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs text-ivory font-medium truncate">{debtor.name}</p>
+                      <p className="text-[10px] text-muted-foreground">{debtor.invoices} فاتورة</p>
+                    </div>
+                  </div>
+                  <span className="text-sm font-bold text-red-300 numeric shrink-0">
+                    {debtor.total.toFixed(2)} {settings.currency}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>
