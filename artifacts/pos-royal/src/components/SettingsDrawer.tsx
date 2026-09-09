@@ -1,6 +1,7 @@
-import { X, Type, Maximize2, Store, GitBranch } from "lucide-react";
+import { X, Type, Maximize2, Store, GitBranch, Printer, TestTube2 } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
-import type { Branch } from "../types";
+import type { Branch, Receipt } from "../types";
+import { printReceipt } from "./ReceiptPrinter";
 
 interface SettingsDrawerProps {
   open: boolean;
@@ -11,6 +12,32 @@ interface SettingsDrawerProps {
 
 export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }: SettingsDrawerProps) {
   const { settings, updateSettings } = useSettings();
+
+  const updatePrinter = (partial: Partial<typeof settings.printer>) => {
+    updateSettings({ printer: { ...settings.printer, ...partial } });
+  };
+
+  const handleTestPrint = () => {
+    const now = Date.now();
+    const testReceipt: Receipt = {
+      id: `test-${now}`,
+      items: [{
+        productId: "test-product",
+        name: "إيصال تجريبي",
+        price: 100,
+        cost: 0,
+        qty: 1,
+      }],
+      total: 100,
+      profit: 100,
+      discount: 0,
+      paymentMethod: "cash",
+      paidAmount: 100,
+      remainingAmount: 0,
+      createdAt: now,
+    };
+    printReceipt(testReceipt, settings);
+  };
 
   return (
     <>
@@ -48,6 +75,51 @@ export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }
               className="mt-3 w-full rounded-lg border border-gold/30 py-2 text-xs text-gold hover:bg-gold/10 transition-colors"
             >
               تغيير الفرع
+            </button>
+          </div>
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-gold">
+              <Printer size={16} />
+              <span className="text-sm font-semibold">إعدادات الطابعة</span>
+            </div>
+            <input
+              type="text"
+              value={settings.printer.name}
+              onChange={(e) => updatePrinter({ name: e.target.value })}
+              placeholder="اسم الطابعة"
+              className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2 text-sm text-ivory focus:outline-none focus:border-gold/50"
+              dir="rtl"
+            />
+            <select
+              value={settings.printer.paperWidth}
+              onChange={(e) => updatePrinter({ paperWidth: e.target.value as typeof settings.printer.paperWidth })}
+              className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2 text-sm text-ivory focus:outline-none focus:border-gold/50"
+              dir="rtl"
+            >
+              <option value="58mm" className="bg-charcoal">ورق حراري 58mm</option>
+              <option value="80mm" className="bg-charcoal">ورق حراري 80mm</option>
+              <option value="A4" className="bg-charcoal">ورق A4</option>
+            </select>
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/5 px-3 py-2.5 cursor-pointer">
+              <span className="text-xs text-ivory">الطباعة تلقائياً بعد البيع</span>
+              <input
+                type="checkbox"
+                checked={settings.printer.autoPrint}
+                onChange={(e) => updatePrinter({ autoPrint: e.target.checked })}
+                className="accent-gold h-4 w-4"
+              />
+            </label>
+            <p className="text-[10px] leading-5 text-muted-foreground">
+              يدعم التطبيق أي طابعة يراها نظام التشغيل، سواء كانت USB أو Bluetooth أو شبكة أو Wi‑Fi.
+              اختر الطابعة الفعلية من نافذة الطباعة.
+            </p>
+            <button
+              type="button"
+              onClick={handleTestPrint}
+              className="w-full rounded-lg border border-gold/30 py-2.5 text-xs text-gold hover:bg-gold/10 transition-colors flex items-center justify-center gap-2"
+            >
+              <TestTube2 size={14} />
+              طباعة صفحة اختبار
             </button>
           </div>
           <div className="space-y-3">

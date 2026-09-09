@@ -7,6 +7,9 @@ interface ReceiptPrinterProps {
 
 /** Generates the thermal receipt HTML string (RTL Arabic, ~58mm width) */
 function buildReceiptHTML(receipt: Receipt, settings: AppSettings): string {
+  const paperWidth = settings.printer?.paperWidth ?? "58mm";
+  const paperCssWidth = paperWidth === "80mm" ? "384px" : paperWidth === "A4" ? "100%" : "280px";
+  const pageSize = paperWidth === "A4" ? "A4" : `${paperWidth} auto`;
   const formatDate = (ts: number) => {
     const d = new Date(ts);
     return d.toLocaleString("ar-EG", {
@@ -43,10 +46,11 @@ function buildReceiptHTML(receipt: Receipt, settings: AppSettings): string {
       font-size: 12px;
       color: #000;
       background: #fff;
-      width: 280px;
+      width: ${paperCssWidth};
       margin: 0 auto;
       padding: 8px 4px;
     }
+    @page { size: ${pageSize}; margin: 0; }
     .store-name {
       font-size: 18px;
       font-weight: bold;

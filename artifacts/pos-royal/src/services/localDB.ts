@@ -88,7 +88,15 @@ export function saveReceipts(receipts: Receipt[], branchId: string) {
 }
 
 export function getSettings(branchId: string): AppSettings {
-  return safeGet<AppSettings>("settings", DEFAULT_SETTINGS, branchId);
+  const stored = safeGet<Partial<AppSettings>>("settings", {}, branchId);
+  return {
+    ...DEFAULT_SETTINGS,
+    ...stored,
+    printer: {
+      ...DEFAULT_SETTINGS.printer,
+      ...(stored.printer ?? {}),
+    },
+  };
 }
 
 export function saveSettings(s: AppSettings, branchId: string) {

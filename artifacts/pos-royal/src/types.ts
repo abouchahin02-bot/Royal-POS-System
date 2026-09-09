@@ -56,11 +56,20 @@ export interface Receipt {
 
 export type PaymentMethod = "cash" | "credit" | "partial";
 
+export type PrinterPaperWidth = "58mm" | "80mm" | "A4";
+
+export interface PrinterSettings {
+  name: string;
+  paperWidth: PrinterPaperWidth;
+  autoPrint: boolean;
+}
+
 export interface AppSettings {
   fontFamily: "cairo" | "tajawal";
   fontSize: number;
   storeName: string;
   currency: string;
+  printer: PrinterSettings;
 }
 
 export interface Branch {
@@ -75,6 +84,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fontSize: 14,
   storeName: "Royal POS",
   currency: "ج.م",
+  printer: {
+    name: "طابعة الفواتير",
+    paperWidth: "58mm",
+    autoPrint: false,
+  },
 };
 
 export const UNCATEGORIZED_ID = "uncategorized";

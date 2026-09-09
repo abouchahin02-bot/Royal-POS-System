@@ -29,6 +29,7 @@ import {
 } from "./services/localDB";
 import { createBranch, syncBranchDirectory } from "./services/branchService";
 import { syncNow, pullSync, type SyncStatus } from "./services/syncService";
+import { printReceipt } from "./components/ReceiptPrinter";
 
 const SYNC_DEBOUNCE_MS = 3000;
 
@@ -212,6 +213,7 @@ function BranchWorkspace({
     remainingAmount: number;
     debtorName?: string;
   }) => {
+    const currentSettings = getSettings(branchId);
     const receipt: Receipt = {
       id: generateId(),
       items: sale.items,
@@ -224,6 +226,9 @@ function BranchWorkspace({
       debtorName: sale.debtorName,
       createdAt: Date.now(),
     };
+    if (currentSettings.printer?.autoPrint) {
+      printReceipt(receipt, currentSettings);
+    }
     setReceipts((prev) => {
       const next = [receipt, ...prev];
       saveReceipts(next, branchId);
