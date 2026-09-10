@@ -111,21 +111,7 @@ function bytesToBase64(bytes: Uint8Array): string {
 async function sendNetworkBytes(printer: PrinterDevice, bytes: Uint8Array): Promise<void> {
   if (!printer.address) throw new Error("عنوان IP للطابعة غير موجود.");
   const port = printer.port || 9100;
-  const directUrl = `http://${printer.address}:${port}`;
-
-  try {
-    const directResponse = await fetch(directUrl, {
-      method: "POST",
-      mode: "cors",
-      headers: { "Content-Type": "application/octet-stream" },
-      body: new Blob([bytes.buffer as ArrayBuffer], { type: "application/octet-stream" }),
-    });
-    if (directResponse.ok || directResponse.type === "opaque") return;
-  } catch {
-    // Most raw 9100 printers do not expose CORS. Continue through the local TCP bridge.
-  }
-
-  const bridgeResponse = await fetch("/api/pos/print/network", {
+  const bridgeResponse = await fetch("/api/print-network", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

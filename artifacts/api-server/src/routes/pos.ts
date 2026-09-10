@@ -256,7 +256,7 @@ router.put("/pos/sync", async (req, res): Promise<void> => {
   });
 });
 
-router.post("/pos/print/network", async (req, res): Promise<void> => {
+router.post("/print-network", async (req, res): Promise<void> => {
   const host = validatePrinterHost(req.body?.host);
   const port = Number(req.body?.port ?? 9100);
   const dataBase64 = typeof req.body?.dataBase64 === "string" ? req.body.dataBase64 : "";
