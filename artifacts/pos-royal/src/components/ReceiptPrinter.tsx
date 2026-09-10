@@ -1,4 +1,5 @@
 import type { Receipt, AppSettings } from "../types";
+import { printInHiddenIframe, sendRawBytes } from "../services/printerService";
 
 interface ReceiptPrinterProps {
   receipt: Receipt;
@@ -156,9 +157,48 @@ function buildReceiptHTML(receipt: Receipt, settings: AppSettings): string {
   <p class="footer">شكراً لزيارتكم</p>
   <p class="footer" style="margin-top:4px">*** ${settings.storeName} ***</p>
 
-  <script>window.onload = function() { window.print(); }</script>
 </body>
 </html>`;
+}
+
+function encodeEscPos(receipt: Receipt, settings: AppSettings): Uint8Array {
+  const encoder = new TextEncoder();
+  const bytes: number[] = [];
+  const push = (...values: number[]) => bytes.push(...values);
+  const text = (value: string) => bytes.push(...encoder.encode(`${value}\n`));
+  const money = (value: number) => `${value.toFixed(2)} ${settings.currency}`;
+  const payment = receipt.paymentMethod === "cash"
+    ? "نقداً"
+    : receipt.paymentMethod === "credit"
+      ? "دين"
+      : receipt.paymentMethod === "partial"
+        ? "دفع جزئي"
+        : "";
+
+  push(0x1b, 0x40); // initialize
+  push(0x1b, 0x61, 0x01); // center
+  push(0x1b, 0x45, 0x01); // bold
+  text(settings.storeName);
+  push(0x1b, 0x45, 0x00);
+  text(`فاتورة ${receipt.id.slice(-8).toUpperCase()}`);
+  text(new Date(receipt.createdAt).toLocaleString("ar-EG"));
+  push(0x1b, 0x61, 0x00); // right / natural
+  text("--------------------------------");
+  for (const item of receipt.items) {
+    text(`${item.name}  ${item.qty} × ${money(item.price * item.qty)}`);
+  }
+  text("--------------------------------");
+  if (receipt.discount > 0) text(`الخصم: -${money(receipt.discount)}`);
+  text(`الإجمالي: ${money(receipt.total)}`);
+  if (payment) text(`الدفع: ${payment}`);
+  if (receipt.paidAmount !== undefined) text(`المدفوع: ${money(receipt.paidAmount)}`);
+  if ((receipt.remainingAmount ?? 0) > 0) text(`المتبقي: ${money(receipt.remainingAmount ?? 0)}`);
+  if (receipt.debtorName) text(`المدين: ${receipt.debtorName}`);
+  push(0x1b, 0x61, 0x01);
+  text("شكراً لزيارتكم");
+  push(0x0a, 0x0a, 0x0a);
+  push(0x1d, 0x56, 0x00); // cut
+  return new Uint8Array(bytes);
 }
 
 /** Builds a plain-text receipt string suitable for copying */
@@ -204,16 +244,19 @@ export function buildReceiptText(receipt: Receipt, settings: AppSettings): strin
     .join("\n");
 }
 
-/** Opens a print popup with a thermal receipt */
-export function printReceipt(receipt: Receipt, settings: AppSettings) {
+/** Routes the receipt to the configured in-app printer without opening a print popup. */
+export async function printReceipt(receipt: Receipt, settings: AppSettings): Promise<void> {
   const html = buildReceiptHTML(receipt, settings);
-  const win = window.open("", "_blank", "width=320,height=600");
-  if (!win) {
-    alert("يرجى السماح بالنوافذ المنبثقة لطباعة الفاتورة");
+  const printer = settings.printer.printers.find(
+    (candidate) => candidate.id === settings.printer.defaultPrinterId,
+  ) ?? settings.printer.printers[0];
+
+  if (!printer || printer.type === "system") {
+    printInHiddenIframe(html);
     return;
   }
-  win.document.write(html);
-  win.document.close();
+
+  await sendRawBytes(printer, encodeEscPos(receipt, settings));
 }
 
 export default function ReceiptPrinter({ receipt, settings }: ReceiptPrinterProps) {

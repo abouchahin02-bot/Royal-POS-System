@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db, posBranchesTable, posReceiptsTable, posStoreTable } from "@workspace/db";
 import { asc, eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
+import net from "node:net";
 
 const router: IRouter = Router();
 const LEGACY_BRANCH_ID = "main";
@@ -14,6 +15,35 @@ type SyncPayload = {
   categoriesUpdatedAt: number;
   settingsUpdatedAt: number;
 };
+
+function validatePrinterHost(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const host = value.trim();
+  if (!host || host.length > 253 || /[\s/\\"'`]/.test(host)) return null;
+  return host;
+}
+
+function sendRawToPrinter(host: string, port: number, payload: Buffer): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection({ host, port });
+    const timeout = setTimeout(() => {
+      socket.destroy();
+      reject(new Error("Printer connection timed out"));
+    }, 6000);
+
+    socket.once("connect", () => {
+      socket.end(payload, () => {
+        clearTimeout(timeout);
+        resolve();
+      });
+    });
+    socket.once("error", (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    socket.once("close", () => clearTimeout(timeout));
+  });
+}
 
 function queryBranchId(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -224,6 +254,29 @@ router.put("/pos/sync", async (req, res): Promise<void> => {
     categoriesUpdatedAt: storeRow.categoriesUpdatedAt,
     settingsUpdatedAt: storeRow.settingsUpdatedAt,
   });
+});
+
+router.post("/pos/print/network", async (req, res): Promise<void> => {
+  const host = validatePrinterHost(req.body?.host);
+  const port = Number(req.body?.port ?? 9100);
+  const dataBase64 = typeof req.body?.dataBase64 === "string" ? req.body.dataBase64 : "";
+
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) {
+    res.status(400).json({ error: "عنوان الطابعة والمنفذ غير صالحين" });
+    return;
+  }
+  if (!dataBase64 || dataBase64.length > 2_000_000) {
+    res.status(400).json({ error: "بيانات الطباعة غير صالحة" });
+    return;
+  }
+
+  try {
+    await sendRawToPrinter(host, port, Buffer.from(dataBase64, "base64"));
+    res.json({ ok: true });
+  } catch (error) {
+    req.log.warn({ host, port, error }, "Network printer send failed");
+    res.status(502).json({ error: "تعذر الاتصال بالطابعة الشبكية" });
+  }
 });
 
 export default router;

@@ -1,4 +1,4 @@
-import type { Branch, CatalogCategory, Receipt, AppSettings, Product } from "../types";
+import type { Branch, CatalogCategory, Receipt, AppSettings, PrinterSettings, Product } from "../types";
 import { DEFAULT_SETTINGS, UNCATEGORIZED_CATEGORY, SEED_CATEGORIES } from "../types";
 
 const DB_PREFIX = "royal_pos_";
@@ -89,12 +89,30 @@ export function saveReceipts(receipts: Receipt[], branchId: string) {
 
 export function getSettings(branchId: string): AppSettings {
   const stored = safeGet<Partial<AppSettings>>("settings", {}, branchId);
+  const storedPrinter = (stored.printer ?? {}) as Partial<PrinterSettings>;
+  const legacyName = typeof storedPrinter.name === "string" && storedPrinter.name.trim()
+    ? storedPrinter.name.trim()
+    : DEFAULT_SETTINGS.printer.name;
+  const printers = Array.isArray(storedPrinter.printers) && storedPrinter.printers.length > 0
+    ? storedPrinter.printers
+    : [{
+        ...DEFAULT_SETTINGS.printer.printers[0],
+        id: `system-${branchId}`,
+        name: legacyName,
+      }];
+  const defaultPrinterId = typeof storedPrinter.defaultPrinterId === "string" &&
+      printers.some((printer) => printer.id === storedPrinter.defaultPrinterId)
+    ? storedPrinter.defaultPrinterId
+    : printers[0].id;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
     printer: {
       ...DEFAULT_SETTINGS.printer,
-      ...(stored.printer ?? {}),
+      ...storedPrinter,
+      name: legacyName,
+      printers,
+      defaultPrinterId,
     },
   };
 }

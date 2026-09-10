@@ -58,10 +58,25 @@ export type PaymentMethod = "cash" | "credit" | "partial";
 
 export type PrinterPaperWidth = "58mm" | "80mm" | "A4";
 
+export type PrinterConnectionType = "bluetooth" | "network" | "system";
+
+export interface PrinterDevice {
+  id: string;
+  name: string;
+  type: PrinterConnectionType;
+  address?: string;
+  port?: number;
+  serviceUuid?: string;
+  characteristicUuid?: string;
+  createdAt: number;
+}
+
 export interface PrinterSettings {
   name: string;
   paperWidth: PrinterPaperWidth;
   autoPrint: boolean;
+  printers: PrinterDevice[];
+  defaultPrinterId: string;
 }
 
 export interface AppSettings {
@@ -88,6 +103,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
     name: "طابعة الفواتير",
     paperWidth: "58mm",
     autoPrint: false,
+    printers: [
+      {
+        id: "system-default",
+        name: "طابعة داخلية A4",
+        type: "system",
+        createdAt: 0,
+      },
+    ],
+    defaultPrinterId: "system-default",
   },
 };
 
