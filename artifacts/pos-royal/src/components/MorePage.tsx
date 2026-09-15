@@ -11,6 +11,8 @@ import {
   CheckCircle2,
   FileText,
   UserRound,
+  CalendarDays,
+  WalletCards,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { CatalogCategory, Receipt } from "../types";
@@ -264,11 +266,17 @@ function DebtorsPage({
   onReceiptsChange: (receipts: Receipt[]) => void;
 }) {
   const [expandedDebtor, setExpandedDebtor] = useState<string | null>(null);
+  const [partialReceiptId, setPartialReceiptId] = useState<string | null>(null);
+  const [partialAmount, setPartialAmount] = useState("");
+  const [paymentError, setPaymentError] = useState("");
 
   const settleReceipt = (receiptId: string) => {
     onReceiptsChange(
       updateReceiptBalances(receipts, (receipt) => receipt.id === receiptId),
     );
+    setPartialReceiptId(null);
+    setPartialAmount("");
+    setPaymentError("");
   };
 
   const settleDebtor = (debtorName: string) => {
@@ -279,6 +287,40 @@ function DebtorsPage({
         (receipt) => normalizeDebtorName(receipt.debtorName).toLocaleLowerCase() === debtorKey,
       ),
     );
+    setPartialReceiptId(null);
+    setPartialAmount("");
+    setPaymentError("");
+  };
+
+  const submitPartialPayment = (receiptId: string) => {
+    const receipt = receipts.find((item) => item.id === receiptId);
+    const amount = Number(partialAmount.replace(",", "."));
+    const remaining = receipt?.remainingAmount ?? 0;
+
+    if (!receipt || !Number.isFinite(amount) || amount <= 0) {
+      setPaymentError("أدخل مبلغاً أكبر من صفر.");
+      return;
+    }
+    if (amount > remaining + 0.005) {
+      setPaymentError(`المبلغ لا يتجاوز ${remaining.toFixed(2)} ${currency}.`);
+      return;
+    }
+
+    const nextReceipts = receipts.map((item) => {
+      if (item.id !== receiptId) return item;
+      const nextRemaining = Math.max(0, remaining - amount);
+      return {
+        ...item,
+        paymentMethod: "partial" as const,
+        paidAmount: Math.min(item.total, (item.paidAmount ?? 0) + amount),
+        remainingAmount: nextRemaining,
+      };
+    });
+
+    onReceiptsChange(nextReceipts);
+    setPartialReceiptId(null);
+    setPartialAmount("");
+    setPaymentError("");
   };
 
   return (
@@ -380,27 +422,117 @@ function DebtorsPage({
                                 <p className="text-xs text-ivory">
                                   فاتورة #{receipt.id.slice(-8).toUpperCase()}
                                 </p>
-                                <p className="text-[10px] text-muted-foreground mt-1">
-                                  {new Date(receipt.createdAt).toLocaleDateString("ar-DZ")}
-                                </p>
+                                 <p className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1">
+                                   <CalendarDays size={11} />
+                                   {new Date(receipt.createdAt).toLocaleString("ar-DZ", {
+                                     day: "2-digit",
+                                     month: "short",
+                                     year: "numeric",
+                                     hour: "2-digit",
+                                     minute: "2-digit",
+                                   })}
+                                 </p>
                               </div>
                             </div>
                             <p className="text-sm font-bold text-red-300 numeric shrink-0">
                               {(receipt.remainingAmount ?? 0).toFixed(2)} {currency}
                             </p>
                           </div>
+                           <div className="grid grid-cols-3 gap-2 mt-3 text-center">
+                             <div className="rounded-lg bg-white/[0.03] px-2 py-2">
+                               <p className="text-[9px] text-muted-foreground">الإجمالي</p>
+                               <p className="text-[11px] text-ivory numeric mt-1">
+                                 {receipt.total.toFixed(2)}
+                               </p>
+                             </div>
+                             <div className="rounded-lg bg-green-500/5 px-2 py-2">
+                               <p className="text-[9px] text-muted-foreground">المدفوع</p>
+                               <p className="text-[11px] text-green-300 numeric mt-1">
+                                 {(receipt.paidAmount ?? 0).toFixed(2)}
+                               </p>
+                             </div>
+                             <div className="rounded-lg bg-red-500/5 px-2 py-2">
+                               <p className="text-[9px] text-muted-foreground">المتبقي</p>
+                               <p className="text-[11px] text-red-300 numeric mt-1">
+                                 {(receipt.remainingAmount ?? 0).toFixed(2)}
+                               </p>
+                             </div>
+                           </div>
                           <div className="flex items-center justify-between gap-3 mt-3 pt-2 border-t border-white/10">
                             <p className="text-[10px] text-muted-foreground truncate">
                               {receipt.items.map((item) => `${item.name} × ${item.qty}`).join("، ")}
                             </p>
-                            <button
-                              type="button"
-                              onClick={() => settleReceipt(receipt.id)}
-                              className="shrink-0 rounded-lg bg-green-500/10 border border-green-400/20 text-green-300 px-2.5 py-1.5 text-[10px] font-semibold hover:bg-green-500/20"
-                            >
-                              تسديد الدين
-                            </button>
+                             <div className="flex items-center gap-1.5 shrink-0">
+                               <button
+                                 type="button"
+                                 onClick={() => {
+                                   setPartialReceiptId(receipt.id);
+                                   setPartialAmount("");
+                                   setPaymentError("");
+                                 }}
+                                 className="rounded-lg bg-gold/10 border border-gold/20 text-gold px-2.5 py-1.5 text-[10px] font-semibold hover:bg-gold/20 flex items-center gap-1"
+                               >
+                                 <WalletCards size={12} />
+                                 تسديد جزئي
+                               </button>
+                               <button
+                                 type="button"
+                                 onClick={() => settleReceipt(receipt.id)}
+                                 className="rounded-lg bg-green-500/10 border border-green-400/20 text-green-300 px-2.5 py-1.5 text-[10px] font-semibold hover:bg-green-500/20"
+                               >
+                                 تسديد كامل
+                               </button>
+                             </div>
                           </div>
+                           {partialReceiptId === receipt.id && (
+                             <form
+                               className="mt-3 rounded-xl border border-gold/20 bg-gold/5 p-3"
+                               onSubmit={(event) => {
+                                 event.preventDefault();
+                                 submitPartialPayment(receipt.id);
+                               }}
+                             >
+                               <p className="text-[10px] text-gold mb-2">أدخل قيمة الدفعة الجزئية</p>
+                               <div className="flex items-center gap-2">
+                                 <input
+                                   type="number"
+                                   min="0.01"
+                                   max={receipt.remainingAmount ?? 0}
+                                   step="0.01"
+                                   inputMode="decimal"
+                                   value={partialAmount}
+                                   onChange={(event) => {
+                                     setPartialAmount(event.target.value);
+                                     setPaymentError("");
+                                   }}
+                                   placeholder={`حتى ${(receipt.remainingAmount ?? 0).toFixed(2)}`}
+                                   className="min-w-0 flex-1 rounded-lg border border-gold/20 bg-black/30 px-3 py-2 text-sm text-ivory numeric focus:outline-none focus:border-gold/60"
+                                   dir="ltr"
+                                   autoFocus
+                                 />
+                                 <button
+                                   type="submit"
+                                   className="rounded-lg bg-green-500/15 border border-green-400/25 px-3 py-2 text-[10px] font-semibold text-green-300 hover:bg-green-500/25"
+                                 >
+                                   حفظ الدفعة
+                                 </button>
+                               </div>
+                               <div className="flex items-center justify-between gap-2 mt-2">
+                                 <p className="text-[10px] text-red-300 min-h-4">{paymentError}</p>
+                                 <button
+                                   type="button"
+                                   onClick={() => {
+                                     setPartialReceiptId(null);
+                                     setPartialAmount("");
+                                     setPaymentError("");
+                                   }}
+                                   className="text-[10px] text-muted-foreground hover:text-ivory"
+                                 >
+                                   إلغاء
+                                 </button>
+                               </div>
+                             </form>
+                           )}
                         </div>
                       ))}
                     </div>
