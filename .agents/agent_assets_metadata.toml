@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "O9VSEoDJB1Cs8ZrXcyW8n"
+uri = "file://generated-artifacts/royal-pos-project-source.zip"
+type = "unspecified"
+title = "تحميل ملفات مشروع Royal POS"
+description = "أرشيف ZIP لملفات المشروع البرمجية، يشمل تطبيق POS وواجهة API ومكتبات workspace وملفات إعداد pnpm. استُبعدت node_modules وملفات البناء والإعدادات السرية."
+logical_id = "9de049fd-c4fa-4dab-ba80-69834df29d85"
+content_hash = "sha256:ea14debaab9198c06dc2840d7746033e1f7aaae4dc2ac838ce98e4ae709b0d51"
+size = 319037
+mtime_ms = 1792636500642
+storage_uri = "gcs://replit-rams-assets-picard/rams/assets/repl:8d9b9c30-b7ac-4f3a-8c62-d26b808f65a4/9de049fd-c4fa-4dab-ba80-69834df29d85/4f451a63-5056-415f-a254-903a64674ae3"
+storage_version_token = "1792636513000879"
+content_type = "application/octet-stream"
