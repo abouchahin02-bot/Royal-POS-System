@@ -1,7 +1,10 @@
 import { defineConfig } from "vite";
+import type { Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
 
 const rawPort = process.env.PORT;
@@ -26,11 +29,52 @@ if (!basePath) {
   );
 }
 
+function serviceWorkerPlugin(appBasePath: string): Plugin {
+  return {
+    name: "royal-pos-service-worker",
+    apply: "build",
+    generateBundle(_options, bundle) {
+      const basePrefix = appBasePath.endsWith("/") ? appBasePath : `${appBasePath}/`;
+      const buildAssets = Object.values(bundle)
+        .filter((output) =>
+          output.type === "chunk" ||
+          (output.type === "asset" && /\.(css|svg|png|jpe?g|webp|woff2?)$/i.test(output.fileName)),
+        )
+        .map((output) => `${basePrefix}${output.fileName}`);
+      const precacheUrls = [...new Set([
+        basePrefix,
+        `${basePrefix}index.html`,
+        `${basePrefix}manifest.webmanifest`,
+        `${basePrefix}favicon.svg`,
+        `${basePrefix}pwa-icon.svg`,
+        ...buildAssets,
+      ])];
+      const cacheVersion = createHash("sha256")
+        .update(precacheUrls.join("\n"))
+        .digest("hex")
+        .slice(0, 10);
+      const sourcePath = path.resolve(import.meta.dirname, "src/service-worker.js");
+      const source = readFileSync(sourcePath, "utf8")
+        .replace("__CACHE_NAME__", JSON.stringify(`royal-pos-shell-${cacheVersion}`))
+        .replace("__PRECACHE_URLS__", JSON.stringify(precacheUrls))
+        .replace("__APP_SHELL_PATH__", JSON.stringify(`${basePrefix}index.html`))
+        .replace("__APP_BASE_PATH__", JSON.stringify(basePrefix));
+
+      this.emitFile({
+        type: "asset",
+        fileName: "sw.js",
+        source,
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: basePath,
   plugins: [
     react(),
     tailwindcss(),
+    serviceWorkerPlugin(basePath),
     runtimeErrorOverlay(),
     ...(process.env.NODE_ENV !== "production" &&
     process.env.REPL_ID !== undefined

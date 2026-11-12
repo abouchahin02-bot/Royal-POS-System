@@ -25,6 +25,8 @@ import {
   saveCategories,
   saveReceipts,
   setCategoriesUpdatedAt,
+  hydrateLocalDataFromIndexedDB,
+  requestPersistentLocalStorage,
   generateId,
 } from "./services/localDB";
 import { createBranch, syncBranchDirectory } from "./services/branchService";
@@ -34,30 +36,45 @@ import { printReceipt } from "./components/ReceiptPrinter";
 const SYNC_DEBOUNCE_MS = 3000;
 
 function BranchGate() {
-  const [branches, setBranches] = useState<Branch[]>(() => getBranches());
-  const [activeBranchId, setActiveBranchId] = useState<string | null>(() => getActiveBranchId());
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [activeBranchId, setActiveBranchId] = useState<string | null>(null);
   const [online, setOnline] = useState(() => navigator.onLine);
+  const [localStorageReady, setLocalStorageReady] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    let localReady = false;
     const handleOnline = () => {
       setOnline(true);
-      syncBranchDirectory().then(setBranches);
+      if (localReady) void syncBranchDirectory().then((updated) => active && setBranches(updated));
     };
     const handleOffline = () => setOnline(false);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
 
-    if (navigator.onLine) {
-      syncBranchDirectory().then((updated) => {
+    void (async () => {
+      await hydrateLocalDataFromIndexedDB();
+      if (!active) return;
+      const localBranches = getBranches();
+      const storedActive = getActiveBranchId();
+      setBranches(localBranches);
+      setActiveBranchId(storedActive);
+      localReady = true;
+      setLocalStorageReady(true);
+      void requestPersistentLocalStorage();
+
+      if (navigator.onLine) {
+        const updated = await syncBranchDirectory();
+        if (!active) return;
         setBranches(updated);
-        const storedActive = getActiveBranchId();
         if (storedActive && updated.some((branch) => branch.id === storedActive)) {
           setActiveBranchId(storedActive);
         }
-      });
-    }
+      }
+    })();
 
     return () => {
+      active = false;
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
@@ -76,6 +93,17 @@ function BranchGate() {
     saveActiveBranchId(branch.id);
     setActiveBranchId(branch.id);
   }, []);
+
+  if (!localStorageReady) {
+    return (
+      <main className="min-h-[100dvh] flex items-center justify-center bg-black text-ivory" dir="rtl">
+        <div role="status" className="text-center">
+          <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-gold/25 border-t-gold" />
+          <p className="text-sm text-gold">جاري تجهيز بياناتك المحلية...</p>
+        </div>
+      </main>
+    );
+  }
 
   const activeBranch = branches.find((branch) => branch.id === activeBranchId);
   if (!activeBranch) {
@@ -118,8 +146,13 @@ function BranchWorkspace({
   const [receipts, setReceipts] = useState<Receipt[]>(() => getReceipts(branchId));
   const [salesScannerOpen, setSalesScannerOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [lastSyncedAt, setLastSyncedAt] = useState<number>(() => getLastSyncedAt(branchId));
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryAttemptRef = useRef(0);
+  const syncInFlightRef = useRef(false);
+  const syncRunnerRef = useRef<() => Promise<void>>(async () => {});
   const pendingSyncRef = useRef(false);
   const categoriesRef = useRef(categories);
   const receiptsRef = useRef(receipts);
@@ -151,50 +184,136 @@ function BranchWorkspace({
     setLastSyncedAt(getLastSyncedAt(branchId));
   }, [branchId]);
 
+  const scheduleSyncRetry = useCallback(() => {
+    if (!navigator.onLine || retryTimerRef.current) return;
+    const delay = Math.min(60_000, 1_500 * 2 ** retryAttemptRef.current);
+    retryAttemptRef.current += 1;
+    retryTimerRef.current = setTimeout(() => {
+      retryTimerRef.current = null;
+      if (navigator.onLine) void syncRunnerRef.current();
+    }, delay);
+  }, []);
+
+  const performSync = useCallback(async () => {
+    if (syncInFlightRef.current) return;
+    syncInFlightRef.current = true;
+    const versionAtStart = localVersionRef.current;
+    try {
+      const result = await syncNow(
+        branchId,
+        getLocalState(),
+        setSyncStatus,
+        () => localVersionRef.current === versionAtStart,
+      );
+      if (!result) {
+        pendingSyncRef.current = true;
+        scheduleSyncRetry();
+        return;
+      }
+
+      retryAttemptRef.current = 0;
+      setLastSyncedAt(getLastSyncedAt(branchId));
+      if (localVersionRef.current === versionAtStart) {
+        applyMerged(result);
+        pendingSyncRef.current = false;
+      } else {
+        // Keep newer local edits and queue another push instead of replacing them.
+        pendingSyncRef.current = true;
+        scheduleSyncRetry();
+      }
+    } catch {
+      pendingSyncRef.current = true;
+      setSyncStatus("error");
+      scheduleSyncRetry();
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  }, [branchId, getLocalState, applyMerged, scheduleSyncRetry]);
+  syncRunnerRef.current = performSync;
+
   const handleManualSync = useCallback(async () => {
-    const result = await syncNow(branchId, getLocalState(), setSyncStatus);
-    applyMerged(result);
-    setLastSyncedAt(getLastSyncedAt(branchId));
-  }, [branchId, getLocalState, applyMerged]);
+    pendingSyncRef.current = true;
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    await performSync();
+  }, [performSync]);
 
   useEffect(() => {
     const versionAtStart = localVersionRef.current;
-    pullSync(branchId, getLocalState(), setSyncStatus).then((merged) => {
+    pullSync(
+      branchId,
+      getLocalState(),
+      setSyncStatus,
+      () => localVersionRef.current === versionAtStart,
+    ).then((merged) => {
       // Do not let the initial pull clobber a local edit made while it was
       // in flight. The pending push will send that edit afterwards.
-      if (localVersionRef.current === versionAtStart) applyMerged(merged);
+      if (merged && localVersionRef.current === versionAtStart) {
+        applyMerged(merged);
+      } else if (!merged) {
+        pendingSyncRef.current = true;
+        scheduleSyncRetry();
+      }
     });
     // The branch is stable for this mounted workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [branchId]);
+  }, [branchId, getLocalState, applyMerged, scheduleSyncRetry]);
 
   useEffect(() => {
     const handleOnline = () => {
+      setIsOnline(true);
       setSyncStatus("idle");
-      syncBranchDirectory().then(() => handleManualSync());
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+      pendingSyncRef.current = true;
+      void syncBranchDirectory();
+      void handleManualSync();
     };
-    const handleOffline = () => setSyncStatus("offline");
+    const handleOffline = () => {
+      setIsOnline(false);
+      setSyncStatus("offline");
+    };
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
     if (!navigator.onLine) setSyncStatus("offline");
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
     };
   }, [handleManualSync]);
 
   const triggerDebouncedSync = useCallback(() => {
     pendingSyncRef.current = true;
     localVersionRef.current += 1;
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(async () => {
       if (!pendingSyncRef.current) return;
-      pendingSyncRef.current = false;
-      const result = await syncNow(branchId, getLocalState(), setSyncStatus);
-      applyMerged(result);
-      setLastSyncedAt(getLastSyncedAt(branchId));
+      await performSync();
     }, SYNC_DEBOUNCE_MS);
-  }, [branchId, getLocalState, applyMerged]);
+  }, [performSync]);
+
+  useEffect(() => {
+    const handleSettingsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ branchId?: string }>).detail;
+      if (detail?.branchId === branchId) triggerDebouncedSync();
+    };
+    window.addEventListener("royal-pos:settings-changed", handleSettingsChanged);
+    return () => window.removeEventListener("royal-pos:settings-changed", handleSettingsChanged);
+  }, [branchId, triggerDebouncedSync]);
+
+  useEffect(() => () => {
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+  }, []);
 
   const handleCategoriesChange = useCallback((cats: CatalogCategory[]) => {
     setCategories(cats);
@@ -291,6 +410,7 @@ function BranchWorkspace({
         <SyncIndicator
           status={syncStatus}
           lastSyncedAt={lastSyncedAt}
+          online={isOnline}
           onManualSync={handleManualSync}
         />
       </div>

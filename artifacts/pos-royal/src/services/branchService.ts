@@ -35,21 +35,12 @@ export async function createBranch(name: string): Promise<Branch> {
     updatedAt: now,
   };
 
-  if (!navigator.onLine) {
-    saveBranches([...getBranches(), localBranch]);
-    return localBranch;
+  saveBranches([...getBranches().filter((item) => item.id !== localBranch.id), localBranch]);
+  if (navigator.onLine) {
+    // Show the locally-created branch immediately; server registration is best-effort.
+    void syncBranchDirectory();
   }
-
-  try {
-    const remote = await createPosBranch({ name: localBranch.name });
-    const branch = toBranch(remote);
-    saveBranches([...getBranches().filter((item) => item.id !== branch.id), branch]);
-    return branch;
-  } catch {
-    // Network can disappear between navigator.onLine and the request.
-    saveBranches([...getBranches(), localBranch]);
-    return localBranch;
-  }
+  return localBranch;
 }
 
 /** Creates any local-only branches on the server after connectivity returns. */

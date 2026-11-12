@@ -4,10 +4,11 @@ import { Cloud, CloudOff, RefreshCw, Check, AlertCircle } from "lucide-react";
 interface SyncIndicatorProps {
   status: SyncStatus;
   lastSyncedAt: number;
+  online: boolean;
   onManualSync: () => void;
 }
 
-export default function SyncIndicator({ status, lastSyncedAt, onManualSync }: SyncIndicatorProps) {
+export default function SyncIndicator({ status, lastSyncedAt, online, onManualSync }: SyncIndicatorProps) {
   const formatTime = (ts: number) => {
     if (!ts) return null;
     const d = new Date(ts);
@@ -42,14 +43,27 @@ export default function SyncIndicator({ status, lastSyncedAt, onManualSync }: Sy
     },
   };
 
-  const { icon, text, color } = configs[status];
+  const config = configs[status];
+  const offline = !online;
+  const icon = offline ? <CloudOff size={12} /> : config.icon;
+  const text = offline
+    ? "وضع عدم الاتصال · الحفظ محلي"
+    : status === "syncing"
+      ? "متصل · مزامنة..."
+      : status === "error"
+        ? "متصل · تعذرت المزامنة"
+        : status === "synced"
+          ? `متصل · ${lastSyncedAt ? `آخر مزامنة ${formatTime(lastSyncedAt)}` : "تمت المزامنة"}`
+          : "متصل · البيانات تحفظ محلياً";
+  const color = offline ? "text-amber-300" : config.color;
 
   return (
     <button
       onClick={onManualSync}
-      disabled={status === "syncing"}
+      disabled={status === "syncing" || offline}
       className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] transition-colors hover:bg-white/5 disabled:cursor-default ${color}`}
-      title="مزامنة البيانات مع السيرفر"
+      title={offline ? "عملياتك تحفظ على هذا الجهاز وستتم مزامنتها عند عودة الاتصال" : "مزامنة البيانات مع السيرفر"}
+      aria-live="polite"
     >
       {icon}
       <span>{text}</span>

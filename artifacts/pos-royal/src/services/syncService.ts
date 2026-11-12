@@ -16,6 +16,7 @@ import {
 } from "./localDB";
 
 const API_BASE = "/api";
+const SYNC_REQUEST_TIMEOUT_MS = 15_000;
 
 export type SyncStatus = "idle" | "syncing" | "synced" | "error" | "offline";
 
@@ -32,9 +33,10 @@ async function fetchSync(branchId: string): Promise<{
   categoriesUpdatedAt: number;
   settingsUpdatedAt: number;
 }> {
-  const res = await fetch(`${API_BASE}/pos/sync?branchId=${encodeURIComponent(branchId)}`, {
-    headers: { "Content-Type": "application/json" },
-  });
+  const res = await fetchWithTimeout(
+    `${API_BASE}/pos/sync?branchId=${encodeURIComponent(branchId)}`,
+    { headers: { "Content-Type": "application/json" } },
+  );
   if (!res.ok) throw new Error(`Server error ${res.status}`);
   return res.json();
 }
@@ -52,13 +54,26 @@ async function pushSync(payload: {
   categoriesUpdatedAt: number;
   settingsUpdatedAt: number;
 }> {
-  const res = await fetch(`${API_BASE}/pos/sync?branchId=${encodeURIComponent(branchId)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
+  const res = await fetchWithTimeout(
+    `${API_BASE}/pos/sync?branchId=${encodeURIComponent(branchId)}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
   if (!res.ok) throw new Error(`Server error ${res.status}`);
   return res.json();
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), SYNC_REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timeout);
+  }
 }
 
 /**
@@ -74,7 +89,8 @@ export async function syncNow(
     categoriesUpdatedAt: number;
     settingsUpdatedAt: number;
   },
-  onStatus: (s: SyncStatus) => void
+  onStatus: (s: SyncStatus) => void,
+  isStillCurrent: () => boolean = () => true,
 ): Promise<SyncResult | null> {
   if (!navigator.onLine) {
     onStatus("offline");
@@ -84,6 +100,7 @@ export async function syncNow(
   onStatus("syncing");
   try {
     const merged = await pushSync(local, branchId);
+    if (!isStillCurrent()) return null;
 
     const mergedCategories = merged.categories as CatalogCategory[];
     const mergedReceipts = merged.receipts as Receipt[];
@@ -123,7 +140,8 @@ export async function pullSync(
     categoriesUpdatedAt: number;
     settingsUpdatedAt: number;
   },
-  onStatus: (s: SyncStatus) => void
+  onStatus: (s: SyncStatus) => void,
+  isStillCurrent: () => boolean = () => true,
 ): Promise<SyncResult | null> {
   if (!navigator.onLine) {
     onStatus("offline");
@@ -133,6 +151,7 @@ export async function pullSync(
   onStatus("syncing");
   try {
     const server = await fetchSync(branchId);
+    if (!isStillCurrent()) return null;
 
     const serverCats = server.categories as CatalogCategory[];
     const serverReceipts = server.receipts as Receipt[];

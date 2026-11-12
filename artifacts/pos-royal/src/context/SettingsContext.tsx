@@ -32,6 +32,9 @@ export function SettingsProvider({ children, branchId }: { children: ReactNode; 
       saveSettings(next, branchId);
       return next;
     });
+    window.dispatchEvent(new CustomEvent("royal-pos:settings-changed", {
+      detail: { branchId },
+    }));
   }, [branchId]);
 
   return (

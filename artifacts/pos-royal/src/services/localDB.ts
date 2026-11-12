@@ -1,29 +1,213 @@
 import type { Branch, CatalogCategory, Receipt, AppSettings, PrinterSettings, Product } from "../types";
 import { DEFAULT_SETTINGS, UNCATEGORIZED_CATEGORY, SEED_CATEGORIES } from "../types";
+import { openDB, type IDBPDatabase } from "idb";
 
 const DB_PREFIX = "royal_pos_";
 const LEGACY_BRANCH_ID = "main";
 const LEGACY_BRANCH_NAME = "الفرع الرئيسي";
+const INDEXED_DB_NAME = "royal-pos-local";
+const INDEXED_DB_VERSION = 1;
+const INDEXED_DB_STORE = "records";
+const RECORD_MARKER = "__royalPosLocalRecord";
+
+interface LocalRecord {
+  key: string;
+  updatedAt: number;
+  value: unknown;
+}
+
+interface LocalStorageEnvelope {
+  [RECORD_MARKER]: true;
+  updatedAt: number;
+  value: unknown;
+}
+
+let indexedDbPromise: Promise<IDBPDatabase | null> | null = null;
+const memoryRecords = new Map<string, LocalRecord>();
+const pendingIndexedDbWrites = new Map<string, Promise<void>>();
+
+function reportStorageError(error: unknown) {
+  console.warn("[local-storage] IndexedDB backup failed; LocalStorage remains active.", error);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("royal-pos-storage-error"));
+  }
+}
+
+function getIndexedDb(): Promise<IDBPDatabase | null> {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  if (!indexedDbPromise) {
+    indexedDbPromise = openDB(INDEXED_DB_NAME, INDEXED_DB_VERSION, {
+      upgrade(db) {
+        if (!db.objectStoreNames.contains(INDEXED_DB_STORE)) {
+          db.createObjectStore(INDEXED_DB_STORE, { keyPath: "key" });
+        }
+      },
+    }).catch((error: unknown) => {
+      reportStorageError(error);
+      return null;
+    });
+  }
+  return indexedDbPromise;
+}
+
+function readLocalRecord(key: string): LocalRecord | null {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      (parsed as Partial<LocalStorageEnvelope>)[RECORD_MARKER] === true
+    ) {
+      const envelope = parsed as LocalStorageEnvelope;
+      return {
+        key,
+        updatedAt: Number(envelope.updatedAt) || 0,
+        value: envelope.value,
+      };
+    }
+    // Existing installations store plain JSON. Treat it as the pre-migration version.
+    return { key, updatedAt: 0, value: parsed };
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalRecord(record: LocalRecord) {
+  try {
+    const envelope: LocalStorageEnvelope = {
+      [RECORD_MARKER]: true,
+      updatedAt: record.updatedAt,
+      value: record.value,
+    };
+    localStorage.setItem(record.key, JSON.stringify(envelope));
+  } catch {
+    // IndexedDB and the in-memory mirror remain available if LocalStorage reaches quota.
+  }
+}
+
+function queueIndexedDbWrite(record: LocalRecord): Promise<void> {
+  const previous = pendingIndexedDbWrites.get(record.key) ?? Promise.resolve();
+  const next = previous
+    .catch(() => undefined)
+    .then(async () => {
+      const db = await getIndexedDb();
+      if (!db) throw new Error("IndexedDB is unavailable");
+      await db.put(INDEXED_DB_STORE, record);
+    })
+    .catch((error: unknown) => {
+      reportStorageError(error);
+    });
+  pendingIndexedDbWrites.set(record.key, next);
+  return next;
+}
+
+/**
+ * Restore the IndexedDB mirror before mounting branch-scoped screens. LocalStorage
+ * remains the synchronous read path; newer IndexedDB records recover writes that
+ * could not fit in LocalStorage.
+ */
+export async function hydrateLocalDataFromIndexedDB(): Promise<void> {
+  const db = await getIndexedDb();
+  if (!db) return;
+
+  try {
+    const indexedRecords = await db.getAll(INDEXED_DB_STORE) as LocalRecord[];
+    const recordsByKey = new Map<string, LocalRecord>();
+    for (const record of indexedRecords) {
+      if (record && typeof record.key === "string" && record.key.startsWith(DB_PREFIX)) {
+        recordsByKey.set(record.key, record);
+      }
+    }
+
+    const localKeys: string[] = [];
+    try {
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index);
+        if (key?.startsWith(DB_PREFIX)) localKeys.push(key);
+      }
+    } catch {
+      // An inaccessible LocalStorage can still be recovered from IndexedDB.
+    }
+
+    const keys = new Set([...recordsByKey.keys(), ...localKeys, ...memoryRecords.keys()]);
+    const writes: Promise<void>[] = [];
+
+    for (const key of keys) {
+      const localRecord = readLocalRecord(key);
+      const memoryRecord = memoryRecords.get(key);
+      const indexedRecord = recordsByKey.get(key);
+      const winner = [localRecord, memoryRecord, indexedRecord]
+        .filter((record): record is LocalRecord => record !== null && record !== undefined)
+        .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      if (!winner) continue;
+
+      memoryRecords.set(key, winner);
+      if (!localRecord || winner.updatedAt > localRecord.updatedAt) {
+        writeLocalRecord(winner);
+      }
+      if (!indexedRecord || winner.updatedAt > indexedRecord.updatedAt) {
+        writes.push(db.put(INDEXED_DB_STORE, winner).then(() => undefined));
+      }
+    }
+
+    await Promise.all(writes);
+  } catch (error) {
+    reportStorageError(error);
+  }
+}
+
+export async function requestPersistentLocalStorage(): Promise<void> {
+  try {
+    if (navigator.storage?.persist && !(await navigator.storage.persisted())) {
+      await navigator.storage.persist();
+    }
+  } catch {
+    // Persistent storage is a browser-managed best effort; regular local storage still works.
+  }
+}
 
 function getKey(key: string, branchId?: string) {
   return branchId ? `${DB_PREFIX}branch_${branchId}_${key}` : `${DB_PREFIX}${key}`;
 }
 
 function safeGet<T>(key: string, fallback: T, branchId?: string): T {
-  try {
-    const raw = localStorage.getItem(getKey(key, branchId));
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
+  const storageKey = getKey(key, branchId);
+  const localRecord = readLocalRecord(storageKey);
+  const memoryRecord = memoryRecords.get(storageKey);
+  const record = memoryRecord && (!localRecord || memoryRecord.updatedAt > localRecord.updatedAt)
+    ? memoryRecord
+    : localRecord;
+  return record ? record.value as T : fallback;
 }
 
 function safeSet(key: string, value: unknown, branchId?: string) {
+  const storageKey = getKey(key, branchId);
+  const previousUpdatedAt = Math.max(
+    memoryRecords.get(storageKey)?.updatedAt ?? 0,
+    readLocalRecord(storageKey)?.updatedAt ?? 0,
+  );
+  const record: LocalRecord = {
+    key: storageKey,
+    updatedAt: Math.max(Date.now(), previousUpdatedAt + 1),
+    value,
+  };
+  memoryRecords.set(storageKey, record);
   try {
-    localStorage.setItem(getKey(key, branchId), JSON.stringify(value));
+    writeLocalRecord(record);
   } catch {
-    // ignore
+    // Keep going; IndexedDB may have enough space for the full record.
+  }
+  void queueIndexedDbWrite(record);
+}
+
+function hasLocalValue(key: string): boolean {
+  if (memoryRecords.has(key)) return true;
+  try {
+    return localStorage.getItem(key) !== null;
+  } catch {
+    return false;
   }
 }
 
@@ -37,9 +221,9 @@ export function getBranches(): Branch[] {
 
   // Migrate the pre-branch local installation into a named main branch.
   const hasLegacyData = Boolean(
-    localStorage.getItem(getKey("categories")) ||
-    localStorage.getItem(getKey("receipts")) ||
-    localStorage.getItem(getKey("settings")),
+    hasLocalValue(getKey("categories")) ||
+    hasLocalValue(getKey("receipts")) ||
+    hasLocalValue(getKey("settings")),
   );
   const now = Date.now();
   const main: Branch = {
