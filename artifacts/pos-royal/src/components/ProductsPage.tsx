@@ -29,12 +29,25 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
   };
 
   const handleSaveProduct = (product: Product) => {
-    const exists = categories.some((c) => c.items.some((i) => i.id === product.id));
-    if (exists) {
-      onCategoriesChange(categories.map((c) => ({ ...c, items: c.items.map((i) => (i.id === product.id ? { ...product, updatedAt: Date.now() } : i)) })));
-    } else {
-      onCategoriesChange(categories.map((c) => c.id === product.categoryId ? { ...c, items: [...c.items, product] } : c));
+    const nextCategories = categories.map((category) => ({
+      ...category,
+      items: category.items.filter((item) => item.id !== product.id),
+    }));
+    const targetCategoryIndex = nextCategories.findIndex(
+      (category) => category.id === product.categoryId,
+    );
+
+    if (targetCategoryIndex === -1) {
+      window.alert("الفئة المحددة غير موجودة. أعد اختيار الفئة ثم احفظ المنتج.");
+      return;
     }
+
+    const updatedProduct = { ...product, updatedAt: Date.now() };
+    nextCategories[targetCategoryIndex] = {
+      ...nextCategories[targetCategoryIndex],
+      items: [...nextCategories[targetCategoryIndex].items, updatedProduct],
+    };
+    onCategoriesChange(nextCategories);
     setEditingProduct(null);
     setShowAddModal(false);
   };
