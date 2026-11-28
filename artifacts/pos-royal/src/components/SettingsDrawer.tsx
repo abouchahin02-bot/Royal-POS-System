@@ -1,4 +1,4 @@
-import { X, Type, Maximize2, Store, GitBranch } from "lucide-react";
+import { X, Type, Maximize2, Store, GitBranch, Phone } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
 import type { Branch } from "../types";
 import PrinterManagement from "./PrinterManagement";
@@ -63,6 +63,21 @@ export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }
               onChange={(e) => updateSettings({ storeName: e.target.value })}
               className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2 text-sm text-ivory focus:outline-none focus:border-gold/50"
               dir="rtl"
+            />
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-gold">
+              <Phone size={16} />
+              <span className="text-sm font-semibold">هاتف المتجر</span>
+            </div>
+            <input
+              type="tel"
+              value={settings.storePhone}
+              onChange={(e) => updateSettings({ storePhone: e.target.value })}
+              className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2 text-sm text-ivory focus:outline-none focus:border-gold/50"
+              dir="ltr"
+              placeholder="رقم هاتف المتجر"
             />
           </div>
 

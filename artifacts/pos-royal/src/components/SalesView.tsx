@@ -21,6 +21,7 @@ interface SalesViewProps {
     paidAmount: number;
     remainingAmount: number;
     debtorName?: string;
+    customerPhone?: string;
   }) => void;
   externalScannerOpen?: boolean;
   onExternalScannerClose?: () => void;
@@ -129,6 +130,7 @@ export default function SalesView({
     paidAmount: number;
     remainingAmount: number;
     debtorName?: string;
+    customerPhone?: string;
   }) => {
     onCompleteSale({
       items: [...items],
@@ -485,12 +487,14 @@ function PaymentModal({
     paidAmount: number;
     remainingAmount: number;
     debtorName?: string;
+    customerPhone?: string;
   }) => void;
   onClose: () => void;
 }) {
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [paidInput, setPaidInput] = useState("");
   const [debtorName, setDebtorName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
 
   const paidAmount =
     method === "cash"
@@ -507,6 +511,7 @@ function PaymentModal({
       paidAmount,
       remainingAmount,
       debtorName: needsDebtor ? debtorName.trim() : undefined,
+      customerPhone: customerPhone.trim() || undefined,
     });
   };
 
@@ -547,6 +552,20 @@ function PaymentModal({
             icon={Banknote}
             label="دفع جزئي"
             onClick={() => setMethod("partial")}
+          />
+        </div>
+
+        <div className="mt-4">
+          <label className="text-xs text-muted-foreground mb-1 block">هاتف العميل (اختياري)</label>
+          <input
+            type="tel"
+            inputMode="tel"
+            value={customerPhone}
+            onChange={(event) => setCustomerPhone(event.target.value)}
+            placeholder="رقم الهاتف"
+            className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 text-sm text-ivory numeric focus:outline-none focus:border-gold/50"
+            dir="ltr"
+            data-testid="input-sale-customer-phone"
           />
         </div>
 

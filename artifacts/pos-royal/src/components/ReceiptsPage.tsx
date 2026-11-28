@@ -1,252 +1,335 @@
-import { useState } from "react";
-import { Receipt as ReceiptIcon, ChevronDown, ChevronUp, Trash2, Edit2, Check, X, Printer, Copy, CheckCheck } from "lucide-react";
-import type { Receipt, CartItem } from "../types";
+import { useMemo, useState } from "react";
+import { CalendarDays, FileText, Phone, Receipt as ReceiptIcon, Search, Trash2 } from "lucide-react";
+import type { CatalogCategory, Receipt } from "../types";
 import { useSettings } from "../context/SettingsContext";
-import { printReceipt, buildReceiptText } from "./ReceiptPrinter";
+import { buildReceiptText, printReceipt } from "./ReceiptPrinter";
+import InvoiceDetailView from "./InvoiceDetailView";
+import InvoiceEditModal, { type InvoiceEditDraft } from "./InvoiceEditModal";
+import { getReceiptNumber, type InvoiceUpdateResult } from "../services/invoiceService";
+
+type PaymentFilter = "all" | "cash" | "due" | "partial";
 
 interface ReceiptsPageProps {
   receipts: Receipt[];
-  onUpdateReceipt: (receipt: Receipt) => void;
-  onDeleteReceipt: (id: string) => void;
+  categories: CatalogCategory[];
+  onUpdateReceipt: (receipt: Receipt) => InvoiceUpdateResult;
+  onDeleteReceipt: (id: string) => InvoiceUpdateResult;
 }
 
-export default function ReceiptsPage({ receipts, onUpdateReceipt, onDeleteReceipt }: ReceiptsPageProps) {
+function normalizeSearch(value: string) {
+  return value
+    .trim()
+    .toLocaleLowerCase()
+    .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
+}
+
+function formatDate(timestamp: number) {
+  return new Date(timestamp).toLocaleString("ar-DZ", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function paymentStatus(receipt: Receipt) {
+  if ((receipt.remainingAmount ?? 0) > 0) {
+    return receipt.paymentMethod === "partial" ? "دفع جزئي" : "آجل";
+  }
+  return receipt.paymentMethod === "partial" ? "دفع جزئي" : "نقدي";
+}
+
+export default function ReceiptsPage({
+  receipts,
+  categories,
+  onUpdateReceipt,
+  onDeleteReceipt,
+}: ReceiptsPageProps) {
   const { settings } = useSettings();
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [editingItemKey, setEditingItemKey] = useState<string | null>(null);
-  const [editQty, setEditQty] = useState("");
-  const [editPrice, setEditPrice] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>("all");
+  const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
+  const [validationError, setValidationError] = useState("");
+  const [pageError, setPageError] = useState("");
 
-  const handleCopy = async (receipt: Receipt) => {
-    const text = buildReceiptText(receipt, settings);
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // fallback for older browsers
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-    }
-    setCopiedId(receipt.id);
-    setTimeout(() => setCopiedId(null), 2000);
-  };
+  const sortedReceipts = useMemo(
+    () => [...receipts].sort((a, b) => b.createdAt - a.createdAt),
+    [receipts],
+  );
+  const filteredReceipts = useMemo(() => {
+    const query = normalizeSearch(searchTerm);
+    return sortedReceipts.filter((receipt) => {
+      const remaining = receipt.remainingAmount ?? 0;
+      const matchesPayment =
+        paymentFilter === "all" ||
+        (paymentFilter === "cash" && (receipt.paymentMethod === "cash" || !receipt.paymentMethod) && remaining <= 0) ||
+        (paymentFilter === "due" && remaining > 0) ||
+        (paymentFilter === "partial" && receipt.paymentMethod === "partial");
+      if (!matchesPayment) return false;
+      if (!query) return true;
 
-  const sortedReceipts = [...receipts].sort((a, b) => b.createdAt - a.createdAt);
-  const filtered = searchTerm
-    ? sortedReceipts.filter((r) =>
-        r.items.some((i) => i.name.includes(searchTerm)) ||
-        r.id.includes(searchTerm) ||
-        r.customerName?.includes(searchTerm)
-      )
-    : sortedReceipts;
+      const date = new Date(receipt.createdAt);
+      const searchableValues = [
+        getReceiptNumber(receipt),
+        receipt.id,
+        receipt.storePhone,
+        settings.storePhone,
+        receipt.customerPhone,
+        receipt.customerName,
+        receipt.debtorName,
+        receipt.notes,
+        date.toISOString().slice(0, 10),
+        date.toLocaleDateString("ar-DZ"),
+        date.toLocaleDateString("ar-EG"),
+        ...receipt.items.map((item) => item.name),
+      ];
+      return searchableValues.some((value) => normalizeSearch(value ?? "").includes(query));
+    });
+  }, [searchTerm, paymentFilter, sortedReceipts, settings.storePhone]);
 
   const todayTotal = sortedReceipts
-    .filter((r) => {
-      const today = new Date();
-      const d = new Date(r.createdAt);
-      return d.toDateString() === today.toDateString();
-    })
-    .reduce((s, r) => s + r.total, 0);
+    .filter((receipt) => new Date(receipt.createdAt).toDateString() === new Date().toDateString())
+    .reduce((sum, receipt) => sum + receipt.total, 0);
+  const selectedReceipt = selectedReceiptId
+    ? receipts.find((receipt) => receipt.id === selectedReceiptId) ?? null
+    : null;
 
-  const handleStartEdit = (item: CartItem) => {
-    const key = item.variantId || item.productId;
-    setEditingItemKey(key);
-    setEditQty(item.qty.toString());
-    setEditPrice(item.price.toString());
+  const handleDownload = (receipt: Receipt) => {
+    const blob = new Blob([buildReceiptText(receipt, settings)], {
+      type: "text/plain;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${getReceiptNumber(receipt)}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const handleSaveEdit = (receipt: Receipt, item: CartItem) => {
-    const newQty = parseInt(editQty) || 0;
-    const newPrice = parseFloat(editPrice) || 0;
-    let updatedItems: CartItem[];
-    if (newQty <= 0) {
-      updatedItems = receipt.items.filter((i) => (i.variantId || i.productId) !== (item.variantId || item.productId));
-    } else {
-      updatedItems = receipt.items.map((i) =>
-        (i.variantId || i.productId) === (item.variantId || item.productId)
-          ? { ...i, qty: newQty, price: newPrice }
-          : i
-      );
+  const handleShare = async (receipt: Receipt) => {
+    const text = buildReceiptText(receipt, settings);
+    const title = `فاتورة ${getReceiptNumber(receipt)}`;
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title, text });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
     }
-    const newTotal = updatedItems.reduce((s, i) => s + i.price * i.qty, 0);
-    const newProfit = updatedItems.reduce((s, i) => s + (i.price - i.cost) * i.qty, 0);
-    onUpdateReceipt({ ...receipt, items: updatedItems, total: newTotal - receipt.discount, profit: newProfit - receipt.discount });
-    setEditingItemKey(null);
+    try {
+      await navigator.clipboard.writeText(text);
+      setPageError("تم نسخ نص الفاتورة لمشاركته.");
+    } catch {
+      handleDownload(receipt);
+      setPageError("تعذر فتح المشاركة؛ تم تنزيل نسخة نصية من الفاتورة.");
+    }
   };
 
-  const formatDate = (ts: number) => {
-    const d = new Date(ts);
-    return d.toLocaleDateString("ar-EG", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const handleDelete = (receipt: Receipt) => {
+    const number = getReceiptNumber(receipt);
+    if (!window.confirm(`سيتم حذف ${number} وإرجاع أصنافها إلى مخزون الفرع وإزالة رصيد الدين المرتبط بها. هل تريد المتابعة؟`)) return;
+    const result = onDeleteReceipt(receipt.id);
+    if (!result.ok) {
+      setPageError(result.error);
+      return;
+    }
+    setPageError("");
+    if (selectedReceiptId === receipt.id) setSelectedReceiptId(null);
   };
+
+  const handleSaveEdit = (receipt: Receipt, draft: InvoiceEditDraft) => {
+    setValidationError("");
+    const result = onUpdateReceipt({
+      ...receipt,
+      ...draft,
+      subtotal: draft.items.reduce((sum, item) => sum + item.price * item.qty, 0),
+      customerName: draft.customerName || undefined,
+      debtorName: draft.debtorName || undefined,
+      customerPhone: draft.customerPhone || undefined,
+      notes: draft.notes || undefined,
+    });
+    if (!result.ok) {
+      setValidationError(result.error);
+      return;
+    }
+    setValidationError("");
+    setIsEditing(false);
+    setPageError("");
+  };
+
+  if (selectedReceipt) {
+    return (
+      <>
+        <InvoiceDetailView
+          receipt={selectedReceipt}
+          receiptNumber={getReceiptNumber(selectedReceipt)}
+          settings={settings}
+          currency={settings.currency}
+          editHistory={selectedReceipt.editHistory}
+          onBack={() => {
+            setIsEditing(false);
+            setValidationError("");
+            setSelectedReceiptId(null);
+          }}
+          onEdit={() => {
+            setValidationError("");
+            setIsEditing(true);
+          }}
+          onDirectPrint={() => printReceipt(selectedReceipt, settings)}
+          onDownload={() => handleDownload(selectedReceipt)}
+          onShare={() => void handleShare(selectedReceipt)}
+        />
+        {isEditing && (
+          <InvoiceEditModal
+            receipt={selectedReceipt}
+            receiptNumber={getReceiptNumber(selectedReceipt)}
+            categories={categories}
+            currency={settings.currency}
+            validationError={validationError}
+            onClose={() => {
+              setIsEditing(false);
+              setValidationError("");
+            }}
+            onSave={(draft) => handleSaveEdit(selectedReceipt, draft)}
+          />
+        )}
+      </>
+    );
+  }
 
   return (
-    <div className="flex flex-col h-full pb-16" dir="rtl">
+    <div className="flex h-full flex-col pb-16" dir="rtl" data-testid="page-invoice-history">
       <div className="glass-card-strong border-b border-gold/20 px-4 py-3">
-        <div className="flex items-center justify-between mb-3">
-          <h1 className="text-lg font-bold gold-text">الفواتير</h1>
-          <div className="px-3 py-1.5 rounded-lg bg-gold/10 border border-gold/20">
-            <span className="text-[10px] text-muted-foreground">مبيعات اليوم</span>
-            <span className="text-sm font-bold text-gold numeric mr-1">{todayTotal.toFixed(2)} {settings.currency}</span>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-bold gold-text">الفواتير</h1>
+            <p className="text-[10px] text-muted-foreground">{receipts.length} فاتورة محفوظة لهذا الفرع</p>
+          </div>
+          <div className="shrink-0 rounded-lg border border-gold/20 bg-gold/10 px-3 py-1.5">
+            <span className="block text-[10px] text-muted-foreground">مبيعات اليوم</span>
+            <span className="text-sm font-bold text-gold tabular-nums">
+              {todayTotal.toFixed(2)} {settings.currency}
+            </span>
           </div>
         </div>
-        <input
-          type="text"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="بحث في الفواتير..."
-          className="w-full bg-white/5 border border-gold/20 rounded-xl px-4 py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:outline-none focus:border-gold/40"
-        />
+
+        <label className="relative block">
+          <Search size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="search"
+            value={searchTerm}
+            onChange={(event) => setSearchTerm(event.target.value)}
+            placeholder="ابحث برقم الفاتورة أو الهاتف أو التاريخ..."
+            aria-label="البحث في الفواتير"
+            data-testid="input-invoice-search"
+            className="w-full rounded-xl border border-gold/20 bg-white/5 py-2.5 pr-9 pl-3 text-sm text-ivory placeholder:text-muted-foreground/50 focus:border-gold/40 focus:outline-none"
+          />
+        </label>
+
+        <div className="mt-2 flex items-center gap-2">
+          <span className="shrink-0 text-[10px] text-muted-foreground">حالة الدفع</span>
+          <select
+            value={paymentFilter}
+            onChange={(event) => setPaymentFilter(event.target.value as PaymentFilter)}
+            aria-label="تصفية الفواتير حسب الدفع"
+            data-testid="select-invoice-payment-filter"
+            className="min-w-0 flex-1 rounded-lg border border-gold/15 bg-[#11120f] px-3 py-2 text-xs text-ivory focus:border-gold/40 focus:outline-none"
+          >
+            <option value="all">كل الحالات</option>
+            <option value="cash">نقدي / مكتمل</option>
+            <option value="due">آجل / متبقٍ</option>
+            <option value="partial">دفع جزئي</option>
+          </select>
+        </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 py-2 space-y-2">
-        {filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-40 text-muted-foreground">
+      {pageError && (
+        <p role="status" className="mx-4 mt-3 rounded-xl border border-gold/20 bg-gold/5 px-3 py-2 text-xs text-gold" data-testid="status-invoice-action">
+          {pageError}
+        </p>
+      )}
+
+      <div className="flex-1 space-y-2 overflow-y-auto px-4 py-3">
+        {filteredReceipts.length === 0 ? (
+          <div className="flex h-48 flex-col items-center justify-center text-center text-muted-foreground">
             <ReceiptIcon size={32} className="mb-2 opacity-40" />
-            <p className="text-sm">لا توجد فواتير</p>
+            <p className="text-sm">{receipts.length ? "لا توجد فواتير تطابق البحث" : "لا توجد فواتير لهذا الفرع بعد"}</p>
+            {searchTerm && <p className="mt-1 text-[11px]">جرّب رقم فاتورة أو هاتفاً أو تاريخاً مختلفاً.</p>}
           </div>
         ) : (
-          filtered.map((receipt) => {
-            const isExpanded = expandedId === receipt.id;
+          filteredReceipts.map((receipt) => {
+            const number = getReceiptNumber(receipt);
+            const status = paymentStatus(receipt);
             return (
-              <div key={receipt.id} className="glass-card rounded-xl overflow-hidden animate-slide-up">
+              <article
+                key={receipt.id}
+                className="glass-card overflow-hidden rounded-2xl border border-white/10 transition-colors hover:border-gold/25"
+                data-testid={`card-invoice-${receipt.id}`}
+              >
                 <button
-                  onClick={() => setExpandedId(isExpanded ? null : receipt.id)}
-                  className="w-full px-4 py-3 flex items-center justify-between hover:bg-white/3 transition-colors"
+                  type="button"
+                  onClick={() => {
+                    setPageError("");
+                    setSelectedReceiptId(receipt.id);
+                  }}
+                  className="w-full px-4 py-3 text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gold"
+                  data-testid={`button-open-invoice-${receipt.id}`}
                 >
-                  <div className="flex items-center gap-3 text-right">
-                    <div className="w-8 h-8 rounded-lg gold-gradient flex items-center justify-center shrink-0">
-                      <ReceiptIcon size={14} className="text-black" />
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl gold-gradient text-black">
+                        <FileText size={17} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-ivory">{number}</p>
+                        <p className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground" data-testid={`text-invoice-date-${receipt.id}`}>
+                          <CalendarDays size={11} /> {formatDate(receipt.createdAt)}
+                        </p>
+                        {receipt.customerPhone && (
+                          <p className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground" dir="ltr">
+                            <Phone size={11} /> {receipt.customerPhone}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-xs text-muted-foreground">{formatDate(receipt.createdAt)}</p>
-                      <p className="text-[10px] text-muted-foreground">{receipt.items.length} عناصر</p>
+                    <div className="shrink-0 text-left">
+                      <p className="text-sm font-bold tabular-nums text-gold">
+                        {receipt.total.toFixed(2)} {settings.currency}
+                      </p>
+                      <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] ${
+                        (receipt.remainingAmount ?? 0) > 0
+                          ? "bg-rose-400/10 text-rose-300"
+                          : "bg-emerald-400/10 text-emerald-300"
+                      }`}>
+                        {status}
+                      </span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-gold numeric">{receipt.total.toFixed(2)} {settings.currency}</span>
-                    {isExpanded ? <ChevronUp size={14} className="text-muted-foreground" /> : <ChevronDown size={14} className="text-muted-foreground" />}
-                  </div>
+                  <p className="mt-3 truncate text-[11px] text-muted-foreground">
+                    {receipt.items.map((item) => `${item.name} × ${item.qty}`).join("، ")}
+                  </p>
                 </button>
-
-                {isExpanded && (
-                  <div className="border-t border-gold/10 px-4 py-2 space-y-1 animate-slide-up">
-                    {receipt.items.map((item) => {
-                      const key = item.variantId || item.productId;
-                      const isEditing = editingItemKey === key;
-                      if (isEditing) {
-                        return (
-                          <div key={key} className="flex items-center gap-2 bg-white/3 rounded-lg px-2.5 py-2">
-                            <span className="text-xs text-ivory flex-1 truncate">{item.name}</span>
-                            <input
-                              type="number"
-                              value={editQty}
-                              onChange={(e) => setEditQty(e.target.value)}
-                              className="w-12 bg-white/5 border border-gold/20 rounded px-1.5 py-0.5 text-xs numeric text-ivory focus:outline-none"
-                              dir="ltr"
-                            />
-                            <span className="text-[10px] text-muted-foreground">x</span>
-                            <input
-                              type="number"
-                              value={editPrice}
-                              onChange={(e) => setEditPrice(e.target.value)}
-                              className="w-16 bg-white/5 border border-gold/20 rounded px-1.5 py-0.5 text-xs numeric text-ivory focus:outline-none"
-                              dir="ltr"
-                              step="0.01"
-                            />
-                            <button onClick={() => handleSaveEdit(receipt, item)} className="p-1 text-green-400">
-                              <Check size={14} />
-                            </button>
-                            <button onClick={() => setEditingItemKey(null)} className="p-1 text-muted-foreground">
-                              <X size={14} />
-                            </button>
-                          </div>
-                        );
-                      }
-                      return (
-                        <button
-                          key={key}
-                          onClick={() => handleStartEdit(item)}
-                          className="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-white/3 transition-colors group"
-                        >
-                          <span className="text-xs text-ivory flex-1 truncate text-right">{item.name}</span>
-                          <span className="text-[10px] text-muted-foreground numeric">{item.qty} x {item.price.toFixed(2)}</span>
-                          <span className="text-xs font-bold text-gold numeric">{(item.qty * item.price).toFixed(2)}</span>
-                          <Edit2 size={10} className="text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-                        </button>
-                      );
-                    })}
-                    {receipt.discount > 0 && (
-                      <div className="flex justify-between px-2.5 py-1 text-[10px] text-muted-foreground">
-                        <span>خصم</span>
-                        <span className="numeric text-red-400">-{receipt.discount.toFixed(2)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between items-center pt-2 border-t border-gold/10">
-                      {(receipt.paymentMethod || (receipt.remainingAmount ?? 0) > 0) && (
-                        <div className="w-full mb-2 rounded-lg bg-white/3 border border-gold/10 px-2.5 py-2 text-[10px]">
-                          <div className="flex items-center justify-between">
-                            <span className="text-muted-foreground">
-                              طريقة الدفع:{" "}
-                              <span className="text-ivory">
-                                {receipt.paymentMethod === "credit"
-                                  ? "دين"
-                                  : receipt.paymentMethod === "partial"
-                                    ? "دفع جزئي"
-                                    : "نقداً"}
-                              </span>
-                            </span>
-                            <span className="numeric text-green-300">
-                              مدفوع {(receipt.paidAmount ?? receipt.total).toFixed(2)}
-                            </span>
-                          </div>
-                          {(receipt.remainingAmount ?? 0) > 0 && (
-                            <div className="flex items-center justify-between mt-1">
-                              <span className="text-muted-foreground">
-                                المدين: <span className="text-ivory">{receipt.debtorName || "غير محدد"}</span>
-                              </span>
-                              <span className="numeric text-red-300">
-                                متبقي {(receipt.remainingAmount ?? 0).toFixed(2)}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => printReceipt(receipt, settings)}
-                          className="p-1.5 rounded-lg hover:bg-gold/10 text-gold text-[10px] flex items-center gap-1 border border-gold/20"
-                        >
-                          <Printer size={12} />
-                          طباعة
-                        </button>
-                        <button
-                          onClick={() => handleCopy(receipt)}
-                          className={`p-1.5 rounded-lg text-[10px] flex items-center gap-1 border transition-all duration-200 ${
-                            copiedId === receipt.id
-                              ? "bg-green-500/10 text-green-400 border-green-500/30"
-                              : "hover:bg-white/5 text-muted-foreground border-white/10"
-                          }`}
-                        >
-                          {copiedId === receipt.id ? <CheckCheck size={12} /> : <Copy size={12} />}
-                          {copiedId === receipt.id ? "تم النسخ!" : "نسخ"}
-                        </button>
-                      </div>
-                      <button
-                        onClick={() => onDeleteReceipt(receipt.id)}
-                        className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-400/60 text-[10px] flex items-center gap-1"
-                      >
-                        <Trash2 size={12} />
-                        حذف
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
+                <div className="flex items-center justify-between border-t border-white/[0.06] px-4 py-2">
+                  <span className="text-[10px] text-muted-foreground">
+                    {receipt.items.reduce((sum, item) => sum + item.qty, 0)} قطعة
+                    {(receipt.remainingAmount ?? 0) > 0 && ` · متبقي ${(receipt.remainingAmount ?? 0).toFixed(2)} ${settings.currency}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(receipt)}
+                    aria-label={`حذف الفاتورة ${number}`}
+                    data-testid={`button-delete-invoice-${receipt.id}`}
+                    className="flex min-h-9 items-center gap-1 rounded-lg px-2 text-[10px] text-rose-300/80 transition hover:bg-rose-400/10 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+                  >
+                    <Trash2 size={13} /> حذف
+                  </button>
+                </div>
+              </article>
             );
           })
         )}

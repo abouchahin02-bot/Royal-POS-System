@@ -17,7 +17,8 @@ import {
 import { useMemo, useState } from "react";
 import type { CatalogCategory, Receipt } from "../types";
 import { useSettings } from "../context/SettingsContext";
-import { getActiveBranchId, saveCategories, saveReceipts } from "../services/localDB";
+import { generateId, getActiveBranchId, saveCategories, saveReceipts } from "../services/localDB";
+import { getReceiptNumber } from "../services/invoiceService";
 
 interface MorePageProps {
   categories: CatalogCategory[];
@@ -309,11 +310,17 @@ function DebtorsPage({
     const nextReceipts = receipts.map((item) => {
       if (item.id !== receiptId) return item;
       const nextRemaining = Math.max(0, remaining - amount);
+      const paidAt = Date.now();
       return {
         ...item,
         paymentMethod: "partial" as const,
         paidAmount: Math.min(item.total, (item.paidAmount ?? 0) + amount),
         remainingAmount: nextRemaining,
+        updatedAt: paidAt,
+        paymentHistory: [
+          ...(item.paymentHistory ?? []),
+          { id: generateId(), at: paidAt, amount, kind: "partial" as const },
+        ],
       };
     });
 
@@ -420,7 +427,7 @@ function DebtorsPage({
                               <FileText size={15} className="text-gold mt-0.5 shrink-0" />
                               <div className="min-w-0">
                                 <p className="text-xs text-ivory">
-                                  فاتورة #{receipt.id.slice(-8).toUpperCase()}
+                                  فاتورة {getReceiptNumber(receipt)}
                                 </p>
                                  <p className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1">
                                    <CalendarDays size={11} />
@@ -558,13 +565,21 @@ function updateReceiptBalances(
   );
 
   return receipts
-    .map((receipt) =>
-      settledIds.has(receipt.id)
-        ? {
+    .map((receipt) => {
+      if (!settledIds.has(receipt.id)) return receipt;
+      const amount = receipt.remainingAmount ?? 0;
+      const paidAt = Date.now();
+      return {
             ...receipt,
             paidAmount: (receipt.paidAmount ?? 0) + (receipt.remainingAmount ?? 0),
             remainingAmount: 0,
-          }
-        : receipt,
-    );
+            updatedAt: paidAt,
+            paymentHistory: amount > 0
+              ? [
+                  ...(receipt.paymentHistory ?? []),
+                  { id: generateId(), at: paidAt, amount, kind: "full" as const },
+                ]
+              : receipt.paymentHistory,
+          };
+    });
 }

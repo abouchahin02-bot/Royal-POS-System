@@ -1,5 +1,6 @@
 import type { Receipt, AppSettings } from "../types";
 import { printInHiddenIframe, sendRawBytes } from "../services/printerService";
+import { getReceiptNumber } from "../services/invoiceService";
 
 interface ReceiptPrinterProps {
   receipt: Receipt;
@@ -74,9 +75,11 @@ function buildReceiptHTML(receipt: Receipt, settings: AppSettings): string {
   </style>
 </head>
 <body>
-  <p class="store-name">${settings.storeName}</p>
+  <p class="store-name">${receipt.storeName || settings.storeName}</p>
+  ${(receipt.storePhone || settings.storePhone) ? `<p class="center meta">${receipt.storePhone || settings.storePhone}</p>` : ""}
   <p class="center meta">${formatDate(receipt.createdAt)}</p>
-  <p class="center meta">رقم الفاتورة: ${receipt.id.slice(-8).toUpperCase()}</p>
+  <p class="center meta">رقم الفاتورة: ${getReceiptNumber(receipt)}</p>
+  ${receipt.customerPhone ? `<p class="center meta">هاتف العميل: ${receipt.customerPhone}</p>` : ""}
   ${receipt.customerName ? `<p class="center meta">العميل: ${receipt.customerName}</p>` : ""}
 
   <div class="divider-solid"></div>
@@ -143,6 +146,14 @@ function buildReceiptHTML(receipt: Receipt, settings: AppSettings): string {
     </tr>`
         : ""
     }
+    ${
+      (receipt.paidAmount ?? 0) > receipt.total
+        ? `<tr>
+      <td class="row-label">الباقي للعميل</td>
+      <td class="row-val">${((receipt.paidAmount ?? 0) - receipt.total).toFixed(2)} ${settings.currency}</td>
+    </tr>`
+        : ""
+    }
   </table>
   ${
     receipt.debtorName
@@ -152,10 +163,11 @@ function buildReceiptHTML(receipt: Receipt, settings: AppSettings): string {
       : ""
   }
 
+  ${receipt.notes ? `<p class="center meta" style="margin-top:4px">ملاحظات: ${receipt.notes}</p>` : ""}
   <div class="divider-solid"></div>
 
   <p class="footer">شكراً لزيارتكم</p>
-  <p class="footer" style="margin-top:4px">*** ${settings.storeName} ***</p>
+  <p class="footer" style="margin-top:4px">*** ${receipt.storeName || settings.storeName} ***</p>
 
 </body>
 </html>`;
@@ -178,22 +190,29 @@ function encodeEscPos(receipt: Receipt, settings: AppSettings): Uint8Array {
   push(0x1b, 0x40); // initialize
   push(0x1b, 0x61, 0x01); // center
   push(0x1b, 0x45, 0x01); // bold
-  text(settings.storeName);
+  text(receipt.storeName || settings.storeName);
+  if (receipt.storePhone || settings.storePhone) text(`هاتف المتجر: ${receipt.storePhone || settings.storePhone}`);
   push(0x1b, 0x45, 0x00);
-  text(`فاتورة ${receipt.id.slice(-8).toUpperCase()}`);
+  text(`فاتورة ${getReceiptNumber(receipt)}`);
   text(new Date(receipt.createdAt).toLocaleString("ar-EG"));
+  if (receipt.customerPhone) text(`هاتف العميل: ${receipt.customerPhone}`);
   push(0x1b, 0x61, 0x00); // right / natural
   text("--------------------------------");
   for (const item of receipt.items) {
     text(`${item.name}  ${item.qty} × ${money(item.price * item.qty)}`);
   }
   text("--------------------------------");
+  const subtotal = receipt.items.reduce((sum, item) => sum + item.price * item.qty, 0);
+  text(`المجموع الفرعي: ${money(subtotal)}`);
   if (receipt.discount > 0) text(`الخصم: -${money(receipt.discount)}`);
   text(`الإجمالي: ${money(receipt.total)}`);
   if (payment) text(`الدفع: ${payment}`);
   if (receipt.paidAmount !== undefined) text(`المدفوع: ${money(receipt.paidAmount)}`);
   if ((receipt.remainingAmount ?? 0) > 0) text(`المتبقي: ${money(receipt.remainingAmount ?? 0)}`);
+  if ((receipt.paidAmount ?? 0) > receipt.total) text(`الباقي للعميل: ${money((receipt.paidAmount ?? 0) - receipt.total)}`);
   if (receipt.debtorName) text(`المدين: ${receipt.debtorName}`);
+  if (receipt.notes) text(`ملاحظات: ${receipt.notes}`);
+  if (receipt.notes) text(`ملاحظات: ${receipt.notes}`);
   push(0x1b, 0x61, 0x01);
   text("شكراً لزيارتكم");
   push(0x0a, 0x0a, 0x0a);
@@ -219,11 +238,14 @@ export function buildReceiptText(receipt: Receipt, settings: AppSettings): strin
     .map((item) => `${item.name}\n  ${item.qty} × ${item.price.toFixed(2)} = ${(item.qty * item.price).toFixed(2)} ${settings.currency}`)
     .join("\n");
   return [
-    `🏪 ${settings.storeName}`,
+    receipt.storeName || settings.storeName,
+    (receipt.storePhone || settings.storePhone) ? `هاتف المتجر: ${receipt.storePhone || settings.storePhone}` : "",
     `📅 ${formatDate(receipt.createdAt)}`,
-    `🔖 رقم الفاتورة: ${receipt.id.slice(-8).toUpperCase()}`,
+    `🔖 رقم الفاتورة: ${getReceiptNumber(receipt)}`,
     receipt.customerName ? `👤 العميل: ${receipt.customerName}` : "",
+    receipt.customerPhone ? `هاتف العميل: ${receipt.customerPhone}` : "",
     receipt.debtorName ? `👤 المدين: ${receipt.debtorName}` : "",
+    receipt.notes ? `ملاحظات: ${receipt.notes}` : "",
     receipt.paymentMethod === "credit"
       ? `طريقة الدفع: دين | المدفوع: ${(receipt.paidAmount ?? 0).toFixed(2)} | المتبقي: ${(receipt.remainingAmount ?? 0).toFixed(2)}`
       : receipt.paymentMethod === "partial"
@@ -234,9 +256,12 @@ export function buildReceiptText(receipt: Receipt, settings: AppSettings): strin
     line,
     rows,
     line,
-    receipt.discount > 0 ? `المجموع الفرعي: ${subtotal.toFixed(2)} ${settings.currency}` : "",
+    `المجموع الفرعي: ${subtotal.toFixed(2)} ${settings.currency}`,
     receipt.discount > 0 ? `الخصم: -${receipt.discount.toFixed(2)} ${settings.currency}` : "",
     `💰 الإجمالي: ${receipt.total.toFixed(2)} ${settings.currency}`,
+    (receipt.paidAmount ?? 0) > receipt.total
+      ? `الباقي للعميل: ${((receipt.paidAmount ?? 0) - receipt.total).toFixed(2)} ${settings.currency}`
+      : "",
     line,
     "شكراً لزيارتكم 🙏",
   ]

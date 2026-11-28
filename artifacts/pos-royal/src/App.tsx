@@ -28,10 +28,12 @@ import {
   hydrateLocalDataFromIndexedDB,
   requestPersistentLocalStorage,
   generateId,
+  generateReceiptNumber,
 } from "./services/localDB";
 import { createBranch, syncBranchDirectory } from "./services/branchService";
 import { syncNow, pullSync, type SyncStatus } from "./services/syncService";
 import { printReceipt } from "./components/ReceiptPrinter";
+import { applyInvoiceEdit, reconcileReceiptInventory, type InvoiceUpdateResult } from "./services/invoiceService";
 
 const SYNC_DEBOUNCE_MS = 3000;
 
@@ -331,19 +333,31 @@ function BranchWorkspace({
     paidAmount: number;
     remainingAmount: number;
     debtorName?: string;
+    customerPhone?: string;
   }) => {
     const currentSettings = getSettings(branchId);
+    const createdAt = Date.now();
     const receipt: Receipt = {
       id: generateId(),
+      receiptNumber: generateReceiptNumber(branchId, getReceipts(branchId)),
       items: sale.items,
+      subtotal: sale.items.reduce((sum, item) => sum + item.price * item.qty, 0),
       total: sale.total,
       profit: sale.profit,
       discount: sale.discount,
+      storeName: currentSettings.storeName,
+      storePhone: currentSettings.storePhone,
+      customerName: sale.debtorName,
+      customerPhone: sale.customerPhone,
       paymentMethod: sale.paymentMethod,
       paidAmount: sale.paidAmount,
       remainingAmount: sale.remainingAmount,
       debtorName: sale.debtorName,
-      createdAt: Date.now(),
+      createdAt,
+      updatedAt: createdAt,
+      paymentHistory: sale.paidAmount > 0
+        ? [{ id: generateId(), at: createdAt, amount: sale.paidAmount, kind: "sale" }]
+        : [],
     };
     if (currentSettings.printer?.autoPrint) {
       printReceipt(receipt, currentSettings);
@@ -354,21 +368,33 @@ function BranchWorkspace({
       return next;
     });
     setCategories((prev) => {
+      const productQuantities = new Map<string, number>();
+      const variantQuantities = new Map<string, number>();
+      for (const soldItem of sale.items) {
+        if (soldItem.variantId) {
+          variantQuantities.set(
+            soldItem.variantId,
+            (variantQuantities.get(soldItem.variantId) ?? 0) + soldItem.qty,
+          );
+        } else {
+          productQuantities.set(
+            soldItem.productId,
+            (productQuantities.get(soldItem.productId) ?? 0) + soldItem.qty,
+          );
+        }
+      }
       const next = prev.map((cat) => ({
         ...cat,
-        items: cat.items.map((item) => {
-          const soldItem = sale.items.find((s) => s.productId === item.id);
-          if (soldItem) return { ...item, stock: item.stock - soldItem.qty };
-          return {
+        items: cat.items.map((item) => ({
             ...item,
+            stock: item.stock - (productQuantities.get(item.id) ?? 0),
             variants: item.variants.map((variant) => {
-              const soldVariant = sale.items.find((s) => s.variantId === variant.id);
-              return soldVariant
-                ? { ...variant, stock: variant.stock - soldVariant.qty }
+              const variantQuantity = variantQuantities.get(variant.id);
+              return variantQuantity !== undefined
+                ? { ...variant, stock: variant.stock - variantQuantity }
                 : variant;
             }),
-          };
-        }),
+          })),
       }));
       saveCategories(next, branchId);
       setCategoriesUpdatedAt(Date.now(), branchId);
@@ -377,23 +403,49 @@ function BranchWorkspace({
     triggerDebouncedSync();
   }, [branchId, triggerDebouncedSync]);
 
-  const handleUpdateReceipt = useCallback((updated: Receipt) => {
-    setReceipts((prev) => {
-      const next = prev.map((receipt) => receipt.id === updated.id ? updated : receipt);
-      saveReceipts(next, branchId);
-      return next;
-    });
-    triggerDebouncedSync();
-  }, [branchId, triggerDebouncedSync]);
+  const handleUpdateReceipt = useCallback((updated: Receipt): InvoiceUpdateResult => {
+    const current = receipts.find((receipt) => receipt.id === updated.id);
+    if (!current) return { ok: false, error: "تعذر العثور على الفاتورة. أعد فتح سجل الفواتير." };
 
-  const handleDeleteReceipt = useCallback((id: string) => {
-    setReceipts((prev) => {
-      const next = prev.filter((receipt) => receipt.id !== id);
-      saveReceipts(next, branchId);
-      return next;
+    const result = applyInvoiceEdit(categories, current, {
+      items: updated.items,
+      paymentMethod: updated.paymentMethod ?? "cash",
+      paidAmount: updated.paidAmount ?? updated.total,
+      customerName: updated.customerName,
+      debtorName: updated.debtorName,
+      customerPhone: updated.customerPhone,
+      notes: updated.notes,
+      discount: updated.discount,
     });
+    if (!result.ok) return result;
+
+    const nextReceipts = receipts.map((receipt) =>
+      receipt.id === current.id ? result.receipt : receipt,
+    );
+    const categoryUpdatedAt = Date.now();
+    setCategories(result.categories);
+    saveCategories(result.categories, branchId);
+    setCategoriesUpdatedAt(categoryUpdatedAt, branchId);
+    setReceipts(nextReceipts);
+    saveReceipts(nextReceipts, branchId);
     triggerDebouncedSync();
-  }, [branchId, triggerDebouncedSync]);
+    return result;
+  }, [branchId, categories, receipts, triggerDebouncedSync]);
+
+  const handleDeleteReceipt = useCallback((id: string): InvoiceUpdateResult => {
+    const current = receipts.find((receipt) => receipt.id === id);
+    if (!current) return { ok: false, error: "تعذر العثور على الفاتورة." };
+    const inventory = reconcileReceiptInventory(categories, current.items, []);
+    if (!inventory.ok) return inventory;
+    const nextReceipts = receipts.filter((receipt) => receipt.id !== id);
+    setCategories(inventory.categories);
+    saveCategories(inventory.categories, branchId);
+    setCategoriesUpdatedAt(Date.now(), branchId);
+    setReceipts(nextReceipts);
+    saveReceipts(nextReceipts, branchId);
+    triggerDebouncedSync();
+    return { ok: true, receipt: current, categories: inventory.categories };
+  }, [branchId, categories, receipts, triggerDebouncedSync]);
 
   return (
     <div
@@ -442,6 +494,7 @@ function BranchWorkspace({
         {activeView === "receipts" && (
           <ReceiptsPage
             receipts={receipts}
+            categories={categories}
             onUpdateReceipt={handleUpdateReceipt}
             onDeleteReceipt={handleDeleteReceipt}
           />

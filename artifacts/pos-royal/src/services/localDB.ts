@@ -271,6 +271,17 @@ export function saveReceipts(receipts: Receipt[], branchId: string) {
   safeSet("receipts", receipts, branchId);
 }
 
+export function generateReceiptNumber(branchId: string, receipts: Receipt[]): string {
+  const savedSequence = safeGet<number>("receipt_sequence", 0, branchId);
+  const highestExisting = receipts.reduce((highest, receipt) => {
+    const match = receipt.receiptNumber?.match(/^TL-(\d+)$/i);
+    return match ? Math.max(highest, Number(match[1])) : highest;
+  }, 0);
+  const nextSequence = Math.max(savedSequence, highestExisting) + 1;
+  safeSet("receipt_sequence", nextSequence, branchId);
+  return `TL-${String(nextSequence).padStart(4, "0")}`;
+}
+
 export function getSettings(branchId: string): AppSettings {
   const stored = safeGet<Partial<AppSettings>>("settings", {}, branchId);
   const storedPrinter = (stored.printer ?? {}) as Partial<PrinterSettings>;

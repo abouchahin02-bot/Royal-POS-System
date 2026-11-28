@@ -42,16 +42,38 @@ export interface CartItem {
 
 export interface Receipt {
   id: string;
+  receiptNumber?: string;
   items: CartItem[];
+  subtotal?: number;
   total: number;
   profit: number;
   discount: number;
+  storeName?: string;
+  storePhone?: string;
   customerName?: string;
+  customerPhone?: string;
   paymentMethod?: PaymentMethod;
   paidAmount?: number;
   remainingAmount?: number;
   debtorName?: string;
+  notes?: string;
+  updatedAt?: number;
+  editHistory?: ReceiptEditEntry[];
+  paymentHistory?: ReceiptPaymentEntry[];
   createdAt: number;
+}
+
+export interface ReceiptEditEntry {
+  editedAt: number;
+  description: string;
+  editor?: string;
+}
+
+export interface ReceiptPaymentEntry {
+  id: string;
+  at: number;
+  amount: number;
+  kind: "sale" | "partial" | "full" | "edit-adjustment";
 }
 
 export type PaymentMethod = "cash" | "credit" | "partial";
@@ -83,6 +105,7 @@ export interface AppSettings {
   fontFamily: "cairo" | "tajawal";
   fontSize: number;
   storeName: string;
+  storePhone: string;
   currency: string;
   printer: PrinterSettings;
 }
@@ -98,6 +121,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fontFamily: "cairo",
   fontSize: 14,
   storeName: "Royal POS",
+  storePhone: "",
   currency: "ج.م",
   printer: {
     name: "طابعة الفواتير",
