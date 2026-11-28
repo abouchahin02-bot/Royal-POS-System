@@ -46,7 +46,14 @@ export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModa
 
         <div className="mb-3 px-3 py-2 rounded-lg bg-gold/10 border border-gold/20">
           <span className="text-[10px] text-muted-foreground">الباركود</span>
-          <p className="text-sm numeric text-gold font-medium" dir="ltr">{barcode}</p>
+          <input
+            type="text"
+            value={barcode}
+            readOnly
+            aria-label="الباركود"
+            className="mt-1 w-full bg-transparent text-sm font-mono font-medium tracking-wider text-gold focus:outline-none"
+            dir="ltr"
+          />
         </div>
 
         <div className="space-y-3">

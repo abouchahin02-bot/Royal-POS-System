@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X, ScanBarcode, CameraOff } from "lucide-react";
 import { Html5Qrcode } from "html5-qrcode";
+import UnknownBarcodeDialog from "./UnknownBarcodeDialog";
 
 interface CameraScannerProps {
   onDetected: (barcode: string) => void;
@@ -10,6 +11,10 @@ interface CameraScannerProps {
   bottomPanel?: React.ReactNode;
   /** Called each time a code is decoded — use to drive bottomPanel state */
   onPreview?: (barcode: string) => void;
+  /** Optional local catalog lookup. When false, the camera pauses for confirmation. */
+  isBarcodeKnown?: (barcode: string) => boolean;
+  /** Called after the user confirms that an unknown barcode should be added. */
+  onAddUnknownBarcode?: (barcode: string) => void;
 }
 
 const SCANNER_ID = "royal-pos-scanner";
@@ -20,26 +25,80 @@ export default function CameraScanner({
   label,
   bottomPanel,
   onPreview,
+  isBarcodeKnown,
+  onAddUnknownBarcode,
 }: CameraScannerProps) {
   const [error, setError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [lastCode, setLastCode] = useState<string | null>(null);
   const [manualCode, setManualCode] = useState("");
+  const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null);
   const detectedRef = useRef(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const detectionTimeoutRef = useRef<number | null>(null);
+  const stopPromiseRef = useRef<Promise<void> | null>(null);
+  const callbacksRef = useRef({ onDetected, onPreview, isBarcodeKnown, onAddUnknownBarcode });
+  callbacksRef.current = { onDetected, onPreview, isBarcodeKnown, onAddUnknownBarcode };
+
+  const stopScanner = async () => {
+    if (detectionTimeoutRef.current !== null) {
+      window.clearTimeout(detectionTimeoutRef.current);
+      detectionTimeoutRef.current = null;
+    }
+    if (stopPromiseRef.current) {
+      await stopPromiseRef.current;
+      return;
+    }
+    const scanner = scannerRef.current;
+    scannerRef.current = null;
+    if (scanner) {
+      const stopping = (async () => {
+        try { await scanner.stop(); } catch {}
+        try { scanner.clear(); } catch {}
+      })();
+      stopPromiseRef.current = stopping;
+      try {
+        await stopping;
+      } finally {
+        if (stopPromiseRef.current === stopping) stopPromiseRef.current = null;
+      }
+    }
+  };
+
+  const handleDecodedCode = (code: string, delayMs = 900) => {
+    const normalizedCode = code.trim();
+    if (!normalizedCode || detectedRef.current) return;
+
+    detectedRef.current = true;
+    setLastCode(normalizedCode);
+    callbacksRef.current.onPreview?.(normalizedCode);
+
+    if (callbacksRef.current.isBarcodeKnown?.(normalizedCode) === false) {
+      setUnknownBarcode(normalizedCode);
+      setScanning(false);
+      void stopScanner();
+      return;
+    }
+
+    if (delayMs === 0) {
+      callbacksRef.current.onDetected(normalizedCode);
+      return;
+    }
+    detectionTimeoutRef.current = window.setTimeout(() => {
+      detectionTimeoutRef.current = null;
+      callbacksRef.current.onDetected(normalizedCode);
+    }, delayMs);
+  };
 
   const startScanner = async () => {
     setError(null);
     setScanning(false);
     setLastCode(null);
+    setUnknownBarcode(null);
     detectedRef.current = false;
 
     try {
-      if (scannerRef.current) {
-        try { await scannerRef.current.stop(); } catch {}
-        scannerRef.current.clear();
-        scannerRef.current = null;
-      }
+      await stopScanner();
 
       const scanner = new Html5Qrcode(SCANNER_ID, { verbose: false });
       scannerRef.current = scanner;
@@ -47,17 +106,10 @@ export default function CameraScanner({
       await scanner.start(
         { facingMode: "environment" },
         { fps: 15, qrbox: { width: 220, height: 120 } },
-        (code) => {
-          if (detectedRef.current) return;
-          detectedRef.current = true;
-          setLastCode(code);
-          onPreview?.(code);
-          // give 900ms to see the product card then auto-fire
-          setTimeout(() => onDetected(code), 900);
-        },
+        (code) => handleDecodedCode(code),
         () => {}
       );
-      setScanning(true);
+      if (!detectedRef.current) setScanning(true);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message.toLowerCase() : "";
       if (msg.includes("permission") || msg.includes("allowed") || msg.includes("denied")) {
@@ -70,14 +122,6 @@ export default function CameraScanner({
     }
   };
 
-  const stopScanner = async () => {
-    if (scannerRef.current) {
-      try { await scannerRef.current.stop(); } catch {}
-      scannerRef.current.clear();
-      scannerRef.current = null;
-    }
-  };
-
   useEffect(() => {
     startScanner();
     return () => { stopScanner(); };
@@ -87,9 +131,7 @@ export default function CameraScanner({
 
   const handleManual = () => {
     if (!manualCode.trim()) return;
-    stopScanner();
-    onPreview?.(manualCode.trim());
-    onDetected(manualCode.trim());
+    handleDecodedCode(manualCode, 0);
   };
 
   const hasBottomPanel = !!bottomPanel;
@@ -148,7 +190,7 @@ export default function CameraScanner({
         )}
 
         {/* Loading */}
-        {!scanning && !error && (
+        {!scanning && !error && !unknownBarcode && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/80 z-20">
             <div className="flex flex-col items-center gap-3">
               <div className="w-10 h-10 rounded-full border-2 border-gold border-t-transparent animate-spin" />
@@ -182,6 +224,22 @@ export default function CameraScanner({
             </button>
           </div>
         </div>
+      )}
+
+      {unknownBarcode && (
+        <UnknownBarcodeDialog
+          barcode={unknownBarcode}
+          onAddProduct={() => {
+            const barcode = unknownBarcode;
+            setUnknownBarcode(null);
+            callbacksRef.current.onAddUnknownBarcode?.(barcode);
+          }}
+          onRescan={() => {
+            callbacksRef.current.onPreview?.("");
+            setManualCode("");
+            void startScanner();
+          }}
+        />
       )}
 
       <style>{`

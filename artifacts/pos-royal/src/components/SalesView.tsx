@@ -441,6 +441,12 @@ export default function SalesView({
           onDetected={handleBarcode}
           onClose={() => { onExternalScannerClose?.(); setScanPreviewBarcode(null); }}
           onPreview={handleScanPreview}
+          isBarcodeKnown={(barcode) => Boolean(findProductByBarcode(categories, barcode))}
+          onAddUnknownBarcode={(barcode) => {
+            onExternalScannerClose?.();
+            setScanPreviewBarcode(null);
+            setQuickAddBarcode(barcode);
+          }}
           label="مسح منتج"
           bottomPanel={scanPreviewPanel}
         />
