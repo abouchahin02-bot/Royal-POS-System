@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useCallback } from "react";
+import { useState, useRef, useMemo, useCallback, useEffect } from "react";
 import { Search, ScanBarcode, Trash2, ShoppingBag, TrendingUp, Layers, Plus, Minus, Banknote, HandCoins, X } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
@@ -225,7 +225,7 @@ export default function SalesView({
       <div className="flex shrink-0 items-center justify-between gap-3 px-3 pb-2 pt-3">
         <div>
           <h2 className="text-xs font-bold text-ivory">المنتجات الممسوحة</h2>
-          <p className="mt-0.5 text-[10px] text-muted-foreground">تُضاف إلى السلة عند تأكيد الانتقال</p>
+          <p className="mt-0.5 text-[10px] text-muted-foreground">انقر لزيادة الكمية · اضغط مطولاً لإنقاصها</p>
         </div>
         <span className="rounded-full border border-gold/20 bg-gold/10 px-2.5 py-1 text-[10px] font-semibold text-gold tabular-nums" data-testid="text-scan-session-count">
           {scanSessionCount} عنصر
@@ -244,56 +244,21 @@ export default function SalesView({
           <p className="text-xs">امسح باركود منتج لإضافته إلى القائمة</p>
         </div>
       ) : (
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 pb-3">
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2">
           {scanSessionItems.map((item) => {
             const key = item.variantId || item.productId;
             return (
-              <article
+              <ScannedProductCard
                 key={key}
-                className="flex items-center justify-between gap-2 rounded-xl border border-gold/15 bg-white/[0.035] px-3 py-2.5"
-                data-testid={`row-scan-session-${key}`}
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-ivory">{item.name}</p>
-                  <p className="mt-1 text-[11px] font-bold text-gold tabular-nums" dir="ltr" data-testid={`text-scan-price-${key}`}>
-                    {item.price.toFixed(2)} DA
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => updateScanSessionQty(item, -1)}
-                    aria-label={`تقليل كمية ${item.name}`}
-                    data-testid={`button-scan-decrease-${key}`}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-ivory transition hover:border-gold/30 hover:text-gold"
-                  >
-                    <Minus size={14} />
-                  </button>
-                  <span className="min-w-9 text-center text-xs font-bold text-ivory tabular-nums" dir="ltr" data-testid={`text-scan-quantity-${key}`}>
-                    x{item.qty}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => updateScanSessionQty(item, 1)}
-                    aria-label={`زيادة كمية ${item.name}`}
-                    data-testid={`button-scan-increase-${key}`}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-gold/20 text-gold transition hover:bg-gold/10"
-                  >
-                    <Plus size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => removeScanSessionItem(item)}
-                    aria-label={`حذف ${item.name} من قائمة المسح`}
-                    data-testid={`button-scan-remove-${key}`}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-rose-400/10 hover:text-rose-300"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </article>
+                item={item}
+                onIncrease={() => updateScanSessionQty(item, 1)}
+                onDecrease={() => updateScanSessionQty(item, -1)}
+                onRemove={() => removeScanSessionItem(item)}
+              />
             );
           })}
+          </div>
         </div>
       )}
 
@@ -545,6 +510,165 @@ export default function SalesView({
         />
       )}
     </div>
+  );
+}
+
+function ScannedProductCard({
+  item,
+  onIncrease,
+  onDecrease,
+  onRemove,
+}: {
+  item: CartItem;
+  onIncrease: () => void;
+  onDecrease: () => void;
+  onRemove: () => void;
+}) {
+  const [feedback, setFeedback] = useState<"increase" | "decrease" | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
+  const suppressClickRef = useRef(false);
+  const pointerOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const key = item.variantId || item.productId;
+
+  useEffect(() => () => {
+    if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
+    if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
+  }, []);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const showFeedback = (action: "increase" | "decrease") => {
+    setFeedback(action);
+    if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = window.setTimeout(() => {
+      feedbackTimerRef.current = null;
+      setFeedback(null);
+    }, 220);
+    try {
+      if (typeof navigator.vibrate === "function") navigator.vibrate(action === "increase" ? 12 : [10, 18, 10]);
+    } catch {
+      // Visual feedback remains available when vibration is unsupported.
+    }
+  };
+
+  return (
+    <article
+      className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-gold/20 bg-gradient-to-br from-[#1a1710] to-[#10100e] p-2 shadow-[0_4px_14px_rgba(0,0,0,0.18)]"
+      data-testid={`card-scan-session-${key}`}
+    >
+      <button
+        type="button"
+        aria-label={`${item.name}، الكمية ${item.qty}. انقر لزيادة الكمية أو اضغط مطولاً لإنقاصها`}
+        title="انقر للزيادة أو اضغط مطولاً للإنقاص"
+        data-testid={`button-scan-card-${key}`}
+        className={`flex min-h-[72px] w-full items-start justify-between gap-2 rounded-lg p-2 text-right transition duration-150 active:scale-[0.98] ${
+          feedback === "increase"
+            ? "bg-gold/10 ring-1 ring-gold/50"
+            : feedback === "decrease"
+              ? "bg-rose-300/10 ring-1 ring-rose-300/40"
+              : "hover:bg-white/[0.035]"
+        }`}
+        style={{ touchAction: "manipulation", userSelect: "none" }}
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0) return;
+          pointerOriginRef.current = { x: event.clientX, y: event.clientY };
+          suppressClickRef.current = false;
+          clearLongPress();
+          longPressTimerRef.current = window.setTimeout(() => {
+            longPressTimerRef.current = null;
+            suppressClickRef.current = true;
+            showFeedback("decrease");
+            onDecrease();
+          }, 450);
+        }}
+        onPointerMove={(event) => {
+          const origin = pointerOriginRef.current;
+          if (origin && (Math.abs(event.clientX - origin.x) > 12 || Math.abs(event.clientY - origin.y) > 12)) {
+            clearLongPress();
+          }
+        }}
+        onPointerUp={() => {
+          clearLongPress();
+          pointerOriginRef.current = null;
+          if (suppressClickRef.current) {
+            window.setTimeout(() => {
+              suppressClickRef.current = false;
+            }, 0);
+          }
+        }}
+        onPointerCancel={() => {
+          clearLongPress();
+          pointerOriginRef.current = null;
+        }}
+        onPointerLeave={() => {
+          clearLongPress();
+          pointerOriginRef.current = null;
+        }}
+        onContextMenu={(event) => event.preventDefault()}
+        onClick={(event) => {
+          if (suppressClickRef.current) {
+            event.preventDefault();
+            event.stopPropagation();
+            suppressClickRef.current = false;
+            return;
+          }
+          showFeedback("increase");
+          onIncrease();
+        }}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-xs font-bold text-ivory">{item.name}</span>
+          <span className="mt-1.5 block text-[11px] font-semibold text-gold tabular-nums" dir="ltr" data-testid={`text-scan-price-${key}`}>
+            {item.price.toFixed(2)} DA
+          </span>
+        </span>
+        <span
+          className="shrink-0 rounded-full border border-gold/35 bg-gold/10 px-2 py-1 text-[11px] font-bold text-gold tabular-nums"
+          dir="ltr"
+          data-testid={`text-scan-quantity-${key}`}
+        >
+          x{item.qty}
+        </span>
+      </button>
+      <div className="flex items-center justify-between gap-1 border-t border-white/[0.06] pt-1.5">
+        <span className="truncate text-[9px] text-muted-foreground">زيادة / ضغط مطوّل للإنقاص</span>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={onDecrease}
+            aria-label={`تقليل كمية ${item.name}`}
+            data-testid={`button-scan-decrease-${key}`}
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 text-ivory transition hover:border-gold/30 hover:text-gold"
+          >
+            <Minus size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={onIncrease}
+            aria-label={`زيادة كمية ${item.name}`}
+            data-testid={`button-scan-increase-${key}`}
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-gold/20 text-gold transition hover:bg-gold/10"
+          >
+            <Plus size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={`حذف ${item.name} من قائمة المسح`}
+            data-testid={`button-scan-remove-${key}`}
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-rose-400/10 hover:text-rose-300"
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+      </div>
+    </article>
   );
 }
 
