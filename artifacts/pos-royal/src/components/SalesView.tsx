@@ -1,13 +1,42 @@
 import { useState, useRef, useMemo, useCallback } from "react";
-import { Search, ScanBarcode, Trash2, ShoppingBag, TrendingUp, Layers, Plus, Package, Banknote, HandCoins, X } from "lucide-react";
+import { Search, ScanBarcode, Trash2, ShoppingBag, TrendingUp, Layers, Plus, Minus, Banknote, HandCoins, X } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
 import type { CatalogCategory, Product, CartItem, PaymentMethod } from "../types";
 import { UNCATEGORIZED_ID } from "../types";
-import { findProductByBarcode } from "../services/localDB";
 import QuickAddModal from "./QuickAddModal";
 import CartItemStrip from "./CartItemStrip";
 import CameraScanner from "./CameraScanner";
+
+function cartItemFromBarcode(categories: CatalogCategory[], barcode: string): CartItem | null {
+  for (const category of categories) {
+    for (const product of category.items) {
+      if (product.barcode === barcode) {
+        return {
+          productId: product.id,
+          name: product.name,
+          price: product.price,
+          cost: product.cost,
+          qty: 1,
+          barcode: product.barcode,
+        };
+      }
+      const variant = product.variants.find((item) => item.barcode === barcode);
+      if (variant) {
+        return {
+          productId: product.id,
+          variantId: variant.id,
+          name: `${product.name} — ${variant.name}`,
+          price: variant.price,
+          cost: variant.cost,
+          qty: 1,
+          barcode: variant.barcode,
+        };
+      }
+    }
+  }
+  return null;
+}
 
 interface SalesViewProps {
   categories: CatalogCategory[];
@@ -42,8 +71,9 @@ export default function SalesView({
   const [discount, setDiscount] = useState(0);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [inlineScannerActive, setInlineScannerActive] = useState(false);
-  // Product shown in scanner bottom panel
-  const [scanPreviewBarcode, setScanPreviewBarcode] = useState<string | null>(null);
+  const [scanSessionItems, setScanSessionItems] = useState<CartItem[]>([]);
+  const [scanSessionFeedback, setScanSessionFeedback] = useState("");
+  const [lastScannedBarcode, setLastScannedBarcode] = useState("");
   const barcodeInputRef = useRef<HTMLInputElement>(null);
 
   const allProducts = useMemo(() => categories.flatMap((cat) => cat.items), [categories]);
@@ -63,36 +93,80 @@ export default function SalesView({
 
   const handleBarcode = useCallback(
     (barcode: string) => {
-      if (!barcode.trim()) return;
-      const found = findProductByBarcode(categories, barcode.trim());
-      if (found) {
-        addItem({
-          productId: found.product.id,
-          name: found.product.name,
-          price: found.product.price,
-          cost: found.product.cost,
-          qty: 1,
-          barcode: found.product.barcode,
-        });
+      const normalizedBarcode = barcode.trim();
+      if (!normalizedBarcode) return;
+      const cartItem = cartItemFromBarcode(categories, normalizedBarcode);
+      if (cartItem) {
+        addItem(cartItem);
         onExternalScannerClose?.();
       } else {
-        setQuickAddBarcode(barcode.trim());
+        setQuickAddBarcode(normalizedBarcode);
         onExternalScannerClose?.();
       }
       setSearchTerm("");
       setInlineScannerActive(false);
-      setScanPreviewBarcode(null);
     },
     [categories, addItem, onExternalScannerClose]
   );
 
-  // Called by scanner on each detection — just updates the preview, doesn't add to cart
-  const handleScanPreview = useCallback(
-    (barcode: string) => {
-      setScanPreviewBarcode(barcode.trim());
-    },
-    []
+  const handleScannerBarcode = useCallback((barcode: string) => {
+    const cartItem = cartItemFromBarcode(categories, barcode.trim());
+    if (!cartItem) {
+      setQuickAddBarcode(barcode.trim());
+      onExternalScannerClose?.();
+      return;
+    }
+    setScanSessionItems((previous) => {
+      const key = cartItem.variantId || cartItem.productId;
+      const existing = previous.find((item) => (item.variantId || item.productId) === key);
+      return existing
+        ? previous.map((item) =>
+            (item.variantId || item.productId) === key
+              ? { ...item, qty: item.qty + 1 }
+              : item,
+          )
+        : [...previous, cartItem];
+    });
+    setScanSessionFeedback(`${cartItem.name} — تمت إضافته`);
+  }, [categories, onExternalScannerClose]);
+
+  const scanSessionCount = useMemo(
+    () => scanSessionItems.reduce((sum, item) => sum + item.qty, 0),
+    [scanSessionItems],
   );
+  const scanSessionTotal = useMemo(
+    () => scanSessionItems.reduce((sum, item) => sum + item.price * item.qty, 0),
+    [scanSessionItems],
+  );
+
+  const updateScanSessionQty = (target: CartItem, delta: number) => {
+    const targetKey = target.variantId || target.productId;
+    setScanSessionItems((previous) =>
+      previous
+        .map((item) =>
+          (item.variantId || item.productId) === targetKey
+            ? { ...item, qty: item.qty + delta }
+            : item,
+        )
+        .filter((item) => item.qty > 0),
+    );
+  };
+
+  const removeScanSessionItem = (target: CartItem) => {
+    const targetKey = target.variantId || target.productId;
+    setScanSessionItems((previous) =>
+      previous.filter((item) => (item.variantId || item.productId) !== targetKey),
+    );
+  };
+
+  const commitScanSession = () => {
+    if (scanSessionItems.length === 0) return;
+    scanSessionItems.forEach((item) => addItem({ ...item }));
+    setScanSessionItems([]);
+    setScanSessionFeedback("");
+    setLastScannedBarcode("");
+    onExternalScannerClose?.();
+  };
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && searchTerm.trim()) {
@@ -146,109 +220,108 @@ export default function SalesView({
 
   const finalTotal = Math.max(0, total - discount);
 
-  // Build the bottom panel for the sales scanner
-  const scanPreviewPanel = useMemo(() => {
-    if (!externalScannerOpen) return undefined;
-
-    const found = scanPreviewBarcode ? findProductByBarcode(categories, scanPreviewBarcode) : null;
-    const product = found?.product ?? null;
-
-    return (
-      <div className="flex flex-col h-full" style={{ direction: "rtl" }}>
-        <div className="px-4 pt-3 pb-1">
-          <p className="text-[11px] text-muted-foreground mb-1">المنتج الممسوح</p>
+  const scanSessionPanel = useMemo(() => (
+    <div className="flex h-full min-h-[150px] flex-col" dir="rtl">
+      <div className="flex shrink-0 items-center justify-between gap-3 px-3 pb-2 pt-3">
+        <div>
+          <h2 className="text-xs font-bold text-ivory">المنتجات الممسوحة</h2>
+          <p className="mt-0.5 text-[10px] text-muted-foreground">تُضاف إلى السلة عند تأكيد الانتقال</p>
         </div>
-
-        {!scanPreviewBarcode ? (
-          /* waiting state */
-          <div className="flex-1 flex flex-col items-center justify-center gap-3 text-muted-foreground px-6">
-            <ScanBarcode size={36} className="text-gold/30" />
-            <p className="text-sm text-center">وجّه الكاميرا فوق نحو الباركود</p>
-          </div>
-        ) : product ? (
-          /* product found */
-          <div className="flex-1 flex flex-col px-4 pb-4">
-            <div className="glass-card rounded-2xl p-4 flex gap-4 mb-3">
-              {product.imageUrl ? (
-                <img
-                  src={product.imageUrl}
-                  alt={product.name}
-                  className="w-16 h-16 rounded-xl object-cover border border-gold/20 shrink-0"
-                />
-              ) : (
-                <div className="w-16 h-16 rounded-xl bg-gold/10 border border-gold/20 flex items-center justify-center shrink-0">
-                  <Package size={24} className="text-gold/40" />
-                </div>
-              )}
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-bold text-ivory mb-0.5">{product.name}</p>
-                {scanPreviewBarcode && (
-                  <p className="text-[10px] numeric text-muted-foreground mb-1" dir="ltr">{scanPreviewBarcode}</p>
-                )}
-                <p className="text-xl font-bold text-gold numeric">
-                  {product.price.toFixed(2)}
-                  <span className="text-xs font-normal mr-1">{settings.currency}</span>
-                </p>
-                {product.stock <= product.stockAlert && product.stock > 0 && (
-                  <p className="text-[10px] text-amber-400 mt-1">⚠ مخزون منخفض ({product.stock})</p>
-                )}
-                {product.stock === 0 && (
-                  <p className="text-[10px] text-red-400 mt-1">✕ نفذ المخزون</p>
-                )}
-              </div>
-            </div>
-
-            {/* Add to cart button */}
-            <button
-              onClick={() => { handleAddProduct(product); onExternalScannerClose?.(); setScanPreviewBarcode(null); }}
-              disabled={product.stock === 0}
-              className="w-full py-3.5 rounded-xl gold-gradient text-black font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-40 active:scale-[0.98] transition-all"
-            >
-              <Plus size={18} />
-              إضافة للسلة
-            </button>
-
-            {/* Scan again */}
-            <button
-              onClick={() => setScanPreviewBarcode(null)}
-              className="w-full mt-2 py-2 text-xs text-muted-foreground hover:text-gold transition-colors"
-            >
-              مسح منتج آخر
-            </button>
-          </div>
-        ) : (
-          /* barcode not found */
-          <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6 pb-4">
-            <div className="w-14 h-14 rounded-2xl bg-white/5 border border-gold/20 flex items-center justify-center">
-              <ScanBarcode size={24} className="text-muted-foreground" />
-            </div>
-            <div className="text-center">
-              <p className="text-sm text-ivory font-medium mb-0.5">باركود غير معروف</p>
-              <p className="text-[11px] numeric text-muted-foreground" dir="ltr">{scanPreviewBarcode}</p>
-            </div>
-            <button
-              onClick={() => { onExternalScannerClose?.(); setQuickAddBarcode(scanPreviewBarcode); setScanPreviewBarcode(null); }}
-              className="px-5 py-2.5 rounded-xl gold-gradient text-black text-sm font-bold w-full"
-            >
-              إضافة كمنتج جديد
-            </button>
-            <button
-              onClick={() => setScanPreviewBarcode(null)}
-              className="text-xs text-muted-foreground hover:text-gold transition-colors"
-            >
-              مسح مرة أخرى
-            </button>
-          </div>
-        )}
-
-        {/* Manual entry row */}
-        <div className="px-4 pb-3 border-t border-gold/10 pt-2 shrink-0">
-          <p className="text-[9px] text-muted-foreground mb-1.5">أو أدخل الباركود يدوياً</p>
-          <ManualBarcodeRow onSubmit={(code) => { handleBarcode(code); }} />
-        </div>
+        <span className="rounded-full border border-gold/20 bg-gold/10 px-2.5 py-1 text-[10px] font-semibold text-gold tabular-nums" data-testid="text-scan-session-count">
+          {scanSessionCount} عنصر
+        </span>
       </div>
-    );
-  }, [externalScannerOpen, scanPreviewBarcode, categories, settings.currency, handleAddProduct, handleBarcode, onExternalScannerClose]);
+
+      {lastScannedBarcode && (
+        <p className="mx-3 mb-1 shrink-0 text-[9px] text-muted-foreground" dir="ltr" data-testid="text-last-scanned-barcode">
+          {lastScannedBarcode}
+        </p>
+      )}
+
+      {scanSessionItems.length === 0 ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 pb-4 text-center text-muted-foreground">
+          <ScanBarcode size={30} className="text-gold/35" />
+          <p className="text-xs">امسح باركود منتج لإضافته إلى القائمة</p>
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 pb-3">
+          {scanSessionItems.map((item) => {
+            const key = item.variantId || item.productId;
+            return (
+              <article
+                key={key}
+                className="flex items-center justify-between gap-2 rounded-xl border border-gold/15 bg-white/[0.035] px-3 py-2.5"
+                data-testid={`row-scan-session-${key}`}
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-semibold text-ivory">{item.name}</p>
+                  <p className="mt-1 text-[11px] font-bold text-gold tabular-nums" dir="ltr" data-testid={`text-scan-price-${key}`}>
+                    {item.price.toFixed(2)} DA
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => updateScanSessionQty(item, -1)}
+                    aria-label={`تقليل كمية ${item.name}`}
+                    data-testid={`button-scan-decrease-${key}`}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-ivory transition hover:border-gold/30 hover:text-gold"
+                  >
+                    <Minus size={14} />
+                  </button>
+                  <span className="min-w-9 text-center text-xs font-bold text-ivory tabular-nums" dir="ltr" data-testid={`text-scan-quantity-${key}`}>
+                    x{item.qty}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => updateScanSessionQty(item, 1)}
+                    aria-label={`زيادة كمية ${item.name}`}
+                    data-testid={`button-scan-increase-${key}`}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-gold/20 text-gold transition hover:bg-gold/10"
+                  >
+                    <Plus size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeScanSessionItem(item)}
+                    aria-label={`حذف ${item.name} من قائمة المسح`}
+                    data-testid={`button-scan-remove-${key}`}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-rose-400/10 hover:text-rose-300"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {scanSessionFeedback && (
+        <p role="status" className="shrink-0 border-t border-white/[0.06] px-3 py-1.5 text-[10px] text-emerald-300" data-testid="status-scan-session-feedback">
+          {scanSessionFeedback}
+        </p>
+      )}
+    </div>
+  ), [lastScannedBarcode, scanSessionCount, scanSessionFeedback, scanSessionItems]);
+
+  const scanSessionAction = (
+    <button
+      type="button"
+      onClick={commitScanSession}
+      disabled={scanSessionCount <= 0}
+      data-testid="button-commit-scan-session"
+      className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl bg-gold px-4 text-right text-black transition hover:bg-[#e4c452] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40"
+    >
+      <span className="min-w-0">
+        <span className="block text-sm font-bold">الانتقال إلى السلة</span>
+        <span className="mt-0.5 block text-[10px] font-medium opacity-75">
+          {scanSessionCount} عنصر · {scanSessionTotal.toFixed(2)} DA
+        </span>
+      </span>
+      <ShoppingBag size={19} className="shrink-0" />
+    </button>
+  );
 
   return (
     <div className="flex flex-col h-full pb-16" style={{ direction: "rtl" }}>
@@ -440,17 +513,18 @@ export default function SalesView({
       {/* ── Camera Scanner with split layout ── */}
       {externalScannerOpen && (
         <CameraScanner
-          onDetected={handleBarcode}
-          onClose={() => { onExternalScannerClose?.(); setScanPreviewBarcode(null); }}
-          onPreview={handleScanPreview}
-          isBarcodeKnown={(barcode) => Boolean(findProductByBarcode(categories, barcode))}
+          onDetected={handleScannerBarcode}
+          onClose={() => onExternalScannerClose?.()}
+          onPreview={setLastScannedBarcode}
+          isBarcodeKnown={(barcode) => Boolean(cartItemFromBarcode(categories, barcode))}
           onAddUnknownBarcode={(barcode) => {
             onExternalScannerClose?.();
-            setScanPreviewBarcode(null);
             setQuickAddBarcode(barcode);
           }}
           label="مسح منتج"
-          bottomPanel={scanPreviewPanel}
+          continuous
+          bottomPanel={scanSessionPanel}
+          bottomAction={scanSessionAction}
         />
       )}
 
@@ -640,26 +714,3 @@ function PaymentMethodButton({
   );
 }
 
-function ManualBarcodeRow({ onSubmit }: { onSubmit: (code: string) => void }) {
-  const [val, setVal] = useState("");
-  return (
-    <div className="flex gap-2">
-      <input
-        type="text"
-        value={val}
-        onChange={(e) => setVal(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter" && val.trim()) { onSubmit(val.trim()); setVal(""); } }}
-        placeholder="الباركود..."
-        className="flex-1 bg-white/5 border border-gold/20 rounded-lg px-2.5 py-1.5 text-xs text-ivory numeric focus:outline-none focus:border-gold/50"
-        dir="ltr"
-      />
-      <button
-        onClick={() => { if (val.trim()) { onSubmit(val.trim()); setVal(""); } }}
-        disabled={!val.trim()}
-        className="px-3 py-1.5 rounded-lg gold-gradient text-black text-xs font-bold disabled:opacity-40"
-      >
-        إضافة
-      </button>
-    </div>
-  );
-}

@@ -62,6 +62,8 @@ export default function BottomNav({ activeView, onNavigate, onOpenScanner }: Bot
         >
           <button
             onClick={handleCenterPress}
+            data-testid="button-open-scanner"
+            aria-label={isSalesActive ? "فتح ماسح الباركود" : "الانتقال إلى المبيعات"}
             className={`relative flex items-center justify-center w-14 h-14 rounded-full transition-all duration-300 active:scale-90 gold-gradient ${
               isSalesActive
                 ? "shadow-[0_0_24px_rgba(212,175,55,0.6)]"
