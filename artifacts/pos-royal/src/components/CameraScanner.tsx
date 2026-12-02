@@ -17,6 +17,7 @@ interface CameraScannerProps {
 
 type FacingMode = "environment" | "user";
 type DecodeSource = "camera" | "manual" | "image";
+type ScannerStartAttempt = { scanner: Html5Qrcode; promise: Promise<unknown> };
 
 const SCANNER_ID = "royal-pos-scanner";
 const DUPLICATE_COOLDOWN_MS = 800;
@@ -44,9 +45,10 @@ export default function CameraScanner({
 
   const detectedRef = useRef(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
-  const scannerStartRef = useRef<Promise<unknown> | null>(null);
+  const scannerStartRef = useRef<ScannerStartAttempt | null>(null);
   const stopPromiseRef = useRef<Promise<void> | null>(null);
   const generationRef = useRef(0);
+  const startRequestRef = useRef(0);
   const mountedRef = useRef(false);
   const lastAcceptedAtRef = useRef(new Map<string, number>());
   const messageTimeoutRef = useRef<number | null>(null);
@@ -91,7 +93,20 @@ export default function CameraScanner({
     scannerRef.current = null;
     if (!scanner) return;
 
-    const stopping = disposeScanner(scanner);
+    const startAttempt = scannerStartRef.current;
+    const stopping = (async () => {
+      // html5-qrcode creates and plays its video asynchronously. Clearing its
+      // container before start() settles can reject video.play() as an
+      // unhandled browser error, so let the pending startup finish first.
+      if (startAttempt?.scanner === scanner) {
+        try {
+          await startAttempt.promise;
+        } catch {
+          // Failed startup is still safe to dispose after its promise settles.
+        }
+      }
+      await disposeScanner(scanner);
+    })();
     stopPromiseRef.current = stopping;
     try {
       await stopping;
@@ -140,42 +155,87 @@ export default function CameraScanner({
   };
 
   const startScanner = async (requestedFacing: FacingMode = facingMode) => {
-    const previousStart = scannerStartRef.current;
+    const requestId = ++startRequestRef.current;
     setError(null);
     setScanning(false);
     setTorchEnabled(false);
     setProcessingImage(false);
 
     await stopScanner();
-    if (previousStart) {
-      try {
-        await previousStart;
-      } catch {
-        // The previous attempt is expected to reject if the user denied access.
-      }
-    }
-    if (!mountedRef.current) return;
+    if (!mountedRef.current || requestId !== startRequestRef.current) return;
 
     const generation = ++generationRef.current;
     detectedRef.current = false;
     setUnknownBarcode(null);
     const scanner = new Html5Qrcode(SCANNER_ID, { verbose: false });
     scannerRef.current = scanner;
-    const startPromise = scanner.start(
-      { facingMode: requestedFacing },
-      { fps: 15, qrbox: { width: 240, height: 120 } },
-      (code) => {
-        if (generation === generationRef.current) handleDecodedCode(code, "camera");
-      },
-      () => {},
-    );
-    scannerStartRef.current = startPromise;
+    const originalPlay = HTMLMediaElement.prototype.play;
+    const cameraPlayRequests: Promise<void>[] = [];
+    const monitoredPlay: typeof originalPlay = function (this: HTMLMediaElement) {
+      const playRequest = originalPlay.call(this);
+      if (this instanceof HTMLVideoElement && this.closest(`#${SCANNER_ID}`)) {
+        const trackedRequest = playRequest.then(
+          () => undefined,
+          (cause: unknown) => {
+            throw cause;
+          },
+        );
+        // html5-qrcode does not await/catch video.play(); observe its promise so
+        // teardown cannot produce the runtime overlay for an expected abort.
+        void trackedRequest.catch(() => undefined);
+        cameraPlayRequests.push(trackedRequest);
+      }
+      return playRequest;
+    };
+    HTMLMediaElement.prototype.play = monitoredPlay;
+    const restorePlayMethod = () => {
+      if (HTMLMediaElement.prototype.play === monitoredPlay) {
+        HTMLMediaElement.prototype.play = originalPlay;
+      }
+    };
+
+    let startPromise: Promise<null>;
+    try {
+      startPromise = scanner.start(
+        { facingMode: requestedFacing },
+        { fps: 15, qrbox: { width: 240, height: 120 } },
+        (code) => {
+          if (generation === generationRef.current) handleDecodedCode(code, "camera");
+        },
+        () => {},
+      );
+    } catch (cause) {
+      restorePlayMethod();
+      scannerRef.current = null;
+      await disposeScanner(scanner);
+      if (mountedRef.current && generation === generationRef.current) {
+        setError(cause instanceof Error ? cause.message : "تعذّر تشغيل الكاميرا.");
+      }
+      return;
+    }
+
+    const readyPromise = startPromise
+      .then(
+        async () => {
+          // The library's start() resolves before its unawaited play() request
+          // necessarily settles. Wait for the actual request before clearing.
+          await Promise.all(cameraPlayRequests);
+        },
+        async (cause: unknown) => {
+          await Promise.allSettled(cameraPlayRequests);
+          throw cause;
+        },
+      )
+      .finally(restorePlayMethod);
+    const startAttempt = { scanner, promise: readyPromise };
+    scannerStartRef.current = startAttempt;
 
     try {
-      await startPromise;
+      await readyPromise;
       if (!mountedRef.current || generation !== generationRef.current) {
         if (scannerRef.current === scanner) scannerRef.current = null;
-        await disposeScanner(scanner);
+        // stopScanner owns cleanup for a cancelled startup and waits for this
+        // promise before clearing the scanner's DOM.
         return;
       }
       setScanning(true);
@@ -185,8 +245,8 @@ export default function CameraScanner({
       setTorchAvailable(Boolean(capabilities?.torch));
     } catch (cause: unknown) {
       if (scannerRef.current === scanner) scannerRef.current = null;
-      await disposeScanner(scanner);
       if (!mountedRef.current || generation !== generationRef.current) return;
+      await disposeScanner(scanner);
       const message = cause instanceof Error ? cause.message.toLowerCase() : "";
       if (message.includes("permission") || message.includes("allowed") || message.includes("denied")) {
         setError("يرجى السماح بالوصول إلى الكاميرا من إعدادات المتصفح.");
@@ -196,21 +256,29 @@ export default function CameraScanner({
         setError("تعذّر تشغيل الكاميرا. تحقق من الإذن ثم أعد المحاولة.");
       }
     } finally {
-      if (scannerStartRef.current === startPromise) scannerStartRef.current = null;
+      if (scannerStartRef.current === startAttempt) scannerStartRef.current = null;
     }
   };
 
   useEffect(() => {
     mountedRef.current = true;
-    void startScanner("environment");
+    // StrictMode runs an extra setup/cleanup cycle in development. Deferring
+    // startup one task lets that test cleanup cancel itself before requesting
+    // camera access, preventing two html5-qrcode instances from sharing a DOM id.
+    const startupTimer = window.setTimeout(() => {
+      void startScanner("environment");
+    }, 0);
     return () => {
+      window.clearTimeout(startupTimer);
       mountedRef.current = false;
+      startRequestRef.current += 1;
       if (messageTimeoutRef.current !== null) window.clearTimeout(messageTimeoutRef.current);
       void stopScanner();
     };
   }, []);
 
   const handleClose = async () => {
+    startRequestRef.current += 1;
     await stopScanner();
     onClose();
   };
