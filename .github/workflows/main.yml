@@ -15,7 +15,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -26,25 +26,16 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Setup Android SDK
-        run: |
-          set -e
-          sudo apt-get update && sudo apt-get install -y wget unzip
-          mkdir -p "$HOME/android-sdk/cmdline-tools"
-          wget -q "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -O /tmp/cmdline-tools.zip
-          unzip -q /tmp/cmdline-tools.zip -d "$HOME/android-sdk/cmdline-tools"
-          mv "$HOME/android-sdk/cmdline-tools/cmdline-tools" "$HOME/android-sdk/cmdline-tools/latest"
-          echo "ANDROID_HOME=$HOME/android-sdk" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$HOME/android-sdk" >> "$GITHUB_ENV"
-          echo "$HOME/android-sdk/cmdline-tools/latest/bin:$HOME/android-sdk/platform-tools" >> "$GITHUB_PATH"
-          yes | "$HOME/android-sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$HOME/android-sdk" "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+        uses: android-actions/setup-android@v3
 
       - name: Install dependencies and build pos-royal
         working-directory: artifacts/pos-royal
         env:
           PORT: '3000'
+          BASE_PATH: './'
         run: |
           pnpm install --no-frozen-lockfile
           pnpm run build
@@ -54,12 +45,13 @@ jobs:
         run: |
           pnpm add -D @capacitor/core @capacitor/cli @capacitor/android
           if [ ! -f capacitor.config.ts ] && [ ! -f capacitor.config.json ]; then
-            npx cap init "Royal POS" "com.royalpos.app" --web-dir=dist
+            if [ -f dist/public/index.html ]; then WEB_DIR=dist/public; else WEB_DIR=dist; fi
+            pnpm exec cap init "Royal POS" "com.royalpos.app" --web-dir="$WEB_DIR"
           fi
           if [ ! -d android ]; then
-            npx cap add android
+            pnpm exec cap add android
           fi
-          npx cap sync android
+          pnpm exec cap sync android
 
       - name: Build Android APK
         working-directory: artifacts/pos-royal/android
