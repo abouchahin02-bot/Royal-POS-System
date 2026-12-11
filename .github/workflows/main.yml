@@ -41,15 +41,10 @@ jobs:
           echo "$HOME/android-sdk/cmdline-tools/latest/bin:$HOME/android-sdk/platform-tools" >> "$GITHUB_PATH"
           yes | "$HOME/android-sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$HOME/android-sdk" "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
-      - name:       - name: Install dependencies and build pos-royal
+      - name: Install dependencies and build pos-royal
         working-directory: artifacts/pos-royal
         env:
           PORT: '3000'
-        run: |
-          pnpm install --no-frozen-lockfile
-          pnpm run build
-
-        working-directory: artifacts/pos-royal
         run: |
           pnpm install --no-frozen-lockfile
           pnpm run build
