@@ -1,0 +1,60 @@
+name: Build Royal POS APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies and build pos-royal
+        working-directory: artifacts/pos-royal
+        run: |
+          pnpm install --no-frozen-lockfile
+          pnpm run build
+
+      - name: Initialize or sync Capacitor Android
+        working-directory: artifacts/pos-royal
+        run: |
+          pnpm add -D @capacitor/core @capacitor/cli @capacitor/android
+          if [ ! -f capacitor.config.ts ] && [ ! -f capacitor.config.json ]; then
+            npx cap init "Royal POS" "com.royalpos.app" --web-dir=dist
+          fi
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Build Android APK
+        working-directory: artifacts/pos-royal/android
+        run: chmod +x gradlew && ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Royal-POS-APK
+          path: artifacts/pos-royal/android/app/build/outputs/apk/debug/app-debug.apk
