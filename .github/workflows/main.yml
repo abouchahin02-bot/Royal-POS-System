@@ -40,6 +40,16 @@ jobs:
           pnpm install --no-frozen-lockfile
           pnpm run build
 
+      - name: Inject native print support into web build
+        working-directory: artifacts/pos-royal
+        run: |
+          for f in dist/public/index.html dist/index.html; do
+            if [ -f "$f" ]; then
+              sed -i 's|</head>|<script>window.print=function(){if(window.AndroidPrint){AndroidPrint.print();}};</script></head>|' "$f"
+              echo "Injected into $f"
+            fi
+          done
+
       - name: Initialize or sync Capacitor Android
         working-directory: artifacts/pos-royal
         run: |
@@ -66,6 +76,48 @@ jobs:
           add_line "android.permission.RECORD_AUDIO" '<uses-permission android:name="android.permission.RECORD_AUDIO" />'
           add_line "android.permission.MODIFY_AUDIO_SETTINGS" '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />'
           grep -n "permission\|uses-feature" "$MANIFEST"
+
+      - name: Add native Android print bridge
+        run: |
+          MAIN=$(find artifacts/pos-royal/android/app/src/main/java -name MainActivity.java | head -n 1)
+          PKG=$(grep -m1 '^package ' "$MAIN" | sed 's/package \(.*\);/\1/')
+          cat > "$MAIN" <<EOF
+          package $PKG;
+
+          import android.os.Bundle;
+          import android.print.PrintAttributes;
+          import android.print.PrintDocumentAdapter;
+          import android.print.PrintManager;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebView;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  WebView webView = getBridge().getWebView();
+                  webView.addJavascriptInterface(new PrintBridge(), "AndroidPrint");
+              }
+
+              public class PrintBridge {
+                  @JavascriptInterface
+                  public void print() {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              WebView wv = getBridge().getWebView();
+                              PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
+                              String jobName = "Royal POS";
+                              PrintDocumentAdapter adapter = wv.createPrintDocumentAdapter(jobName);
+                              pm.print(jobName, adapter, new PrintAttributes.Builder().build());
+                          }
+                      });
+                  }
+              }
+          }
+          EOF
+          cat "$MAIN"
 
       - name: Build Android APK
         working-directory: artifacts/pos-royal/android
