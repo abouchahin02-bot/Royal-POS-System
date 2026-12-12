@@ -292,7 +292,7 @@ export default function CameraScanner({
 
   const toggleTorch = async () => {
     const scanner = scannerRef.current;
-    if (!scanner || !torchAvailable || !scanning) {
+    if (!scanner || !scanning) {
       showStatus("الفلاش غير متاح في هذه الكاميرا.");
       return;
     }
@@ -400,7 +400,7 @@ export default function CameraScanner({
             <button
               type="button"
               onClick={() => void toggleTorch()}
-              disabled={!torchAvailable || !scanning || Boolean(unknownBarcode)}
+              disabled={ !scanning || Boolean(unknownBarcode)}
               aria-label={torchEnabled ? "إطفاء الفلاش" : "تشغيل الفلاش"}
               title={torchAvailable ? "الفلاش" : "الفلاش غير مدعوم"}
               data-testid="button-toggle-torch"
