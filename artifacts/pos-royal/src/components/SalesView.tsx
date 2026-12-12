@@ -119,13 +119,8 @@ export default function SalesView({
     setScanSessionItems((previous) => {
       const key = cartItem.variantId || cartItem.productId;
       const existing = previous.find((item) => (item.variantId || item.productId) === key);
-      return existing
-        ? previous.map((item) =>
-            (item.variantId || item.productId) === key
-              ? { ...item, qty: item.qty + 1 }
-              : item,
-          )
-        : [...previous, cartItem];
+            const others = previous.filter((item) => (item.variantId || item.productId) !== key);
+      return [existing ? { ...existing, qty: existing.qty + 1 } : cartItem, ...others];
     });
     setScanSessionFeedback(`${cartItem.name} — تمت إضافته`);
   }, [categories, onExternalScannerClose]);
