@@ -74,6 +74,7 @@ export default function SalesView({
   const [scanSessionItems, setScanSessionItems] = useState<CartItem[]>([]);
   const [scanSessionFeedback, setScanSessionFeedback] = useState("");
   const [lastScannedBarcode, setLastScannedBarcode] = useState("");
+    const [scannerKey, setScannerKey] = useState(0);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
 
   const allProducts = useMemo(() => categories.flatMap((cat) => cat.items), [categories]);
@@ -181,6 +182,27 @@ export default function SalesView({
   };
 
   const handleQuickAddSave = (product: Product) => {
+        if (externalScannerOpen) {
+      onCategoriesChange(
+        categories.map((cat) =>
+          cat.id === UNCATEGORIZED_ID ? { ...cat, items: [...cat.items, product] } : cat
+        )
+      );
+      const newItem: CartItem = {
+        productId: product.id,
+        name: product.name,
+        price: product.price,
+        cost: product.cost,
+        qty: 1,
+        barcode: product.barcode,
+      };
+      setScanSessionItems((previous) => [newItem, ...previous]);
+      setScanSessionFeedback(`${product.name} — تمت إضافة`);
+      setLastScannedBarcode(product.barcode ?? "");
+      setQuickAddBarcode(null);
+      setScannerKey((key) => key + 1);
+      return;
+        }
     const updated = categories.map((cat) =>
       cat.id === UNCATEGORIZED_ID ? { ...cat, items: [...cat.items, product] } : cat
     );
@@ -473,12 +495,12 @@ export default function SalesView({
       {/* ── Camera Scanner with split layout ── */}
       {externalScannerOpen && (
         <CameraScanner
+          key={scannerKey}
           onDetected={handleScannerBarcode}
           onClose={() => onExternalScannerClose?.()}
           onPreview={setLastScannedBarcode}
           isBarcodeKnown={(barcode) => Boolean(cartItemFromBarcode(categories, barcode))}
           onAddUnknownBarcode={(barcode) => {
-            onExternalScannerClose?.();
             setQuickAddBarcode(barcode);
           }}
           label="مسح منتج"
@@ -488,14 +510,18 @@ export default function SalesView({
         />
       )}
 
-      {quickAddBarcode && (
-        <QuickAddModal
-          barcode={quickAddBarcode}
-          onSave={handleQuickAddSave}
-          onClose={() => setQuickAddBarcode(null)}
-        />
-      )}
-
+              {quickAddBarcode && (
+          <div className="relative z-[120]">
+            <QuickAddModal
+              barcode={quickAddBarcode}
+              onSave={handleQuickAddSave}
+              onClose={() => {
+                setQuickAddBarcode(null);
+                if (externalScannerOpen) setScannerKey((key) => key + 1);
+              }}
+            />
+          </div>
+        )}
       {paymentModalOpen && (
         <PaymentModal
           total={finalTotal}
