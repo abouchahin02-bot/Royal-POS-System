@@ -378,7 +378,7 @@ export default function CameraScanner({
 
       <section
         className="relative min-h-0 flex-1 shrink-0 overflow-hidden bg-black"
-        style={hasBottomPanel ? { height: "44%", flex: "none" } : undefined}
+        style={hasBottomPanel ? { height: "28%", flex: "none" } : undefined}
         aria-label="منطقة الكاميرا"
         data-testid="region-scanner-camera"
       >
