@@ -15,7 +15,7 @@ import {
   setLastSyncedAt,
 } from "./localDB";
 
-const API_BASE = "/api";
+const API_BASE = "https://عنوان-مشروعك.replit.app/api";
 const SYNC_REQUEST_TIMEOUT_MS = 15_000;
 
 export type SyncStatus = "idle" | "syncing" | "synced" | "error" | "offline";
