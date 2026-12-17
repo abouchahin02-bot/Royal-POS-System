@@ -38,6 +38,7 @@ jobs:
           BASE_PATH: './'
         run: |
           pnpm install --no-frozen-lockfile
+          pnpm add @capacitor/core @capawesome/capacitor-torch
           pnpm run build
 
       - name: Inject native print support into web build
@@ -74,6 +75,7 @@ jobs:
           add_line "android.permission.CAMERA" '<uses-permission android:name="android.permission.CAMERA" />'
           add_line "android.hardware.camera" '<uses-feature android:name="android.hardware.camera" android:required="false" />'
           add_line "android.permission.RECORD_AUDIO" '<uses-permission android:name="android.permission.RECORD_AUDIO" />'
+          add_line "android.permission.FLASHLIGHT" '<uses-permission android:name="android.permission.FLASHLIGHT" />'
           add_line "android.permission.MODIFY_AUDIO_SETTINGS" '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />'
           grep -n "permission\|uses-feature" "$MANIFEST"
 
