@@ -110,7 +110,14 @@ function bytesToBase64(bytes: Uint8Array): string {
 
 async function sendNetworkBytes(printer: PrinterDevice, bytes: Uint8Array): Promise<void> {
   if (!printer.address) throw new Error("عنوان IP للطابعة غير موجود.");
-  const port = printer.port || 9100;
+  const port = printer.port || 9100;  const nativeBridge = (window as unknown as {
+    AndroidPrint?: { sendRaw?: (host: string, port: number, data: string) => string };
+  }).AndroidPrint;
+  if (nativeBridge?.sendRaw) {
+    const result = nativeBridge.sendRaw(printer.address, port, bytesToBase64(bytes));
+    if (result !== "ok") throw new Error(result || "تعذّر إرسال البيانات إلى الطابعة.");
+    return;
+  }
   const bridgeResponse = await fetch("/api/print-network", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
