@@ -210,7 +210,24 @@ export default function SalesView({
     addItem({ productId: product.id, name: product.name, price: product.price, cost: product.cost, qty: 1, barcode: product.barcode });
     setQuickAddBarcode(null);
   };
-
+  const handleMakePricePermanent = (item: CartItem, newPrice: number) => {
+    const updated = categories.map((cat) => ({
+      ...cat,
+      items: cat.items.map((product) => {
+        if (product.id !== item.productId) return product;
+        if (item.variantId) {
+          return {
+            ...product,
+            variants: product.variants.map((variant) =>
+              variant.id === item.variantId ? { ...variant, price: newPrice } : variant
+            ),
+          };
+        }
+        return { ...product, price: newPrice };
+      }),
+    }));
+    onCategoriesChange(updated);
+  };
   const handleCompleteSale = () => {
     if (items.length === 0) return;
     setPaymentModalOpen(true);
@@ -447,7 +464,7 @@ export default function SalesView({
         {items.length > 0 && (
           <div className="max-h-36 overflow-y-auto mb-3 space-y-1" style={{ scrollbarWidth: "thin" }}>
             {items.map((item) => (
-              <CartItemStrip key={item.variantId || item.productId} item={item} />
+              <CartItemStrip key={item.variantId || item.productId} item={item} onMakePricePermanent={handleMakePricePermanent} />
             ))}
           </div>
         )}
