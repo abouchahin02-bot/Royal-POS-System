@@ -172,7 +172,132 @@ function buildReceiptHTML(receipt: Receipt, settings: AppSettings): string {
 </body>
 </html>`;
 }
+type ReceiptLine = { text: string; align: number; bold: boolean };
 
+// Printable width in dots: 576 for 80mm printers (use 512 if the print is cut on a side)
+const RECEIPT_WIDTH_DOTS = 576;
+
+function wrapReceiptText(ctx: CanvasRenderingContext2D, value: string, maxWidth: number): string[] {
+  const words = value.split(" ");
+  const parts: string[] = [];
+  let current = "";
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (current && ctx.measureText(candidate).width > maxWidth) {
+      parts.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+  }
+  parts.push(current);
+  return parts;
+}
+
+function rasterizeReceipt(lines: ReceiptLine[]): Uint8Array {
+  const width = RECEIPT_WIDTH_DOTS;
+  const pad = 10;
+  const lineHeight = 38;
+  const fontFor = (bold: boolean) =>
+    `${bold ? "bold " : ""}26px "Noto Naskh Arabic", "Droid Arabic Naskh", Tahoma, Arial, sans-serif`;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = 10;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Cannot prepare receipt image.");
+  ctx.direction = "rtl";
+
+  const rows: { text: string; align: number; bold: boolean; rule: boolean }[] = [];
+  for (const line of lines) {
+    if (/^[-\u2014]{5,}$/.test(line.text.trim())) {
+      rows.push({ text: "", align: line.align, bold: false, rule: true });
+      continue;
+    }
+    ctx.font = fontFor(line.bold);
+    for (const part of wrapReceiptText(ctx, line.text, width - pad * 2)) {
+      rows.push({ text: part, align: line.align, bold: line.bold, rule: false });
+    }
+  }
+
+  const height = rows.length * lineHeight + pad * 2 + 20;
+  canvas.height = height;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = "#000000";
+  ctx.textBaseline = "middle";
+  ctx.direction = "rtl";
+  rows.forEach((row, index) => {
+    const y = pad + index * lineHeight + lineHeight / 2;
+    if (row.rule) {
+      ctx.fillRect(pad, y, width - pad * 2, 2);
+      return;
+    }
+    ctx.font = fontFor(row.bold);
+    if (row.align === 1) {
+      ctx.textAlign = "center";
+      ctx.fillText(row.text, width / 2, y);
+    } else {
+      ctx.textAlign = "right";
+      ctx.fillText(row.text, width - pad, y);
+    }
+  });
+
+  const pixels = ctx.getImageData(0, 0, width, height).data;
+  const bytesPerRow = width / 8;
+  const strip = 192;
+  const out: number[] = [0x1b, 0x40];
+  for (let y0 = 0; y0 < height; y0 += strip) {
+    const h = Math.min(strip, height - y0);
+    out.push(0x1d, 0x76, 0x30, 0x00, bytesPerRow & 0xff, (bytesPerRow >> 8) & 0xff, h & 0xff, (h >> 8) & 0xff);
+    for (let y = y0; y < y0 + h; y++) {
+      for (let xb = 0; xb < bytesPerRow; xb++) {
+        let value = 0;
+        for (let bit = 0; bit < 8; bit++) {
+          const i = (y * width + xb * 8 + bit) * 4;
+          const luminance = pixels[i] * 0.299 + pixels[i + 1] * 0.587 + pixels[i + 2] * 0.114;
+          if (luminance < 160) value |= 0x80 >> bit;
+        }
+        out.push(value);
+      }
+    }
+  }
+  out.push(0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x00);
+  return new Uint8Array(out);
+}
+
+function encodeEscPosImage(receipt: Receipt, settings: AppSettings): Uint8Array {
+  const source = encodeEscPos(receipt, settings);
+  const decoder = new TextDecoder("utf-8");
+  const lines: ReceiptLine[] = [];
+  let align = 0;
+  let bold = false;
+  let buffer: number[] = [];
+  for (let i = 0; i < source.length; i++) {
+    const b = source[i];
+    if (b === 0x1b) {
+      const cmd = source[i + 1];
+      if (cmd === 0x61) {
+        align = source[i + 2];
+        i += 2;
+      } else if (cmd === 0x45) {
+        bold = source[i + 2] === 1;
+        i += 2;
+      } else {
+        i += 1;
+      }
+    } else if (b === 0x1d) {
+      i += source[i + 1] === 0x56 ? 2 : 1;
+    } else if (b === 0x0a) {
+      lines.push({ text: decoder.decode(new Uint8Array(buffer)), align, bold });
+      buffer = [];
+    } else {
+      buffer.push(b);
+    }
+  }
+  while (lines.length > 0 && !lines[lines.length - 1].text.trim()) lines.pop();
+  return rasterizeReceipt(lines);
+}
 function encodeEscPos(receipt: Receipt, settings: AppSettings): Uint8Array {
   const encoder = new TextEncoder();
   const bytes: number[] = [];
@@ -281,7 +406,7 @@ export async function printReceipt(receipt: Receipt, settings: AppSettings): Pro
     return;
   }
 
-  await sendRawBytes(printer, encodeEscPos(receipt, settings));
+  await sendRawBytes(printer, encodeEscPosImage(receipt, settings));
 }
 
 export default function ReceiptPrinter({ receipt, settings }: ReceiptPrinterProps) {
