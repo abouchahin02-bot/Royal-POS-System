@@ -5,13 +5,15 @@ import type { CartItem } from "../types";
 
 interface CartItemStripProps {
   item: CartItem;
+  onMakePricePermanent?: (item: CartItem, newPrice: number) => void;
 }
 
-export default function CartItemStrip({ item }: CartItemStripProps) {
+export default function CartItemStrip({ item, onMakePricePermanent }: CartItemStripProps) {
   const { updateItemQty, updateItemPrice, removeItem } = useCart();
   const [editing, setEditing] = useState(false);
   const [editQty, setEditQty] = useState(item.qty.toString());
   const [editPrice, setEditPrice] = useState(item.price.toString());
+  const [permanent, setPermanent] = useState(false);
 
   const key = item.variantId || item.productId;
 
@@ -21,9 +23,11 @@ export default function CartItemStrip({ item }: CartItemStripProps) {
     if (newQty > 0) {
       updateItemQty(item.productId, newQty, item.variantId);
       updateItemPrice(item.productId, newPrice, item.variantId);
+      if (permanent && newPrice > 0) onMakePricePermanent?.(item, newPrice);
     } else {
       removeItem(item.productId, item.variantId);
     }
+    setPermanent(false);
     setEditing(false);
   };
 
@@ -66,6 +70,17 @@ export default function CartItemStrip({ item }: CartItemStripProps) {
             <Check size={14} />
           </button>
         </div>
+                {onMakePricePermanent && (
+          <label className="mt-2 flex items-center gap-2 text-[10px] text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={permanent}
+              onChange={(e) => setPermanent(e.target.checked)}
+              className="h-4 w-4 accent-[#d4af37]"
+            />
+            حفظ هذا السعر كسعر دائم للمنتج
+          </label>
+        )}
       </div>
     );
   }
@@ -75,6 +90,7 @@ export default function CartItemStrip({ item }: CartItemStripProps) {
       onClick={() => {
         setEditQty(item.qty.toString());
         setEditPrice(item.price.toString());
+        setPermanent(false);
         setEditing(true);
       }}
       className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 bg-white/3 hover:bg-white/5 transition-colors group text-right"
