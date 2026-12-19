@@ -468,7 +468,13 @@ export default function SalesView({
             ))}
           </div>
         )}
-
+        {items.length === 0 && (
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-muted-foreground">
+            <ShoppingBag size={32} className="mb-2 opacity-30" />
+            <p className="text-sm">لا توجد منتجات في الفاتورة</p>
+            <p className="mt-1 text-[11px] text-gold/50">امسح باركود أو اختر من تبويب المنتجات</p>
+          </div>
+        )}
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">خصم:</span>
