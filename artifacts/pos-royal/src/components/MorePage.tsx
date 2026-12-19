@@ -1,6 +1,6 @@
-import {
-  import { Package } from "lucide-react";
 import ProductsPage from "./ProductsPage";
+import {
+  Package,
   Download,
   Upload,
   Trash2,
