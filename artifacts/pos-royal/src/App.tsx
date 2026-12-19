@@ -6,6 +6,7 @@ import DrawerToggle from "./components/DrawerToggle";
 import SettingsDrawer from "./components/SettingsDrawer";
 import SalesView from "./components/SalesView";
 import ProductsPage from "./components/ProductsPage";
+import SellProductsPage from "./components/SellProductsPage";
 import ReceiptsPage from "./components/ReceiptsPage";
 import ReportsPage from "./components/ReportsPage";
 import MorePage from "./components/MorePage";
@@ -489,7 +490,7 @@ function BranchWorkspace({
           />
         )}
         {activeView === "products" && (
-          <ProductsPage categories={categories} onCategoriesChange={handleCategoriesChange} />
+          <SellProductsPage categories={categories} onOpenSales={() => setActiveView("sales")} />
         )}
         {activeView === "receipts" && (
           <ReceiptsPage
