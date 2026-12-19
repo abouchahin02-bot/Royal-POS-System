@@ -7,6 +7,9 @@ import { UNCATEGORIZED_ID } from "../types";
 import QuickAddModal from "./QuickAddModal";
 import CartItemStrip from "./CartItemStrip";
 import CameraScanner from "./CameraScanner";
+import { Zap } from "lucide-react";
+
+const NO_BARCODE_LABEL = "بدون باركود";
 
 function cartItemFromBarcode(categories: CatalogCategory[], barcode: string): CartItem | null {
   for (const category of categories) {
