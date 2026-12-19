@@ -181,7 +181,8 @@ export default function SalesView({
     });
   };
 
-  const handleQuickAddSave = (product: Product) => {
+  const handleQuickAddSave = (savedProduct: Product) => {
+    const product = savedProduct.barcode === NO_BARCODE_LABEL ? { ...savedProduct, barcode: "" } : savedProduct;
         if (externalScannerOpen) {
       onCategoriesChange(
         categories.map((cat) =>
@@ -512,6 +513,15 @@ export default function SalesView({
             <ShoppingBag size={18} />
             إتمام البيع
           </button>
+                        <button
+                type="button"
+                onClick={() => setQuickAddBarcode(NO_BARCODE_LABEL)}
+                aria-label="إضافة منتج بدون باركود"
+                title="إضافة منتج بدون باركود"
+                className="p-3 rounded-xl bg-gold/10 border border-gold/30 text-gold transition-colors hover:bg-gold/20"
+              >
+                <Zap size={18} />
+              </button>
         </div>
       </div>
 
