@@ -1,4 +1,6 @@
 import {
+  import { Package } from "lucide-react";
+import ProductsPage from "./ProductsPage";
   Download,
   Upload,
   Trash2,
@@ -31,6 +33,7 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
   const { settings } = useSettings();
   const [showConfirmClear, setShowConfirmClear] = useState(false);
   const [showDebtors, setShowDebtors] = useState(false);
+  const [showProducts, setShowProducts] = useState(false);
 
   const debtorGroups = useMemo(() => {
     const groups = new Map<string, { name: string; receipts: Receipt[]; total: number }>();
@@ -127,7 +130,26 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
             </div>
           </div>
         </div>
-
+        <button
+          type="button"
+          onClick={() => setShowProducts(true)}
+          className="w-full glass-card rounded-xl p-4 text-right hover:border-gold/40 transition-all"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-lg bg-gold/10 flex items-center justify-center shrink-0">
+                <Package size={19} className="text-gold" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-ivory">إدارة المنتجات</p>
+                <p className="text-[10px] text-muted-foreground mt-1">
+                  {totalProducts} منتج · {categories.length} فئة
+                </p>
+              </div>
+            </div>
+            <ChevronLeft size={18} className="text-muted-foreground" />
+          </div>
+        </button>
         <button
           type="button"
           onClick={() => setShowDebtors(true)}
@@ -242,6 +264,24 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
           onClose={() => setShowDebtors(false)}
           onReceiptsChange={onReceiptsChange}
         />
+      )}
+            {showProducts && (
+        <div className="fixed inset-0 z-[70] flex flex-col bg-black animate-fade-in" dir="rtl">
+          <div className="glass-card-strong border-b border-gold/20 px-4 py-3 flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowProducts(false)}
+              className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-muted-foreground"
+              aria-label="العودة"
+            >
+              <ArrowRight size={18} />
+            </button>
+            <h2 className="text-lg font-bold gold-text">إدارة المنتجات</h2>
+          </div>
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <ProductsPage categories={categories} onCategoriesChange={onCategoriesChange} />
+          </div>
+        </div>
       )}
     </div>
   );
