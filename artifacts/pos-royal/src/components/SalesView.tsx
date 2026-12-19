@@ -376,7 +376,7 @@ export default function SalesView({
       </div>
 
       {/* ── Category Pills ── */}
-      <div className="flex gap-2 px-4 py-2 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
+      <div className="hidden" style={{ scrollbarWidth: "none" }}>
         <button
           onClick={() => setSelectedCatId(null)}
           className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
@@ -399,7 +399,7 @@ export default function SalesView({
       </div>
 
       {/* ── Product Grid ── */}
-      <div className="flex-1 overflow-y-auto px-4 py-2">
+      <div className="hidden">
         {filteredProducts.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-40 text-muted-foreground">
             <Layers size={32} className="mb-2 opacity-30" />
@@ -460,9 +460,9 @@ export default function SalesView({
       </div>
 
       {/* ── Cart & Checkout ── */}
-      <div className="glass-card-strong border-t border-gold/20 px-4 py-3">
+      <div className="glass-card-strong flex min-h-0 flex-1 flex-col border-t border-gold/20 px-4 py-3">
         {items.length > 0 && (
-          <div className="max-h-36 overflow-y-auto mb-3 space-y-1" style={{ scrollbarWidth: "thin" }}>
+          <div className="min-h-0 flex-1 overflow-y-auto mb-3 space-y-1" style={{ scrollbarWidth: "thin" }}>
             {items.map((item) => (
               <CartItemStrip key={item.variantId || item.productId} item={item} onMakePricePermanent={handleMakePricePermanent} />
             ))}
