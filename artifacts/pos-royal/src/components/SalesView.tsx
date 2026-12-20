@@ -210,7 +210,7 @@ export default function SalesView({
     const updated = categories.map((cat) =>
       cat.id === UNCATEGORIZED_ID ? { ...cat, items: [...cat.items, product] } : cat
     );
-    onCategoriesChange(updated);
+        if (saveToCatalog) onCategoriesChange(updated);
     addItem({ productId: product.id, name: product.name, price: product.price, cost: product.cost, qty: 1, barcode: product.barcode });
     setQuickAddBarcode(null);
   };
