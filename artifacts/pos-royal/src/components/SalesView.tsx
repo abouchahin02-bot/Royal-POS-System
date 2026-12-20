@@ -184,10 +184,10 @@ export default function SalesView({
     });
   };
 
-  const handleQuickAddSave = (savedProduct: Product) => {
+    const handleQuickAddSave = (savedProduct: Product, saveToCatalog = true) => {
     const product = savedProduct.barcode === NO_BARCODE_LABEL ? { ...savedProduct, barcode: "" } : savedProduct;
         if (externalScannerOpen) {
-      onCategoriesChange(
+              if (saveToCatalog) onCategoriesChange(
         categories.map((cat) =>
           cat.id === UNCATEGORIZED_ID ? { ...cat, items: [...cat.items, product] } : cat
         )
