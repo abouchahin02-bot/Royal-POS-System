@@ -6,7 +6,7 @@ import { generateId } from "../services/localDB";
 
 interface QuickAddModalProps {
   barcode: string;
-  onSave: (product: Product) => void;
+  onSave: (product: Product, saveToCatalog?: boolean) => void;
   onClose: () => void;
 }
 
@@ -14,6 +14,8 @@ export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModa
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
+  const [saveToCatalog, setSaveToCatalog] = useState(true);
+  const hasBarcode = barcode !== "بدون باركود";
 
   const handleSave = () => {
     if (!name.trim() || !price) return;
@@ -30,7 +32,7 @@ export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModa
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
-    onSave(product);
+        onSave(product, saveToCatalog);
   };
 
   return (
@@ -44,7 +46,7 @@ export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModa
           </button>
         </div>
 
-        <div className="mb-3 px-3 py-2 rounded-lg bg-gold/10 border border-gold/20">
+              <div className={hasBarcode ? "mb-3 px-3 py-2 rounded-lg bg-gold/10 border border-gold/20" : "hidden"}>
           <span className="text-[10px] text-muted-foreground">الباركود</span>
           <input
             type="text"
@@ -97,7 +99,15 @@ export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModa
             </div>
           </div>
         </div>
-
+          <label className="mt-4 flex items-center gap-2 text-xs text-ivory">
+            <input
+              type="checkbox"
+              checked={saveToCatalog}
+              onChange={(e) => setSaveToCatalog(e.target.checked)}
+              className="h-4 w-4 accent-[#d4af37]"
+            />
+            إدراج هذا المنتج في إدارة المنتجات
+          </label>
         <button
           onClick={handleSave}
           disabled={!name.trim() || !price}
