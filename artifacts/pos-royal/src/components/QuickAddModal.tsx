@@ -14,7 +14,7 @@ export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModa
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
-  const [saveToCatalog, setSaveToCatalog] = useState(true);
+  const [saveToCatalog, setSaveToCatalog] = useState(false);
   const hasBarcode = barcode !== "بدون باركود";
 
   const handleSave = () => {
