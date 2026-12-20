@@ -6,6 +6,8 @@ export interface ProductVariant {
   stock: number;
   barcode?: string;
   imageUrl?: string;
+  stockAlert?: number;
+  expiryDate?: string;
 }
 
 export interface Product {
@@ -21,6 +23,7 @@ export interface Product {
   imageUrl?: string;
   createdAt: number;
   updatedAt: number;
+  expiryDate?: string;
 }
 
 export interface CatalogCategory {
