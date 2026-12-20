@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, Search, Edit2, Trash2, X, ScanBarcode, AlertTriangle } from "lucide-react";
+import { Plus, Search, Edit2, Trash2, X, ScanBarcode, AlertTriangle, ChevronDown } from "lucide-react";
 import type { CatalogCategory, Product, ProductVariant } from "../types";
 import { generateId } from "../services/localDB";
 import { useSettings } from "../context/SettingsContext";
@@ -239,6 +239,9 @@ function ProductEditModal({
   const [vPrice, setVPrice] = useState("");
   const [vCost, setVCost] = useState("");
   const [vStock, setVStock] = useState("0");
+  const [vStockAlert, setVStockAlert] = useState("5");
+  const [vExpiry, setVExpiry] = useState("");
+  const [expiryDate, setExpiryDate] = useState(product?.expiryDate || "");
 
   // Camera scanner state
   const [scannerTarget, setScannerTarget] = useState<ScanTarget>(null);
@@ -266,6 +269,7 @@ function ProductEditModal({
       cost: parseFloat(cost) || 0,
       stock: parseInt(stock) || 0,
       stockAlert: parseInt(stockAlert) || 5,
+      expiryDate: expiryDate || undefined,
       categoryId,
       imageUrl,
       variants,
@@ -286,10 +290,12 @@ function ProductEditModal({
         price: parseFloat(vPrice) || 0,
         cost: parseFloat(vCost) || 0,
         stock: parseInt(vStock) || 0,
+        stockAlert: parseInt(vStockAlert) || 5,
+        expiryDate: vExpiry || undefined,
       },
     ]);
     setVName(""); setVBarcode(""); setVImageUrl(undefined); setVPrice(""); setVCost(""); setVStock("0");
-    setShowVariantForm(false);
+    setVStockAlert("5"); setVExpiry("");
   };
 
   return (
@@ -330,6 +336,7 @@ function ProductEditModal({
               <Field label="المخزون" value={stock} onChange={setStock} type="number" dir="ltr" />
               <Field label="تنبيه المخزون" value={stockAlert} onChange={setStockAlert} type="number" dir="ltr" />
             </div>
+            <Field label="نهاية الصلاحية" value={expiryDate} onChange={setExpiryDate} type="date" dir="ltr" />
 
             {/* Category */}
             <div>
@@ -351,13 +358,22 @@ function ProductEditModal({
             <div>
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs text-muted-foreground">المتغيرات ({variants.length})</span>
-                <button onClick={() => setShowVariantForm(true)} className="text-xs text-gold">
+                <button onClick={() => setShowVariantForm(!showVariantForm)} className="text-xs text-gold">
                   + إضافة
                 </button>
               </div>
-
+            {variants.map((v, i) => (
+              <VariantRow
+                key={v.id}
+                variant={v}
+                currency={currency}
+                onChange={(next) => setVariants((prev) => prev.map((vv, j) => (j === i ? next : vv)))}
+                onRemove={() => setVariants((prev) => prev.filter((_, j) => j !== i))}
+                onScan={() => setScannerTarget(i)}
+              />
+            ))}
               {/* Existing variants */}
-              {variants.map((v, i) => (
+              {false && variants.map((v, i) => (
                 <div key={v.id} className="mb-1.5 bg-white/3 rounded-lg px-2.5 py-2 space-y-1.5">
                   <div className="flex items-center gap-2">
                     {/* Variant image thumbnail */}
@@ -414,6 +430,10 @@ function ProductEditModal({
                     <Field label="السعر" value={vPrice} onChange={setVPrice} type="number" dir="ltr" />
                     <Field label="التكلفة" value={vCost} onChange={setVCost} type="number" dir="ltr" />
                     <Field label="المخزون" value={vStock} onChange={setVStock} type="number" dir="ltr" />
+                  </div>
+                <div className="grid grid-cols-2 gap-2">
+                    <Field label="تنبيه المخزون" value={vStockAlert} onChange={setVStockAlert} type="number" dir="ltr" />
+                    <Field label="نهاية الصلاحية" value={vExpiry} onChange={setVExpiry} type="date" dir="ltr" />
                   </div>
                   <button
                     onClick={addVariant}
@@ -529,6 +549,123 @@ function Field({
         autoFocus={autoFocus}
         step={type === "number" ? "0.01" : undefined}
       />
+    </div>
+  );
+}
+
+// ── Editable row for an existing variant ──
+function VariantRow({
+  variant,
+  currency,
+  onChange,
+  onRemove,
+  onScan,
+}: {
+  variant: ProductVariant;
+  currency: string;
+  onChange: (next: ProductVariant) => void;
+  onRemove: () => void;
+  onScan: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [price, setPrice] = useState(String(variant.price));
+  const [cost, setCost] = useState(String(variant.cost));
+  const [stock, setStock] = useState(String(variant.stock));
+  const [alertLevel, setAlertLevel] = useState(String(variant.stockAlert ?? 5));
+  const lowStock = variant.stock <= (variant.stockAlert ?? 5);
+
+  return (
+    <div className="mb-1.5 space-y-2 rounded-lg bg-white/3 px-2.5 py-2">
+      <div className="flex items-center gap-2">
+        <ImagePicker
+          value={variant.imageUrl}
+          onChange={(url) => onChange({ ...variant, imageUrl: url })}
+          size="sm"
+        />
+        <button type="button" onClick={() => setOpen(!open)} className="min-w-0 flex-1 text-right">
+          <span className="block truncate text-xs font-medium text-ivory">{variant.name}</span>
+          <span className="numeric text-[10px] text-gold">
+            {variant.price.toFixed(2)} {currency}
+          </span>
+          <span className={`numeric mr-2 text-[10px] ${lowStock ? "text-amber-400" : "text-muted-foreground"}`}>
+            مخزون: {variant.stock}
+          </span>
+          {variant.expiryDate && (
+            <span className="numeric mr-2 text-[10px] text-muted-foreground">ينتهي: {variant.expiryDate}</span>
+          )}
+        </button>
+        <button type="button" onClick={() => setOpen(!open)} className="shrink-0 p-1 text-muted-foreground">
+          <ChevronDown size={14} className={open ? "rotate-180" : ""} />
+        </button>
+        <button type="button" onClick={onRemove} className="shrink-0 p-0.5 text-red-400/60">
+          <X size={12} />
+        </button>
+      </div>
+
+      {open && (
+        <div className="space-y-2">
+          <Field label="اسم المتغير" value={variant.name} onChange={(val) => onChange({ ...variant, name: val })} />
+          <BarcodeField
+            label="باركود المتغير"
+            value={variant.barcode || ""}
+            onChange={(val) => onChange({ ...variant, barcode: val || undefined })}
+            onScan={onScan}
+            compact
+            placeholder="(اختياري)"
+          />
+          <div className="grid grid-cols-3 gap-2">
+            <Field
+              label="السعر"
+              value={price}
+              onChange={(val) => {
+                setPrice(val);
+                onChange({ ...variant, price: parseFloat(val) || 0 });
+              }}
+              type="number"
+              dir="ltr"
+            />
+            <Field
+              label="التكلفة"
+              value={cost}
+              onChange={(val) => {
+                setCost(val);
+                onChange({ ...variant, cost: parseFloat(val) || 0 });
+              }}
+              type="number"
+              dir="ltr"
+            />
+            <Field
+              label="المخزون"
+              value={stock}
+              onChange={(val) => {
+                setStock(val);
+                onChange({ ...variant, stock: parseInt(val) || 0 });
+              }}
+              type="number"
+              dir="ltr"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Field
+              label="تنبيه المخزون"
+              value={alertLevel}
+              onChange={(val) => {
+                setAlertLevel(val);
+                onChange({ ...variant, stockAlert: parseInt(val) || 0 });
+              }}
+              type="number"
+              dir="ltr"
+            />
+            <Field
+              label="نهاية الصلاحية"
+              value={variant.expiryDate || ""}
+              onChange={(val) => onChange({ ...variant, expiryDate: val || undefined })}
+              type="date"
+              dir="ltr"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
