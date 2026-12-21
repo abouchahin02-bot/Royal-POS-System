@@ -7,7 +7,6 @@ import ImagePicker from "./ImagePicker";
 
 type ScanTarget = "product" | "new-variant" | number | null;
 
-// ── Helpers: always Latin digits ──
 function toLatinDigits(value: string): string {
   return value
     .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
@@ -106,6 +105,7 @@ export default function ProductFormModal({
   const [stock, setStock] = useState(product ? numStr(product.stock) : "");
   const [stockAlert, setStockAlert] = useState(product ? numStr(product.stockAlert) : "");
   const [expiryDate, setExpiryDate] = useState(product?.expiryDate || "");
+  const [isWeighted, setIsWeighted] = useState(Boolean(product?.isWeighted));
   const [categoryId, setCategoryId] = useState(product?.categoryId || categories[0]?.id || "");
   const [imageUrl, setImageUrl] = useState<string | undefined>(product?.imageUrl);
   const [variants, setVariants] = useState<ProductVariant[]>(product?.variants ?? []);
@@ -119,6 +119,7 @@ export default function ProductFormModal({
   const [vStock, setVStock] = useState("");
   const [vStockAlert, setVStockAlert] = useState("");
   const [vExpiry, setVExpiry] = useState("");
+  const [vWeighted, setVWeighted] = useState(false);
 
   const [scannerTarget, setScannerTarget] = useState<ScanTarget>(null);
 
@@ -141,9 +142,10 @@ export default function ProductFormModal({
     imageUrl: vImageUrl,
     price: parseFloat(cleanNumber(vPrice)) || 0,
     cost: parseFloat(cleanNumber(vCost)) || 0,
-    stock: parseInt(cleanNumber(vStock), 10) || 0,
-    stockAlert: parseInt(cleanNumber(vStockAlert), 10) || 5,
+    stock: parseFloat(cleanNumber(vStock)) || 0,
+    stockAlert: parseFloat(cleanNumber(vStockAlert)) || 5,
     expiryDate: validDate(vExpiry),
+    isWeighted: vWeighted,
   });
 
   const resetVariantForm = () => {
@@ -155,6 +157,7 @@ export default function ProductFormModal({
     setVStock("");
     setVStockAlert("");
     setVExpiry("");
+    setVWeighted(false);
   };
 
   const addVariant = () => {
@@ -183,9 +186,10 @@ export default function ProductFormModal({
       barcode: hasVariantsMode ? undefined : toLatinDigits(barcode).trim() || undefined,
       price: hasVariantsMode ? (prices.length > 0 ? Math.min(...prices) : 0) : parseFloat(cleanNumber(price)) || 0,
       cost: hasVariantsMode ? (finalVariants[0]?.cost ?? 0) : parseFloat(cleanNumber(cost)) || 0,
-      stock: hasVariantsMode ? finalVariants.reduce((sum, v) => sum + v.stock, 0) : parseInt(cleanNumber(stock), 10) || 0,
-      stockAlert: parseInt(cleanNumber(stockAlert), 10) || 5,
+      stock: hasVariantsMode ? finalVariants.reduce((sum, v) => sum + v.stock, 0) : parseFloat(cleanNumber(stock)) || 0,
+      stockAlert: parseFloat(cleanNumber(stockAlert)) || 5,
       expiryDate: hasVariantsMode ? undefined : validDate(expiryDate),
+      isWeighted: hasVariantsMode ? finalVariants.some((v) => v.isWeighted) : isWeighted,
       categoryId,
       imageUrl: hasVariantsMode ? undefined : imageUrl,
       variants: finalVariants,
@@ -199,7 +203,6 @@ export default function ProductFormModal({
       <div className="fixed inset-0 z-[80] flex items-end justify-center animate-fade-in sm:items-center">
         <div className="absolute inset-0 bg-black/70" onClick={onClose} />
         <div className="relative max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-2xl glass-card-strong animate-slide-up sm:rounded-2xl">
-          {/* Header */}
           <div
             dir="ltr"
             className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-gold/20 px-4 py-3 glass-card-strong"
@@ -242,7 +245,6 @@ export default function ProductFormModal({
           </div>
 
           <div className="space-y-4 p-5">
-            {/* Image + name */}
             <div className="flex items-start gap-3">
               {!hasVariantsMode && <ImagePicker value={imageUrl} onChange={setImageUrl} />}
               <div className="flex-1">
@@ -250,7 +252,6 @@ export default function ProductFormModal({
               </div>
             </div>
 
-            {/* Category */}
             <div>
               <label className="mb-1 block text-xs text-muted-foreground">الفئة</label>
               <select
@@ -266,25 +267,44 @@ export default function ProductFormModal({
               </select>
             </div>
 
-            {/* Variants switch */}
-            <label className="flex items-center gap-2 text-xs text-ivory">
-              <input
-                type="checkbox"
-                checked={hasVariantsMode}
-                onChange={(e) => setHasVariantsMode(e.target.checked)}
-                className="h-4 w-4 accent-[#d4af37]"
-              />
-              هذه المادة لها متغيرات
-            </label>
+            <div className="flex flex-wrap gap-4">
+              <label className="flex items-center gap-2 text-xs text-ivory">
+                <input
+                  type="checkbox"
+                  checked={hasVariantsMode}
+                  onChange={(e) => setHasVariantsMode(e.target.checked)}
+                  className="h-4 w-4 accent-[#d4af37]"
+                />
+                هذه المادة لها متغيرات
+              </label>
+
+              {!hasVariantsMode && (
+                <label className="flex items-center gap-2 text-xs text-ivory">
+                  <input
+                    type="checkbox"
+                    checked={isWeighted}
+                    onChange={(e) => setIsWeighted(e.target.checked)}
+                    className="h-4 w-4 accent-[#d4af37]"
+                  />
+                  مادة بالوزن / ميزان (كسر)
+                </label>
+              )}
+            </div>
+
             {!hasVariantsMode && variants.length > 0 && (
               <p className="text-[10px] text-amber-400">سيتم حذف المتغيرات الحالية عند حفظ المادة بهذه الصورة.</p>
             )}
 
-            {/* Product data (no variants) */}
             {!hasVariantsMode && (
               <>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="سعر البيع" value={price} onChange={setPrice} type="number" placeholder="0.00" />
+                  <Field
+                    label={isWeighted ? "سعر الكيلو / الوحدة" : "سعر البيع"}
+                    value={price}
+                    onChange={setPrice}
+                    type="number"
+                    placeholder="0.00"
+                  />
                   <Field label="التكلفة" value={cost} onChange={setCost} type="number" placeholder="0.00" />
                 </div>
                 <ProfitSummary priceRaw={price} costRaw={cost} currency={currency} />
@@ -295,7 +315,13 @@ export default function ProductFormModal({
                   onScan={() => setScannerTarget("product")}
                 />
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="المخزون" value={stock} onChange={setStock} type="number" placeholder="0" />
+                  <Field
+                    label={isWeighted ? "المخزون (كغ / كسر)" : "المخزون"}
+                    value={stock}
+                    onChange={setStock}
+                    type="number"
+                    placeholder={isWeighted ? "0.000" : "0"}
+                  />
                   <Field
                     label="تنبيه المخزون"
                     value={stockAlert}
@@ -308,7 +334,6 @@ export default function ProductFormModal({
               </>
             )}
 
-            {/* Variants */}
             {hasVariantsMode && (
               <div>
                 <div className="mb-2 flex items-center justify-between">
@@ -328,7 +353,6 @@ export default function ProductFormModal({
                   />
                 ))}
 
-                {/* New variant form (always open) */}
                 <div className="mt-2 space-y-2 rounded-lg border border-gold/15 p-3 glass-card">
                   <p className="text-xs font-semibold text-gold">متغير جديد</p>
                   <div className="flex items-center gap-3">
@@ -351,6 +375,15 @@ export default function ProductFormModal({
                     <Field label="المخزون" value={vStock} onChange={setVStock} type="number" placeholder="0" />
                   </div>
                   <ProfitSummary priceRaw={vPrice} costRaw={vCost} currency={currency} compact />
+                  <label className="flex items-center gap-2 text-[11px] text-ivory">
+                    <input
+                      type="checkbox"
+                      checked={vWeighted}
+                      onChange={(e) => setVWeighted(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-[#d4af37]"
+                    />
+                    متغير بالوزن / ميزان (كسر)
+                  </label>
                   <div className="grid grid-cols-2 gap-2">
                     <Field
                       label="تنبيه المخزون"
@@ -387,7 +420,6 @@ export default function ProductFormModal({
   );
 }
 
-// ── Editable row for an existing variant ──
 function VariantRow({
   variant,
   currency,
@@ -413,7 +445,12 @@ function VariantRow({
       <div className="flex items-center gap-2">
         <ImagePicker value={variant.imageUrl} onChange={(url) => onChange({ ...variant, imageUrl: url })} size="sm" />
         <button type="button" onClick={() => setOpen(!open)} className="min-w-0 flex-1 text-right">
-          <span className="block truncate text-xs font-medium text-ivory">{variant.name}</span>
+          <span className="block truncate text-xs font-medium text-ivory">
+            {variant.name}
+            {variant.isWeighted && (
+              <span className="mr-1.5 rounded bg-gold/15 px-1.5 py-0.5 text-[9px] text-gold">ميزان</span>
+            )}
+          </span>
           <span className="numeric text-[10px] text-gold">
             {toLatinDigits(variant.price.toFixed(2))} {currency}
           </span>
@@ -469,20 +506,29 @@ function VariantRow({
               value={stock}
               onChange={(val) => {
                 setStock(val);
-                onChange({ ...variant, stock: parseInt(cleanNumber(val), 10) || 0 });
+                onChange({ ...variant, stock: parseFloat(cleanNumber(val)) || 0 });
               }}
               type="number"
               placeholder="0"
             />
           </div>
           <ProfitSummary priceRaw={price} costRaw={cost} currency={currency} compact />
+          <label className="flex items-center gap-2 text-[11px] text-ivory">
+            <input
+              type="checkbox"
+              checked={Boolean(variant.isWeighted)}
+              onChange={(e) => onChange({ ...variant, isWeighted: e.target.checked })}
+              className="h-3.5 w-3.5 accent-[#d4af37]"
+            />
+            متغير بالوزن / ميزان (كسر)
+          </label>
           <div className="grid grid-cols-2 gap-2">
             <Field
               label="تنبيه المخزون"
               value={alertLevel}
               onChange={(val) => {
                 setAlertLevel(val);
-                onChange({ ...variant, stockAlert: parseInt(cleanNumber(val), 10) || 0 });
+                onChange({ ...variant, stockAlert: parseFloat(cleanNumber(val)) || 0 });
               }}
               type="number"
               placeholder="5"
@@ -500,7 +546,6 @@ function VariantRow({
   );
 }
 
-// ── Barcode text input + camera scan button ──
 function BarcodeField({
   label,
   value,
@@ -546,7 +591,6 @@ function BarcodeField({
   );
 }
 
-// ── Text / number / date field ──
 function Field({
   label,
   value,
