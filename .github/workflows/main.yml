@@ -8,7 +8,7 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -78,6 +78,16 @@ jobs:
             pnpm exec cap add android
           fi
           pnpm exec cap sync android
+
+      - name: Cache Gradle packages and wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('artifacts/pos-royal/android/**/*.gradle*', 'artifacts/pos-royal/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
 
       - name: Add Android permissions
         run: |
@@ -171,7 +181,16 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
-          echo -e "org.gradle.caching=true\norg.gradle.parallel=true" >> gradle.properties
+          python3 - <<'PY'
+          from pathlib import Path
+          props = Path("gradle.properties")
+          lines = props.read_text(encoding="utf-8").splitlines() if props.exists() else []
+          for entry in ("org.gradle.caching=true", "org.gradle.parallel=true"):
+              if entry not in lines:
+                  lines.append(entry)
+          props.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
           attempts=0
           max_attempts=4
           until ./gradlew assembleDebug --no-daemon --build-cache; do
@@ -180,7 +199,7 @@ jobs:
               echo "Gradle failed after $max_attempts attempts."
               exit 1
             fi
-            sleep_sec=$((attempts * 20))
+            sleep_sec=$((attempts * 60))
             echo "Attempt $attempts failed (possible 429 rate limit). Retrying in ${sleep_sec}s..."
             sleep "$sleep_sec"
           done
