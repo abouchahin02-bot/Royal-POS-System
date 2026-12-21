@@ -110,6 +110,7 @@ export interface AppSettings {
   storeName: string;
   storePhone: string;
   currency: string;
+  allowZeroStockSale: boolean;
   printer: PrinterSettings;
 }
 
@@ -126,6 +127,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   storeName: "Royal POS",
   storePhone: "",
   currency: "ج.م",
+  allowZeroStockSale: false,
   printer: {
     name: "طابعة الفواتير",
     paperWidth: "58mm",
