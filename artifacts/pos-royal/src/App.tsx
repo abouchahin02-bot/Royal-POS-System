@@ -408,16 +408,23 @@ function BranchWorkspace({
     const current = receipts.find((receipt) => receipt.id === updated.id);
     if (!current) return { ok: false, error: "تعذر العثور على الفاتورة. أعد فتح سجل الفواتير." };
 
-    const result = applyInvoiceEdit(categories, current, {
-      items: updated.items,
-      paymentMethod: updated.paymentMethod ?? "cash",
-      paidAmount: updated.paidAmount ?? updated.total,
-      customerName: updated.customerName,
-      debtorName: updated.debtorName,
-      customerPhone: updated.customerPhone,
-      notes: updated.notes,
-      discount: updated.discount,
-    });
+    const currentSettings = getSettings(branchId);
+    const result = applyInvoiceEdit(
+      categories,
+      current,
+      {
+        items: updated.items,
+        paymentMethod: updated.paymentMethod ?? "cash",
+        paidAmount: updated.paidAmount ?? updated.total,
+        customerName: updated.customerName,
+        debtorName: updated.debtorName,
+        customerPhone: updated.customerPhone,
+        notes: updated.notes,
+        discount: updated.discount,
+      },
+      Date.now(),
+      { allowZeroStockSale: Boolean(currentSettings.allowZeroStockSale) },
+    );
     if (!result.ok) return result;
 
     const nextReceipts = receipts.map((receipt) =>
@@ -436,7 +443,10 @@ function BranchWorkspace({
   const handleDeleteReceipt = useCallback((id: string): InvoiceUpdateResult => {
     const current = receipts.find((receipt) => receipt.id === id);
     if (!current) return { ok: false, error: "تعذر العثور على الفاتورة." };
-    const inventory = reconcileReceiptInventory(categories, current.items, []);
+    const currentSettings = getSettings(branchId);
+    const inventory = reconcileReceiptInventory(categories, current.items, [], {
+      allowZeroStockSale: Boolean(currentSettings.allowZeroStockSale),
+    });
     if (!inventory.ok) return inventory;
     const nextReceipts = receipts.filter((receipt) => receipt.id !== id);
     setCategories(inventory.categories);
