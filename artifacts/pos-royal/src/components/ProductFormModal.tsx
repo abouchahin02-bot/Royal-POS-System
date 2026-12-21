@@ -30,6 +30,58 @@ function numStr(value?: number): string {
   return value == null ? "" : toLatinDigits(String(value));
 }
 
+function calcProfitMargin(priceRaw: string, costRaw: string) {
+  const price = parseFloat(cleanNumber(priceRaw)) || 0;
+  const cost = parseFloat(cleanNumber(costRaw)) || 0;
+  const profit = price - cost;
+  const marginPercent = price > 0 ? (profit / price) * 100 : 0;
+  return { profit, marginPercent, hasValues: price > 0 || cost > 0 };
+}
+
+function ProfitSummary({
+  priceRaw,
+  costRaw,
+  currency,
+  compact = false,
+}: {
+  priceRaw: string;
+  costRaw: string;
+  currency: string;
+  compact?: boolean;
+}) {
+  const { profit, marginPercent, hasValues } = calcProfitMargin(priceRaw, costRaw);
+  const isLoss = profit < 0;
+
+  return (
+    <div
+      className={`flex items-center justify-between rounded-lg border border-gold/20 bg-white/[0.04] ${
+        compact ? "px-2.5 py-1.5 text-[11px]" : "px-3 py-2 text-xs"
+      }`}
+    >
+      <span className="text-muted-foreground">نسبة الربح</span>
+      <div className="flex items-center gap-2 numeric" dir="ltr">
+        {hasValues ? (
+          <>
+            <span className={isLoss ? "font-bold text-red-400" : "font-bold text-emerald-400"}>
+              {profit >= 0 ? "+" : ""}
+              {toLatinDigits(profit.toFixed(2))} {currency}
+            </span>
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                isLoss ? "bg-red-500/15 text-red-300" : "bg-gold/15 text-gold"
+              }`}
+            >
+              {toLatinDigits(marginPercent.toFixed(1))}%
+            </span>
+          </>
+        ) : (
+          <span className="text-muted-foreground">0.0%</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 interface ProductFormModalProps {
   product: Product | null;
   categories: CatalogCategory[];
@@ -235,6 +287,7 @@ export default function ProductFormModal({
                   <Field label="سعر البيع" value={price} onChange={setPrice} type="number" placeholder="0.00" />
                   <Field label="التكلفة" value={cost} onChange={setCost} type="number" placeholder="0.00" />
                 </div>
+                <ProfitSummary priceRaw={price} costRaw={cost} currency={currency} />
                 <BarcodeField
                   label="باركود المادة"
                   value={barcode}
@@ -297,6 +350,7 @@ export default function ProductFormModal({
                     <Field label="التكلفة" value={vCost} onChange={setVCost} type="number" placeholder="0.00" />
                     <Field label="المخزون" value={vStock} onChange={setVStock} type="number" placeholder="0" />
                   </div>
+                  <ProfitSummary priceRaw={vPrice} costRaw={vCost} currency={currency} compact />
                   <div className="grid grid-cols-2 gap-2">
                     <Field
                       label="تنبيه المخزون"
@@ -421,6 +475,7 @@ function VariantRow({
               placeholder="0"
             />
           </div>
+          <ProfitSummary priceRaw={price} costRaw={cost} currency={currency} compact />
           <div className="grid grid-cols-2 gap-2">
             <Field
               label="تنبيه المخزون"
