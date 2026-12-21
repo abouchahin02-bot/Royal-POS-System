@@ -37,12 +37,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pnpm-
 
-      - name: Setup Java & Gradle Cache
-        uses: actions/setup-java@v4
+      - name: Setup Java
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
-          cache: 'gradle'
 
       - name: Accept Android SDK licenses
         run: yes | sdkmanager --licenses > /dev/null || true
@@ -85,7 +84,7 @@ jobs:
           MANIFEST=artifacts/pos-royal/android/app/src/main/AndroidManifest.xml
           add_line() {
             if ! grep -q "$1" "$MANIFEST"; then
-              sed -i "s|<application|$2\n    <application|" "$MANIFEST"
+              sed -i "s|<application|$2\n    <application\vert{}" "$MANIFEST"
             fi
           }
           add_line "android.permission.CAMERA" '<uses-permission android:name="android.permission.CAMERA" />'
@@ -125,55 +124,4 @@ jobs:
                           byte[] data = android.util.Base64.decode(dataBase64, android.util.Base64.DEFAULT);
                           java.net.Socket socket = new java.net.Socket();
                           socket.connect(new java.net.InetSocketAddress(host, port), 5000);
-                          java.io.OutputStream out = socket.getOutputStream();
-                          out.write(data);
-                          out.flush();
-                          socket.close();
-                          return "ok";
-                      } catch (Exception e) {
-                          return "ERR: " + e.getMessage();
-                      }
-                  }
-
-                  @JavascriptInterface
-                  public void print() {
-                      runOnUiThread(new Runnable() {
-                          @Override
-                          public void run() {
-                              WebView wv = getBridge().getWebView();
-                              PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
-                              String jobName = "Royal POS";
-                              PrintDocumentAdapter adapter = wv.createPrintDocumentAdapter(jobName);
-                              pm.print(jobName, adapter, new PrintAttributes.Builder().build());
-                          }
-                      });
-                  }
-              }
-          }
-          EOF
-          cat "$MAIN"
-
-      - name: Build Android APK (with retry on 429)
-        working-directory: artifacts/pos-royal/android
-        shell: bash
-        run: |
-          chmod +x gradlew
-          echo -e "org.gradle.caching=true\norg.gradle.parallel=true" >> gradle.properties
-          attempts=0
-          max_attempts=4
-          until ./gradlew assembleDebug --no-daemon --build-cache; do
-            attempts=$((attempts + 1))
-            if [ "$attempts" -ge "$max_attempts" ]; then
-              echo "Gradle failed after $max_attempts attempts."
-              exit 1
-            fi
-            sleep_sec=$((attempts * 20))
-            echo "Attempt $attempts failed (possible 429 rate limit). Retrying in ${sleep_sec}s..."
-            sleep "$sleep_sec"
-          done
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Royal-POS-APK
-          path: artifacts/pos-royal/android/app/build/outputs/apk/debug/app-debug.apk
+                          java.io.OutputStream out
