@@ -8,6 +8,8 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -22,11 +24,25 @@ jobs:
         with:
           version: 10
 
-      - name: Setup Java
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-${{ hashFiles('artifacts/pos-royal/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-
+
+      - name: Setup Java & Gradle Cache
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
+          cache: 'gradle'
 
       - name: Accept Android SDK licenses
         run: yes | sdkmanager --licenses > /dev/null || true
@@ -103,21 +119,22 @@ jobs:
               }
 
               public class PrintBridge {
-                            @JavascriptInterface
-              public String sendRaw(String host, int port, String dataBase64) {
-                  try {
-                      byte[] data = android.util.Base64.decode(dataBase64, android.util.Base64.DEFAULT);
-                      java.net.Socket socket = new java.net.Socket();
-                      socket.connect(new java.net.InetSocketAddress(host, port), 5000);
-                      java.io.OutputStream out = socket.getOutputStream();
-                      out.write(data);
-                      out.flush();
-                      socket.close();
-                      return "ok";
-                  } catch (Exception e) {
-                      return "ERR: " + e.getMessage();
+                  @JavascriptInterface
+                  public String sendRaw(String host, int port, String dataBase64) {
+                      try {
+                          byte[] data = android.util.Base64.decode(dataBase64, android.util.Base64.DEFAULT);
+                          java.net.Socket socket = new java.net.Socket();
+                          socket.connect(new java.net.InetSocketAddress(host, port), 5000);
+                          java.io.OutputStream out = socket.getOutputStream();
+                          out.write(data);
+                          out.flush();
+                          socket.close();
+                          return "ok";
+                      } catch (Exception e) {
+                          return "ERR: " + e.getMessage();
+                      }
                   }
-              }
+
                   @JavascriptInterface
                   public void print() {
                       runOnUiThread(new Runnable() {
@@ -136,9 +153,24 @@ jobs:
           EOF
           cat "$MAIN"
 
-      - name: Build Android APK
+      - name: Build Android APK (with retry on 429)
         working-directory: artifacts/pos-royal/android
-        run: chmod +x gradlew && ./gradlew assembleDebug
+        shell: bash
+        run: |
+          chmod +x gradlew
+          echo -e "org.gradle.caching=true\norg.gradle.parallel=true" >> gradle.properties
+          attempts=0
+          max_attempts=4
+          until ./gradlew assembleDebug --no-daemon --build-cache; do
+            attempts=$((attempts + 1))
+            if [ "$attempts" -ge "$max_attempts" ]; then
+              echo "Gradle failed after $max_attempts attempts."
+              exit 1
+            fi
+            sleep_sec=$((attempts * 20))
+            echo "Attempt $attempts failed (possible 429 rate limit). Retrying in ${sleep_sec}s..."
+            sleep "$sleep_sec"
+          done
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
