@@ -1,11 +1,34 @@
 import { useMemo } from "react";
 import { TrendingUp, DollarSign, ShoppingCart, Calendar, HandCoins, UserRound } from "lucide-react";
-import type { Receipt, CatalogCategory } from "../types";
+import type { Receipt, CatalogCategory, Product } from "../types";
 import { useSettings } from "../context/SettingsContext";
 
 interface ReportsPageProps {
   receipts: Receipt[];
   categories: CatalogCategory[];
+}
+
+function getStockStatus(product: Product): "out" | "low" | "ok" {
+  const variants = product.variants ?? [];
+  if (variants.length > 0) {
+    const totalVariantStock = variants.reduce((sum, v) => sum + (v.stock ?? 0), 0);
+    const allVariantsOut = variants.every((v) => (v.stock ?? 0) <= 0);
+    if (allVariantsOut || totalVariantStock <= 0) return "out";
+
+    const hasLowVariant = variants.some((v) => {
+      const alert = v.stockAlert ?? product.stockAlert ?? 5;
+      return (v.stock ?? 0) > 0 && (v.stock ?? 0) <= alert;
+    });
+    const alert = product.stockAlert ?? 5;
+    if (hasLowVariant || totalVariantStock <= alert) return "low";
+    return "ok";
+  }
+
+  const stock = product.stock ?? 0;
+  const alert = product.stockAlert ?? 5;
+  if (stock <= 0) return "out";
+  if (stock <= alert) return "low";
+  return "ok";
 }
 
 export default function ReportsPage({ receipts, categories }: ReportsPageProps) {
@@ -31,7 +54,7 @@ export default function ReportsPage({ receipts, categories }: ReportsPageProps) 
     const productSales: Record<string, { name: string; qty: number; revenue: number }> = {};
     for (const r of receipts) {
       for (const item of r.items) {
-        const key = item.productId;
+        const key = item.variantId ? `${item.productId}:${item.variantId}` : item.productId;
         if (!productSales[key]) {
           productSales[key] = { name: item.name, qty: 0, revenue: 0 };
         }
@@ -41,9 +64,16 @@ export default function ReportsPage({ receipts, categories }: ReportsPageProps) 
     }
     const topProducts = Object.values(productSales).sort((a, b) => b.revenue - a.revenue).slice(0, 5);
 
-    const totalProducts = categories.reduce((s, c) => s + c.items.length, 0);
-    const lowStock = categories.flatMap((c) => c.items).filter((p) => p.stock <= p.stockAlert && p.stock > 0).length;
-    const outOfStock = categories.flatMap((c) => c.items).filter((p) => p.stock === 0).length;
+    const allProducts = categories.flatMap((c) => c.items);
+    const totalProducts = allProducts.length;
+    let lowStock = 0;
+    let outOfStock = 0;
+
+    for (const product of allProducts) {
+      const status = getStockStatus(product);
+      if (status === "out") outOfStock += 1;
+      else if (status === "low") lowStock += 1;
+    }
 
     const debtorMap: Record<string, { name: string; total: number; invoices: number }> = {};
     for (const receipt of receipts) {
