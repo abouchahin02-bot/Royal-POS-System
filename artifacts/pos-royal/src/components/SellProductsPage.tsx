@@ -32,6 +32,8 @@ function expiryInfo(date?: string): { label: string; tone: ExpiryTone } | null {
 export default function SellProductsPage({ categories, onOpenSales }: SellProductsPageProps) {
   const { items, addItem, updateItemQty, removeItem, total, itemCount } = useCart();
   const { settings } = useSettings();
+  const allowZeroStock = Boolean(settings.allowZeroStockSale);
+
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -63,6 +65,7 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
   }, [categories, selectedCatId, searchTerm]);
 
   const addProduct = (product: Product) => {
+    if (product.stock <= 0 && !allowZeroStock) return;
     addItem({
       productId: product.id,
       name: product.name,
@@ -74,6 +77,7 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
   };
 
   const addVariant = (product: Product, variant: ProductVariant) => {
+    if (variant.stock <= 0 && !allowZeroStock) return;
     addItem({
       productId: product.id,
       variantId: variant.id,
@@ -149,6 +153,7 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
               const hasVariants = variants.length > 0;
               const stock = hasVariants ? variants.reduce((sum, v) => sum + v.stock, 0) : product.stock;
               const isOutOfStock = hasVariants ? variants.every((v) => v.stock === 0) : product.stock === 0;
+              const disabledByStock = isOutOfStock && !allowZeroStock;
               const isLowStock = !isOutOfStock && stock <= product.stockAlert;
               const expiry = expiryInfo(product.expiryDate);
               const expanded = hasVariants && expandedId === product.id;
@@ -167,13 +172,15 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
                       if (hasVariants) setExpandedId(expanded ? null : product.id);
                       else addProduct(product);
                     }}
-                    disabled={isOutOfStock}
+                    disabled={disabledByStock}
                     className={`glass-card relative flex flex-col gap-1 rounded-xl p-3 text-right transition-all duration-150 active:scale-95 ${
-                      isOutOfStock
+                      disabledByStock
                         ? "cursor-not-allowed border-red-500/20 opacity-50"
                         : expanded
                           ? "border-gold/60"
-                          : "hover:border-gold/40"
+                          : isOutOfStock
+                            ? "border-amber-500/30 hover:border-gold/40"
+                            : "hover:border-gold/40"
                     }`}
                   >
                     {isLowStock && (
@@ -218,13 +225,14 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
                       {variants.map((variant) => {
                         const qty = cartQty.get(`${product.id}:${variant.id}`) ?? 0;
                         const variantOut = variant.stock === 0;
+                        const variantDisabled = variantOut && !allowZeroStock;
                         const variantLow = !variantOut && variant.stock <= (variant.stockAlert ?? product.stockAlert);
                         const variantExpiry = expiryInfo(variant.expiryDate);
                         return (
                           <div
                             key={variant.id}
                             className={`flex items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 py-2 ${
-                              variantOut ? "opacity-50" : ""
+                              variantDisabled ? "opacity-50" : ""
                             }`}
                           >
                             {variant.imageUrl && (
@@ -270,7 +278,7 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
                               <button
                                 type="button"
                                 onClick={() => addVariant(product, variant)}
-                                disabled={variantOut}
+                                disabled={variantDisabled}
                                 aria-label={`زيادة ${variant.name}`}
                                 className="flex h-8 w-8 items-center justify-center rounded-lg border border-gold/30 bg-gold/10 text-gold transition disabled:opacity-30"
                               >
