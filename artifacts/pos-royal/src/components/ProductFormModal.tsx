@@ -81,6 +81,87 @@ function ProfitSummary({
   );
 }
 
+function WeightScaleCalculator({
+  priceRaw,
+  currency,
+  weightValue,
+  totalValue,
+  onWeightChange,
+  onTotalChange,
+  onApplyWeightToStock,
+}: {
+  priceRaw: string;
+  currency: string;
+  weightValue: string;
+  totalValue: string;
+  onWeightChange: (nextWeight: string, nextTotal: string) => void;
+  onTotalChange: (nextTotal: string, nextWeight: string) => void;
+  onApplyWeightToStock?: (weight: string) => void;
+}) {
+  const unitPrice = parseFloat(cleanNumber(priceRaw)) || 0;
+
+  const handleWeightInput = (raw: string) => {
+    const cleaned = cleanNumber(raw);
+    const weightNum = parseFloat(cleaned);
+    if (!cleaned || !Number.isFinite(weightNum)) {
+      onWeightChange(cleaned, "");
+      return;
+    }
+    const computedTotal = unitPrice > 0 ? toLatinDigits((weightNum * unitPrice).toFixed(2)) : "";
+    onWeightChange(cleaned, computedTotal);
+  };
+
+  const handleTotalInput = (raw: string) => {
+    const cleaned = cleanNumber(raw);
+    const totalNum = parseFloat(cleaned);
+    if (!cleaned || !Number.isFinite(totalNum)) {
+      onTotalChange(cleaned, "");
+      return;
+    }
+    const computedWeight =
+      unitPrice > 0 ? toLatinDigits(String(Math.round((totalNum / unitPrice) * 1000) / 1000)) : "";
+    onTotalChange(cleaned, computedWeight);
+  };
+
+  return (
+    <div className="space-y-2 rounded-xl border border-gold/25 bg-gold/[0.04] p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-gold">حاسبة الميزان (اختياري)</span>
+        {unitPrice <= 0 && (
+          <span className="text-[10px] text-amber-400">أدخل سعر الكيلو أولاً للحساب التلقائي</span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field
+          label="الوزن (كغ)"
+          value={weightValue}
+          onChange={handleWeightInput}
+          type="number"
+          placeholder="0.000"
+        />
+        <Field
+          label={`إجمالي البيع (${currency})`}
+          value={totalValue}
+          onChange={handleTotalInput}
+          type="number"
+          placeholder="0.00"
+        />
+      </div>
+
+      {onApplyWeightToStock && weightValue && (parseFloat(cleanNumber(weightValue)) || 0) > 0 && (
+        <button
+          type="button"
+          onClick={() => onApplyWeightToStock(cleanNumber(weightValue))}
+          className="w-full rounded-lg border border-gold/25 bg-gold/10 py-1.5 text-[11px] font-medium text-gold transition hover:bg-gold/20"
+        >
+          اعتماد الوزن ({toLatinDigits(weightValue)} كغ) في خانة المخزون
+        </button>
+      )}
+    </div>
+  );
+}
+
 interface ProductFormModalProps {
   product: Product | null;
   categories: CatalogCategory[];
@@ -106,6 +187,12 @@ export default function ProductFormModal({
   const [stockAlert, setStockAlert] = useState(product ? numStr(product.stockAlert) : "");
   const [expiryDate, setExpiryDate] = useState(product?.expiryDate || "");
   const [isWeighted, setIsWeighted] = useState(Boolean(product?.isWeighted));
+  const [calcWeight, setCalcWeight] = useState(product?.isWeighted && product.stock ? numStr(product.stock) : "");
+  const [calcTotal, setCalcTotal] = useState(
+    product?.isWeighted && product.stock && product.price
+      ? toLatinDigits((product.stock * product.price).toFixed(2))
+      : "",
+  );
   const [categoryId, setCategoryId] = useState(product?.categoryId || categories[0]?.id || "");
   const [imageUrl, setImageUrl] = useState<string | undefined>(product?.imageUrl);
   const [variants, setVariants] = useState<ProductVariant[]>(product?.variants ?? []);
@@ -196,6 +283,15 @@ export default function ProductFormModal({
       createdAt: product?.createdAt || Date.now(),
       updatedAt: Date.now(),
     });
+  };
+
+  const handlePriceChange = (nextPrice: string) => {
+    setPrice(nextPrice);
+    const unitPrice = parseFloat(cleanNumber(nextPrice)) || 0;
+    const weightNum = parseFloat(cleanNumber(calcWeight)) || 0;
+    if (isWeighted && unitPrice > 0 && weightNum > 0) {
+      setCalcTotal(toLatinDigits((weightNum * unitPrice).toFixed(2)));
+    }
   };
 
   return (
@@ -301,13 +397,32 @@ export default function ProductFormModal({
                   <Field
                     label={isWeighted ? "سعر الكيلو / الوحدة" : "سعر البيع"}
                     value={price}
-                    onChange={setPrice}
+                    onChange={handlePriceChange}
                     type="number"
                     placeholder="0.00"
                   />
                   <Field label="التكلفة" value={cost} onChange={setCost} type="number" placeholder="0.00" />
                 </div>
                 <ProfitSummary priceRaw={price} costRaw={cost} currency={currency} />
+
+                {isWeighted && (
+                  <WeightScaleCalculator
+                    priceRaw={price}
+                    currency={currency}
+                    weightValue={calcWeight}
+                    totalValue={calcTotal}
+                    onWeightChange={(nextWeight, nextTotal) => {
+                      setCalcWeight(nextWeight);
+                      setCalcTotal(nextTotal);
+                    }}
+                    onTotalChange={(nextTotal, nextWeight) => {
+                      setCalcTotal(nextTotal);
+                      setCalcWeight(nextWeight);
+                    }}
+                    onApplyWeightToStock={(weight) => setStock(weight)}
+                  />
+                )}
+
                 <BarcodeField
                   label="باركود المادة"
                   value={barcode}
@@ -316,7 +431,7 @@ export default function ProductFormModal({
                 />
                 <div className="grid grid-cols-2 gap-3">
                   <Field
-                    label={isWeighted ? "المخزون (كغ / كسر)" : "المخزون"}
+                    label={isWeighted ? "المخزون (اختياري · كغ)" : "المخزون"}
                     value={stock}
                     onChange={setStock}
                     type="number"
