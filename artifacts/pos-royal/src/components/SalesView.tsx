@@ -28,6 +28,7 @@ function matchFromBarcode(categories: CatalogCategory[], barcode: string): Barco
             cost: product.cost,
             qty: 1,
             barcode: product.barcode,
+            isWeighted: product.isWeighted,
           },
         };
       }
@@ -43,12 +44,21 @@ function matchFromBarcode(categories: CatalogCategory[], barcode: string): Barco
             cost: variant.cost,
             qty: 1,
             barcode: variant.barcode,
+            isWeighted: variant.isWeighted ?? product.isWeighted,
           },
         };
       }
     }
   }
   return null;
+}
+
+function formatQty(item: CartItem): string {
+  if (item.isWeighted) {
+    const rounded = Math.round(item.qty * 1000) / 1000;
+    return `${rounded} كغ`;
+  }
+  return `x${item.qty}`;
 }
 
 interface SalesViewProps {
@@ -173,7 +183,7 @@ export default function SalesView({
       previous
         .map((item) =>
           (item.variantId || item.productId) === targetKey
-            ? { ...item, qty: item.qty + delta }
+            ? { ...item, qty: Math.max(0, Math.round((item.qty + delta) * 1000) / 1000) }
             : item,
         )
         .filter((item) => item.qty > 0),
@@ -211,6 +221,7 @@ export default function SalesView({
       cost: product.cost,
       qty: 1,
       barcode: product.barcode,
+      isWeighted: product.isWeighted,
     });
   };
 
@@ -231,6 +242,7 @@ export default function SalesView({
         cost: product.cost,
         qty: 1,
         barcode: product.barcode,
+        isWeighted: product.isWeighted,
       };
       setScanSessionItems((previous) => [newItem, ...previous]);
       setScanSessionFeedback(`${product.name} — تمت إضافة`);
@@ -243,7 +255,15 @@ export default function SalesView({
       cat.id === UNCATEGORIZED_ID ? { ...cat, items: [...cat.items, product] } : cat
     );
     if (saveToCatalog) onCategoriesChange(updated);
-    addItem({ productId: product.id, name: product.name, price: product.price, cost: product.cost, qty: 1, barcode: product.barcode });
+    addItem({
+      productId: product.id,
+      name: product.name,
+      price: product.price,
+      cost: product.cost,
+      qty: 1,
+      barcode: product.barcode,
+      isWeighted: product.isWeighted,
+    });
     setQuickAddBarcode(null);
   };
 
@@ -300,7 +320,7 @@ export default function SalesView({
           <p className="mt-0.5 text-[10px] text-muted-foreground">انقر لزيادة الكمية · اضغط مطولاً لإنقاصها</p>
         </div>
         <span className="rounded-full border border-gold/20 bg-gold/10 px-2.5 py-1 text-[10px] font-semibold text-gold tabular-nums" data-testid="text-scan-session-count">
-          {scanSessionCount} عنصر
+          {Math.round(scanSessionCount * 1000) / 1000} عنصر
         </span>
       </div>
 
@@ -320,12 +340,13 @@ export default function SalesView({
           <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2">
             {scanSessionItems.map((item) => {
               const key = item.variantId || item.productId;
+              const step = item.isWeighted ? 0.25 : 1;
               return (
                 <ScannedProductCard
                   key={key}
                   item={item}
-                  onIncrease={() => updateScanSessionQty(item, 1)}
-                  onDecrease={() => updateScanSessionQty(item, -1)}
+                  onIncrease={() => updateScanSessionQty(item, step)}
+                  onDecrease={() => updateScanSessionQty(item, -step)}
                   onRemove={() => removeScanSessionItem(item)}
                 />
               );
@@ -353,7 +374,7 @@ export default function SalesView({
       <span className="min-w-0">
         <span className="block text-sm font-bold">الانتقال إلى السلة</span>
         <span className="mt-0.5 block text-[10px] font-medium opacity-75">
-          {scanSessionCount} عنصر · {scanSessionTotal.toFixed(2)} DA
+          {Math.round(scanSessionCount * 1000) / 1000} عنصر · {scanSessionTotal.toFixed(2)} {settings.currency}
         </span>
       </span>
       <ShoppingBag size={19} className="shrink-0" />
@@ -362,7 +383,6 @@ export default function SalesView({
 
   return (
     <div className="flex flex-col h-full pb-16" style={{ direction: "rtl" }}>
-      {/* ── Top Bar ── */}
       <div className="glass-card-strong border-b border-gold/20 px-4 pt-3 pb-2">
         <div className="flex items-center justify-between mb-3">
           <h1 className="text-lg font-bold gold-text">{settings.storeName}</h1>
@@ -374,7 +394,6 @@ export default function SalesView({
           )}
         </div>
 
-        {/* Search / Barcode row */}
         <div
           className={`relative flex items-center rounded-xl border transition-all duration-200 ${
             inlineScannerActive
@@ -412,7 +431,6 @@ export default function SalesView({
         </div>
       </div>
 
-      {/* ── Category Pills ── */}
       <div className="hidden" style={{ scrollbarWidth: "none" }}>
         <button
           onClick={() => setSelectedCatId(null)}
@@ -435,7 +453,6 @@ export default function SalesView({
         ))}
       </div>
 
-      {/* ── Product Grid ── */}
       <div className="hidden">
         {filteredProducts.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-40 text-muted-foreground">
@@ -501,7 +518,6 @@ export default function SalesView({
         )}
       </div>
 
-      {/* ── Cart & Checkout ── */}
       <div className="glass-card-strong flex min-h-0 flex-1 flex-col border-t border-gold/20 px-4 py-3">
         {items.length > 0 && (
           <div className="min-h-0 flex-1 overflow-y-auto mb-3 space-y-1" style={{ scrollbarWidth: "thin" }}>
@@ -566,7 +582,6 @@ export default function SalesView({
         </div>
       </div>
 
-      {/* ── Camera Scanner with split layout ── */}
       {externalScannerOpen && (
         <CameraScanner
           key={scannerKey}
@@ -719,8 +734,13 @@ function ScannedProductCard({
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate text-xs font-bold text-ivory">{item.name}</span>
-          <span className="mt-1.5 block text-[11px] font-semibold text-gold tabular-nums" dir="ltr" data-testid={`text-scan-price-${key}`}>
-            {item.price.toFixed(2)} DA
+          <span className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-gold tabular-nums" dir="ltr" data-testid={`text-scan-price-${key}`}>
+            <span>{item.price.toFixed(2)} DA</span>
+            {item.isWeighted && (
+              <span className="rounded bg-gold/15 px-1.5 py-0.5 text-[9px] text-gold" dir="rtl">
+                ميزان
+              </span>
+            )}
           </span>
         </span>
         <span
@@ -728,11 +748,13 @@ function ScannedProductCard({
           dir="ltr"
           data-testid={`text-scan-quantity-${key}`}
         >
-          x{item.qty}
+          {formatQty(item)}
         </span>
       </button>
       <div className="flex items-center justify-between gap-1 border-t border-white/[0.06] pt-1.5">
-        <span className="truncate text-[9px] text-muted-foreground">زيادة / ضغط مطوّل للإنقاص</span>
+        <span className="truncate text-[9px] text-muted-foreground">
+          {item.isWeighted ? "±0.25 كغ" : "زيادة / ضغط مطوّل للإنقاص"}
+        </span>
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
