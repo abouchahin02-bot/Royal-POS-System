@@ -22,13 +22,6 @@ function cleanNumber(raw: string): string {
   return rest.length > 0 ? `${head}.${rest.join("")}` : head;
 }
 
-function formatDateInput(raw: string): string {
-  const digits = toLatinDigits(raw).replace(/\D/g, "").slice(0, 8);
-  if (digits.length <= 4) return digits;
-  if (digits.length <= 6) return `${digits.slice(0, 4)}-${digits.slice(4)}`;
-  return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6)}`;
-}
-
 function validDate(value?: string): string | undefined {
   return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
 }
@@ -142,7 +135,7 @@ export default function ProductFormModal({
       stockAlert: parseInt(cleanNumber(stockAlert), 10) || 5,
       expiryDate: hasVariantsMode ? undefined : validDate(expiryDate),
       categoryId,
-      imageUrl,
+      imageUrl: hasVariantsMode ? undefined : imageUrl,
       variants: finalVariants,
       createdAt: product?.createdAt || Date.now(),
       updatedAt: Date.now(),
@@ -199,7 +192,7 @@ export default function ProductFormModal({
           <div className="space-y-4 p-5">
             {/* Image + name */}
             <div className="flex items-start gap-3">
-              <ImagePicker value={imageUrl} onChange={setImageUrl} />
+              {!hasVariantsMode && <ImagePicker value={imageUrl} onChange={setImageUrl} />}
               <div className="flex-1">
                 <Field label="اسم المادة" value={name} onChange={setName} autoFocus />
               </div>
@@ -258,13 +251,7 @@ export default function ProductFormModal({
                     placeholder="5"
                   />
                 </div>
-                <Field
-                  label="نهاية الصلاحية"
-                  value={expiryDate}
-                  onChange={setExpiryDate}
-                  type="date"
-                  placeholder="YYYY-MM-DD"
-                />
+                <Field label="نهاية الصلاحية" value={expiryDate} onChange={setExpiryDate} type="date" />
               </>
             )}
 
@@ -318,13 +305,7 @@ export default function ProductFormModal({
                       type="number"
                       placeholder="5"
                     />
-                    <Field
-                      label="نهاية الصلاحية"
-                      value={vExpiry}
-                      onChange={setVExpiry}
-                      type="date"
-                      placeholder="YYYY-MM-DD"
-                    />
+                    <Field label="نهاية الصلاحية" value={vExpiry} onChange={setVExpiry} type="date" />
                   </div>
                   <button
                     type="button"
@@ -456,7 +437,6 @@ function VariantRow({
               value={variant.expiryDate || ""}
               onChange={(val) => onChange({ ...variant, expiryDate: val || undefined })}
               type="date"
-              placeholder="YYYY-MM-DD"
             />
           </div>
         </div>
@@ -511,7 +491,7 @@ function BarcodeField({
   );
 }
 
-// ── Text / number / date field (numbers and dates always Latin digits) ──
+// ── Text / number / date field ──
 function Field({
   label,
   value,
@@ -529,7 +509,6 @@ function Field({
 }) {
   const handle = (raw: string) => {
     if (type === "number") onChange(cleanNumber(raw));
-    else if (type === "date") onChange(formatDateInput(raw));
     else onChange(raw);
   };
 
@@ -537,12 +516,12 @@ function Field({
     <div>
       <label className="mb-1 block text-xs text-muted-foreground">{label}</label>
       <input
-        type="text"
-        inputMode={type === "number" ? "decimal" : type === "date" ? "numeric" : undefined}
+        type={type === "date" ? "date" : "text"}
+        inputMode={type === "number" ? "decimal" : undefined}
         lang={type === "text" ? undefined : "en"}
         value={value}
         onChange={(e) => handle(e.target.value)}
-        placeholder={placeholder}
+        placeholder={type === "date" ? undefined : placeholder}
         autoFocus={autoFocus}
         dir={type === "text" ? "rtl" : "ltr"}
         className={`w-full rounded-lg border border-gold/20 bg-white/5 px-3 py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:border-gold/50 focus:outline-none ${
