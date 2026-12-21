@@ -16,6 +16,7 @@ export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModa
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
+  const [isWeighted, setIsWeighted] = useState(false);
   const [saveToCatalog, setSaveToCatalog] = useState(false);
   const hasBarcode = barcode !== "بدون باركود";
 
@@ -35,6 +36,7 @@ export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModa
       cost: numericCost,
       stock: 0,
       stockAlert: 5,
+      isWeighted,
       categoryId: UNCATEGORIZED_ID,
       variants: [],
       createdAt: Date.now(),
@@ -82,7 +84,9 @@ export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModa
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs text-muted-foreground mb-1 block">سعر البيع</label>
+              <label className="text-xs text-muted-foreground mb-1 block">
+                {isWeighted ? "سعر الكيلو / الوحدة" : "سعر البيع"}
+              </label>
               <input
                 type="number"
                 value={price}
@@ -125,7 +129,17 @@ export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModa
           </div>
         </div>
 
-        <label className="mt-4 flex items-center gap-2 text-xs text-ivory">
+        <label className="mt-3 flex items-center gap-2 text-xs text-ivory">
+          <input
+            type="checkbox"
+            checked={isWeighted}
+            onChange={(e) => setIsWeighted(e.target.checked)}
+            className="h-4 w-4 accent-[#d4af37]"
+          />
+          منتج بالوزن / ميزان (كمية كسرية)
+        </label>
+
+        <label className="mt-2.5 flex items-center gap-2 text-xs text-ivory">
           <input
             type="checkbox"
             checked={saveToCatalog}
