@@ -302,6 +302,9 @@ export function getSettings(branchId: string): AppSettings {
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
+    allowZeroStockSale: Boolean(
+      stored.allowZeroStockSale ?? DEFAULT_SETTINGS.allowZeroStockSale,
+    ),
     printer: {
       ...DEFAULT_SETTINGS.printer,
       ...storedPrinter,
