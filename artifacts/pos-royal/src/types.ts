@@ -8,6 +8,7 @@ export interface ProductVariant {
   imageUrl?: string;
   stockAlert?: number;
   expiryDate?: string;
+  isWeighted?: boolean;
 }
 
 export interface Product {
@@ -24,6 +25,7 @@ export interface Product {
   createdAt: number;
   updatedAt: number;
   expiryDate?: string;
+  isWeighted?: boolean;
 }
 
 export interface CatalogCategory {
@@ -41,6 +43,7 @@ export interface CartItem {
   cost: number;
   qty: number;
   barcode?: string;
+  isWeighted?: boolean;
 }
 
 export interface Receipt {
