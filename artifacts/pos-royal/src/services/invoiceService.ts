@@ -12,6 +12,10 @@ export interface InvoiceEditDraft {
   discount: number;
 }
 
+export interface InvoiceEditOptions {
+  allowZeroStockSale?: boolean;
+}
+
 export type InvoiceUpdateResult =
   | { ok: true; receipt: Receipt; categories: CatalogCategory[] }
   | { ok: false; error: string };
@@ -48,7 +52,9 @@ export function reconcileReceiptInventory(
   categories: CatalogCategory[],
   previousItems: CartItem[],
   nextItems: CartItem[],
+  options?: InvoiceEditOptions,
 ): InventoryUpdateResult {
+  const allowZeroStockSale = Boolean(options?.allowZeroStockSale);
   const previous = collectQuantities(previousItems);
   const next = collectQuantities(nextItems);
   const keys = new Set([...previous.keys(), ...next.keys()]);
@@ -77,7 +83,7 @@ export function reconcileReceiptInventory(
           if (!variant) return product;
           foundTarget = true;
           const stock = roundQuantity(variant.stock + delta);
-          if (stock < -0.00005) {
+          if (stock < -0.00005 && !allowZeroStockSale) {
             insufficientStock = true;
             return product;
           }
@@ -91,7 +97,7 @@ export function reconcileReceiptInventory(
 
         foundTarget = true;
         const stock = roundQuantity(product.stock + delta);
-        if (stock < -0.00005) {
+        if (stock < -0.00005 && !allowZeroStockSale) {
           insufficientStock = true;
           return product;
         }
@@ -115,6 +121,7 @@ export function applyInvoiceEdit(
   receipt: Receipt,
   draft: InvoiceEditDraft,
   now = Date.now(),
+  options?: InvoiceEditOptions,
 ): InvoiceUpdateResult {
   if (draft.items.length === 0) {
     return { ok: false, error: "يجب أن تحتوي الفاتورة على صنف واحد على الأقل." };
@@ -157,7 +164,7 @@ export function applyInvoiceEdit(
     return { ok: false, error: "أدخل اسم العميل إذا بقي مبلغ مستحق." };
   }
 
-  const inventory = reconcileReceiptInventory(categories, receipt.items, draft.items);
+  const inventory = reconcileReceiptInventory(categories, receipt.items, draft.items, options);
   if (!inventory.ok) return inventory;
 
   const previousPaidAmount = roundMoney(
