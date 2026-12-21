@@ -81,18 +81,32 @@ jobs:
 
       - name: Add Android permissions
         run: |
-          MANIFEST=artifacts/pos-royal/android/app/src/main/AndroidManifest.xml
-          add_line() {
-            if ! grep -q "$1" "$MANIFEST"; then
-              sed -i "s|<application|$2\n    <application\vert{}" "$MANIFEST"
-            fi
-          }
-          add_line "android.permission.CAMERA" '<uses-permission android:name="android.permission.CAMERA" />'
-          add_line "android.hardware.camera" '<uses-feature android:name="android.hardware.camera" android:required="false" />'
-          add_line "android.permission.RECORD_AUDIO" '<uses-permission android:name="android.permission.RECORD_AUDIO" />'
-          add_line "android.permission.FLASHLIGHT" '<uses-permission android:name="android.permission.FLASHLIGHT" />'
-          add_line "android.permission.MODIFY_AUDIO_SETTINGS" '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />'
-          grep -n "permission\|uses-feature" "$MANIFEST"
+          python3 - <<'PY'
+          from pathlib import Path
+
+          manifest_path = Path("artifacts/pos-royal/android/app/src/main/AndroidManifest.xml")
+          content = manifest_path.read_text(encoding="utf-8")
+
+          entries = [
+              ("android.permission.CAMERA", '    <uses-permission android:name="android.permission.CAMERA" />'),
+              ("android.hardware.camera", '    <uses-feature android:name="android.hardware.camera" android:required="false" />'),
+              ("android.permission.RECORD_AUDIO", '    <uses-permission android:name="android.permission.RECORD_AUDIO" />'),
+              ("android.permission.FLASHLIGHT", '    <uses-permission android:name="android.permission.FLASHLIGHT" />'),
+              ("android.permission.MODIFY_AUDIO_SETTINGS", '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />'),
+          ]
+
+          missing = [tag for needle, tag in entries if needle not in content]
+          if missing:
+              block = "\n".join(missing) + "\n"
+              target = "<application"
+              if target in content:
+                  content = content.replace(target, block + target, 1)
+                  manifest_path.write_text(content, encoding="utf-8")
+
+          for line in manifest_path.read_text(encoding="utf-8").splitlines():
+              if "permission" in line or "uses-feature" in line:
+                  print(line)
+          PY
 
       - name: Add native Android print bridge
         run: |
@@ -124,4 +138,55 @@ jobs:
                           byte[] data = android.util.Base64.decode(dataBase64, android.util.Base64.DEFAULT);
                           java.net.Socket socket = new java.net.Socket();
                           socket.connect(new java.net.InetSocketAddress(host, port), 5000);
-                          java.io.OutputStream out
+                          java.io.OutputStream out = socket.getOutputStream();
+                          out.write(data);
+                          out.flush();
+                          socket.close();
+                          return "ok";
+                      } catch (Exception e) {
+                          return "ERR: " + e.getMessage();
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void print() {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              WebView wv = getBridge().getWebView();
+                              PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
+                              String jobName = "Royal POS";
+                              PrintDocumentAdapter adapter = wv.createPrintDocumentAdapter(jobName);
+                              pm.print(jobName, adapter, new PrintAttributes.Builder().build());
+                          }
+                      });
+                  }
+              }
+          }
+          EOF
+          cat "$MAIN"
+
+      - name: Build Android APK (with retry on 429)
+        working-directory: artifacts/pos-royal/android
+        shell: bash
+        run: |
+          chmod +x gradlew
+          echo -e "org.gradle.caching=true\norg.gradle.parallel=true" >> gradle.properties
+          attempts=0
+          max_attempts=4
+          until ./gradlew assembleDebug --no-daemon --build-cache; do
+            attempts=$((attempts + 1))
+            if [ "$attempts" -ge "$max_attempts" ]; then
+              echo "Gradle failed after $max_attempts attempts."
+              exit 1
+            fi
+            sleep_sec=$((attempts * 20))
+            echo "Attempt $attempts failed (possible 429 rate limit). Retrying in ${sleep_sec}s..."
+            sleep "$sleep_sec"
+          done
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Royal-POS-APK
+          path: artifacts/pos-royal/android/app/build/outputs/apk/debug/app-debug.apk
