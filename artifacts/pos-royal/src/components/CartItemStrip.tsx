@@ -1,0 +1,226 @@
+import { useState } from "react";
+import { X, Check, Edit2 } from "lucide-react";
+import { useCart } from "../context/CartContext";
+import { useSettings } from "../context/SettingsContext";
+import type { CartItem } from "../types";
+
+interface CartItemStripProps {
+  item: CartItem;
+  onMakePricePermanent?: (item: CartItem, newPrice: number) => void;
+}
+
+function toLatinDigits(value: string): string {
+  return value
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
+function cleanDecimal(raw: string): string {
+  const latin = toLatinDigits(raw)
+    .replace(/[\u066b\u060c,]/g, ".")
+    .replace(/[^0-9.]/g, "");
+  const [head, ...rest] = latin.split(".");
+  return rest.length > 0 ? `${head}.${rest.join("")}` : head;
+}
+
+function roundQty(value: number): number {
+  return Math.round((value + Number.EPSILON) * 1000) / 1000;
+}
+
+export default function CartItemStrip({ item, onMakePricePermanent }: CartItemStripProps) {
+  const { updateItemQty, updateItemPrice, removeItem } = useCart();
+  const { settings } = useSettings();
+  const isWeighted = Boolean(item.isWeighted);
+
+  const [editing, setEditing] = useState(false);
+  const [editQty, setEditQty] = useState(String(item.qty));
+  const [editPrice, setEditPrice] = useState(String(item.price));
+  const [editTotal, setEditTotal] = useState((item.qty * item.price).toFixed(2));
+  const [lastCalcMode, setLastCalcMode] = useState<"qty" | "total">("qty");
+  const [permanent, setPermanent] = useState(false);
+
+  const openEditor = () => {
+    const qtyStr = toLatinDigits(String(item.qty));
+    const priceStr = toLatinDigits(String(item.price));
+    const totalStr = toLatinDigits((item.qty * item.price).toFixed(2));
+    setEditQty(qtyStr);
+    setEditPrice(priceStr);
+    setEditTotal(totalStr);
+    setLastCalcMode("qty");
+    setPermanent(false);
+    setEditing(true);
+  };
+
+  const handleQtyChange = (raw: string) => {
+    const cleaned = cleanDecimal(raw);
+    setEditQty(cleaned);
+    setLastCalcMode("qty");
+    const qtyNum = parseFloat(cleaned) || 0;
+    const priceNum = parseFloat(cleanDecimal(editPrice)) || 0;
+    setEditTotal(toLatinDigits((qtyNum * priceNum).toFixed(2)));
+  };
+
+  const handleTotalChange = (raw: string) => {
+    const cleaned = cleanDecimal(raw);
+    setEditTotal(cleaned);
+    setLastCalcMode("total");
+    const totalNum = parseFloat(cleaned) || 0;
+    const priceNum = parseFloat(cleanDecimal(editPrice)) || 0;
+    if (priceNum > 0) {
+      setEditQty(toLatinDigits(String(roundQty(totalNum / priceNum))));
+    }
+  };
+
+  const handlePriceChange = (raw: string) => {
+    const cleaned = cleanDecimal(raw);
+    setEditPrice(cleaned);
+    const priceNum = parseFloat(cleaned) || 0;
+    if (!isWeighted) return;
+    if (lastCalcMode === "total") {
+      const totalNum = parseFloat(cleanDecimal(editTotal)) || 0;
+      if (priceNum > 0) {
+        setEditQty(toLatinDigits(String(roundQty(totalNum / priceNum))));
+      }
+    } else {
+      const qtyNum = parseFloat(cleanDecimal(editQty)) || 0;
+      setEditTotal(toLatinDigits((qtyNum * priceNum).toFixed(2)));
+    }
+  };
+
+  const handleSaveEdit = () => {
+    const newPrice = parseFloat(cleanDecimal(editPrice)) || 0;
+    const newQty = isWeighted
+      ? roundQty(parseFloat(cleanDecimal(editQty)) || 0)
+      : Math.max(0, parseInt(cleanDecimal(editQty), 10) || 0);
+
+    if (newQty > 0) {
+      updateItemQty(item.productId, newQty, item.variantId);
+      updateItemPrice(item.productId, newPrice, item.variantId);
+      if (permanent && newPrice > 0) onMakePricePermanent?.(item, newPrice);
+    } else {
+      removeItem(item.productId, item.variantId);
+    }
+    setPermanent(false);
+    setEditing(false);
+  };
+
+  if (editing) {
+    return (
+      <div className="glass-card rounded-lg p-2.5 border border-gold/30 animate-slide-up">
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+            <span className="text-xs font-medium text-ivory truncate">{item.name}</span>
+            {isWeighted && (
+              <span className="shrink-0 rounded bg-gold/15 px-1.5 py-0.5 text-[9px] font-semibold text-gold">
+                ميزان
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setEditing(false)}
+            className="p-1 text-muted-foreground"
+            aria-label="إغلاق تعديل العنصر"
+          >
+            <X size={14} />
+          </button>
+        </div>
+
+        <div className={`grid ${isWeighted ? "grid-cols-3" : "grid-cols-2"} gap-2 items-end`}>
+          <div className="min-w-0">
+            <label className="text-[9px] text-muted-foreground block mb-0.5">
+              {isWeighted ? "الوزن (كغ)" : "الكمية"}
+            </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={editQty}
+              onChange={(e) => handleQtyChange(e.target.value)}
+              className="w-full bg-white/5 border border-gold/20 rounded px-2 py-1.5 text-xs text-ivory numeric focus:outline-none focus:border-gold/40"
+              dir="ltr"
+              autoFocus
+            />
+          </div>
+
+          {isWeighted && (
+            <div className="min-w-0">
+              <label className="text-[9px] text-gold block mb-0.5">
+                الإجمالي ({settings.currency})
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={editTotal}
+                onChange={(e) => handleTotalChange(e.target.value)}
+                className="w-full bg-gold/10 border border-gold/35 rounded px-2 py-1.5 text-xs font-bold text-gold numeric focus:outline-none focus:border-gold/60"
+                dir="ltr"
+              />
+            </div>
+          )}
+
+          <div className="min-w-0 flex items-end gap-1">
+            <div className="flex-1 min-w-0">
+              <label className="text-[9px] text-muted-foreground block mb-0.5">
+                {isWeighted ? "سعر الكغ" : "السعر"}
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={editPrice}
+                onChange={(e) => handlePriceChange(e.target.value)}
+                className="w-full bg-white/5 border border-gold/20 rounded px-2 py-1.5 text-xs text-ivory numeric focus:outline-none focus:border-gold/40"
+                dir="ltr"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleSaveEdit}
+              aria-label="تأكيد التعديل"
+              className="p-1.5 rounded-lg gold-gradient text-black shrink-0"
+            >
+              <Check size={14} />
+            </button>
+          </div>
+        </div>
+
+        {onMakePricePermanent && (
+          <label className="mt-2 flex items-center gap-2 text-[10px] text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={permanent}
+              onChange={(e) => setPermanent(e.target.checked)}
+              className="h-4 w-4 accent-[#d4af37]"
+            />
+            حفظ هذا السعر كسعر دائم للمنتج
+          </label>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={openEditor}
+      className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 bg-white/3 hover:bg-white/5 transition-colors group text-right"
+    >
+      <div className="flex-1 min-w-0 flex items-center gap-1.5">
+        <span className="text-xs text-ivory truncate">{item.name}</span>
+        {isWeighted && (
+          <span className="shrink-0 rounded bg-gold/15 px-1.5 py-0.5 text-[9px] font-semibold text-gold">
+            ميزان
+          </span>
+        )}
+      </div>
+      <div className="flex items-center gap-3 shrink-0">
+        <span className="text-[10px] text-muted-foreground numeric" dir="ltr">
+          {isWeighted ? `${roundQty(item.qty)} كغ` : item.qty} × {item.price.toFixed(2)}
+        </span>
+        <span className="text-xs font-bold text-gold numeric min-w-[50px] text-left" dir="ltr">
+          {(item.qty * item.price).toFixed(2)}
+        </span>
+        <Edit2 size={10} className="text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+      </div>
+    </button>
+  );
+}
