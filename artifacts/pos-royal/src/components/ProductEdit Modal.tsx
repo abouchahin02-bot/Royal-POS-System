@@ -79,12 +79,16 @@ export default function ProductEditModal({
   const handleSave = () => {
     if (!canSave) return;
     const activeVariants = hasVariants ? variants : [];
+    const safeMinPrice =
+      activeVariants.length > 0 ? Math.min(...activeVariants.map((v) => v.price)) : 0;
+    const safeCost = activeVariants.length > 0 ? activeVariants[0].cost : 0;
+
     onSave({
       id: product?.id || generateId(),
       name: name.trim(),
       barcode: hasVariants ? undefined : toLatinDigits(barcode).trim() || undefined,
-      price: hasVariants ? Math.min(...activeVariants.map((v) => v.price)) : parseFloat(toLatinDigits(price)) || 0,
-      cost: hasVariants ? activeVariants[0].cost : parseFloat(toLatinDigits(cost)) || 0,
+      price: hasVariants ? safeMinPrice : parseFloat(toLatinDigits(price)) || 0,
+      cost: hasVariants ? safeCost : parseFloat(toLatinDigits(cost)) || 0,
       stock: hasVariants ? activeVariants.reduce((sum, v) => sum + v.stock, 0) : parseInt(toLatinDigits(stock), 10) || 0,
       stockAlert: parseInt(toLatinDigits(stockAlert), 10) || 5,
       expiryDate: hasVariants ? undefined : expiryDate || undefined,
@@ -224,7 +228,14 @@ export default function ProductEditModal({
 
                 <div className="grid grid-cols-2 gap-3">
                   <Field label="المخزون" value={stock} onChange={setStock} type="number" dir="ltr" placeholder="" />
-                  <Field label="تنبيه المخزون" value={stockAlert} onChange={setStockAlert} type="number" dir="ltr" placeholder="" />
+                  <Field
+                    label="تنبيه المخزون"
+                    value={stockAlert}
+                    onChange={setStockAlert}
+                    type="number"
+                    dir="ltr"
+                    placeholder=""
+                  />
                 </div>
                 <Field label="نهاية الصلاحية" value={expiryDate} onChange={setExpiryDate} type="date" dir="ltr" />
               </>
@@ -282,7 +293,14 @@ export default function ProductEditModal({
                       <Field label="المخزون" value={vStock} onChange={setVStock} type="number" dir="ltr" placeholder="" />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <Field label="تنبيه المخزون" value={vStockAlert} onChange={setVStockAlert} type="number" dir="ltr" placeholder="" />
+                      <Field
+                        label="تنبيه المخزون"
+                        value={vStockAlert}
+                        onChange={setVStockAlert}
+                        type="number"
+                        dir="ltr"
+                        placeholder=""
+                      />
                       <Field label="نهاية الصلاحية" value={vExpiry} onChange={setVExpiry} type="date" dir="ltr" />
                     </div>
                     <button
