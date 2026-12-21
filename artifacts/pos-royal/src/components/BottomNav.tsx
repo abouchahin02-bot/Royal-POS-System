@@ -10,7 +10,7 @@ interface BottomNavProps {
 
 // RTL display order: المنتجات | الفواتير | [المبيعات] | التقارير | المزيد
 const LEFT_ITEMS: { id: ActiveView; label: string; icon: typeof ShoppingCart }[] = [
-  { id: "products", label: "المنتجات", icon: Package },
+  { id: "products", label: "المواد", icon: Package },
   { id: "receipts", label: "الفواتير", icon: Receipt },
 ];
 
