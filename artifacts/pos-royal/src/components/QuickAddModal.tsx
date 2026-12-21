@@ -3,6 +3,7 @@ import { X, Plus } from "lucide-react";
 import type { Product } from "../types";
 import { UNCATEGORIZED_ID } from "../types";
 import { generateId } from "../services/localDB";
+import { useSettings } from "../context/SettingsContext";
 
 interface QuickAddModalProps {
   barcode: string;
@@ -11,11 +12,18 @@ interface QuickAddModalProps {
 }
 
 export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModalProps) {
+  const { settings } = useSettings();
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
   const [saveToCatalog, setSaveToCatalog] = useState(false);
   const hasBarcode = barcode !== "بدون باركود";
+
+  const numericPrice = parseFloat(price) || 0;
+  const numericCost = parseFloat(cost) || 0;
+  const profit = numericPrice - numericCost;
+  const marginPercent = numericPrice > 0 ? (profit / numericPrice) * 100 : 0;
+  const isLoss = profit < 0;
 
   const handleSave = () => {
     if (!name.trim() || !price) return;
@@ -23,8 +31,8 @@ export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModa
       id: generateId(),
       name: name.trim(),
       barcode,
-      price: parseFloat(price) || 0,
-      cost: parseFloat(cost) || 0,
+      price: numericPrice,
+      cost: numericCost,
       stock: 0,
       stockAlert: 5,
       categoryId: UNCATEGORIZED_ID,
@@ -32,7 +40,7 @@ export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModa
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
-        onSave(product, saveToCatalog);
+    onSave(product, saveToCatalog);
   };
 
   return (
@@ -46,7 +54,7 @@ export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModa
           </button>
         </div>
 
-              <div className={hasBarcode ? "mb-3 px-3 py-2 rounded-lg bg-gold/10 border border-gold/20" : "hidden"}>
+        <div className={hasBarcode ? "mb-3 px-3 py-2 rounded-lg bg-gold/10 border border-gold/20" : "hidden"}>
           <span className="text-[10px] text-muted-foreground">الباركود</span>
           <input
             type="text"
@@ -98,16 +106,34 @@ export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModa
               />
             </div>
           </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-gold/20 bg-white/[0.04] px-3 py-2 text-xs">
+            <span className="text-muted-foreground">نسبة الربح</span>
+            <div className="flex items-center gap-2 numeric" dir="ltr">
+              <span className={isLoss ? "font-bold text-red-400" : "font-bold text-emerald-400"}>
+                {profit >= 0 ? "+" : ""}
+                {profit.toFixed(2)} {settings.currency}
+              </span>
+              <span
+                className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                  isLoss ? "bg-red-500/15 text-red-300" : "bg-gold/15 text-gold"
+                }`}
+              >
+                {marginPercent.toFixed(1)}%
+              </span>
+            </div>
+          </div>
         </div>
-          <label className="mt-4 flex items-center gap-2 text-xs text-ivory">
-            <input
-              type="checkbox"
-              checked={saveToCatalog}
-              onChange={(e) => setSaveToCatalog(e.target.checked)}
-              className="h-4 w-4 accent-[#d4af37]"
-            />
-            إدراج هذا المنتج في إدارة المنتجات
-          </label>
+
+        <label className="mt-4 flex items-center gap-2 text-xs text-ivory">
+          <input
+            type="checkbox"
+            checked={saveToCatalog}
+            onChange={(e) => setSaveToCatalog(e.target.checked)}
+            className="h-4 w-4 accent-[#d4af37]"
+          />
+          إدراج هذا المنتج في إدارة المنتجات
+        </label>
         <button
           onClick={handleSave}
           disabled={!name.trim() || !price}
