@@ -1,5 +1,5 @@
 import { useState, useRef, useMemo, useCallback, useEffect } from "react";
-import { Search, ScanBarcode, Trash2, ShoppingBag, TrendingUp, Layers, Plus, Minus, Banknote, HandCoins, X } from "lucide-react";
+import { Search, ScanBarcode, Trash2, ShoppingBag, TrendingUp, Layers, Plus, Minus, Banknote, HandCoins, X, Zap } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
 import type { CatalogCategory, Product, CartItem, PaymentMethod } from "../types";
@@ -7,33 +7,43 @@ import { UNCATEGORIZED_ID } from "../types";
 import QuickAddModal from "./QuickAddModal";
 import CartItemStrip from "./CartItemStrip";
 import CameraScanner from "./CameraScanner";
-import { Zap } from "lucide-react";
 
 const NO_BARCODE_LABEL = "بدون باركود";
 
-function cartItemFromBarcode(categories: CatalogCategory[], barcode: string): CartItem | null {
+interface BarcodeMatch {
+  item: CartItem;
+  stock: number;
+}
+
+function matchFromBarcode(categories: CatalogCategory[], barcode: string): BarcodeMatch | null {
   for (const category of categories) {
     for (const product of category.items) {
       if (product.barcode === barcode) {
         return {
-          productId: product.id,
-          name: product.name,
-          price: product.price,
-          cost: product.cost,
-          qty: 1,
-          barcode: product.barcode,
+          stock: product.stock,
+          item: {
+            productId: product.id,
+            name: product.name,
+            price: product.price,
+            cost: product.cost,
+            qty: 1,
+            barcode: product.barcode,
+          },
         };
       }
       const variant = product.variants.find((item) => item.barcode === barcode);
       if (variant) {
         return {
-          productId: product.id,
-          variantId: variant.id,
-          name: `${product.name} — ${variant.name}`,
-          price: variant.price,
-          cost: variant.cost,
-          qty: 1,
-          barcode: variant.barcode,
+          stock: variant.stock,
+          item: {
+            productId: product.id,
+            variantId: variant.id,
+            name: `${product.name} — ${variant.name}`,
+            price: variant.price,
+            cost: variant.cost,
+            qty: 1,
+            barcode: variant.barcode,
+          },
         };
       }
     }
@@ -68,6 +78,8 @@ export default function SalesView({
 }: SalesViewProps) {
   const { items, addItem, clearCart, total, totalProfit, itemCount } = useCart();
   const { settings } = useSettings();
+  const allowZeroStock = Boolean(settings.allowZeroStockSale);
+
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
   const [quickAddBarcode, setQuickAddBarcode] = useState<string | null>(null);
@@ -77,7 +89,7 @@ export default function SalesView({
   const [scanSessionItems, setScanSessionItems] = useState<CartItem[]>([]);
   const [scanSessionFeedback, setScanSessionFeedback] = useState("");
   const [lastScannedBarcode, setLastScannedBarcode] = useState("");
-    const [scannerKey, setScannerKey] = useState(0);
+  const [scannerKey, setScannerKey] = useState(0);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
 
   const allProducts = useMemo(() => categories.flatMap((cat) => cat.items), [categories]);
@@ -95,13 +107,23 @@ export default function SalesView({
     return prods;
   }, [categories, selectedCatId, searchTerm, allProducts]);
 
+  const canSellStock = useCallback(
+    (stock: number, label: string) => {
+      if (stock > 0 || allowZeroStock) return true;
+      window.alert(`المخزون صفر للمادة "${label}". فعّل خيار السماح بالبيع عند نفاد المخزون من الإعدادات.`);
+      return false;
+    },
+    [allowZeroStock],
+  );
+
   const handleBarcode = useCallback(
     (barcode: string) => {
       const normalizedBarcode = barcode.trim();
       if (!normalizedBarcode) return;
-      const cartItem = cartItemFromBarcode(categories, normalizedBarcode);
-      if (cartItem) {
-        addItem(cartItem);
+      const match = matchFromBarcode(categories, normalizedBarcode);
+      if (match) {
+        if (!canSellStock(match.stock, match.item.name)) return;
+        addItem(match.item);
         onExternalScannerClose?.();
       } else {
         setQuickAddBarcode(normalizedBarcode);
@@ -110,24 +132,31 @@ export default function SalesView({
       setSearchTerm("");
       setInlineScannerActive(false);
     },
-    [categories, addItem, onExternalScannerClose]
+    [categories, addItem, onExternalScannerClose, canSellStock]
   );
 
-  const handleScannerBarcode = useCallback((barcode: string) => {
-    const cartItem = cartItemFromBarcode(categories, barcode.trim());
-    if (!cartItem) {
-      setQuickAddBarcode(barcode.trim());
-      onExternalScannerClose?.();
-      return;
-    }
-    setScanSessionItems((previous) => {
-      const key = cartItem.variantId || cartItem.productId;
-      const existing = previous.find((item) => (item.variantId || item.productId) === key);
-            const others = previous.filter((item) => (item.variantId || item.productId) !== key);
-      return [existing ? { ...existing, qty: existing.qty + 1 } : cartItem, ...others];
-    });
-    setScanSessionFeedback(`${cartItem.name} — تمت إضافته`);
-  }, [categories, onExternalScannerClose]);
+  const handleScannerBarcode = useCallback(
+    (barcode: string) => {
+      const match = matchFromBarcode(categories, barcode.trim());
+      if (!match) {
+        setQuickAddBarcode(barcode.trim());
+        onExternalScannerClose?.();
+        return;
+      }
+      if (match.stock <= 0 && !allowZeroStock) {
+        setScanSessionFeedback(`${match.item.name} — المخزون صفر (غير مسموح)`);
+        return;
+      }
+      setScanSessionItems((previous) => {
+        const key = match.item.variantId || match.item.productId;
+        const existing = previous.find((item) => (item.variantId || item.productId) === key);
+        const others = previous.filter((item) => (item.variantId || item.productId) !== key);
+        return [existing ? { ...existing, qty: existing.qty + 1 } : match.item, ...others];
+      });
+      setScanSessionFeedback(`${match.item.name} — تمت إضافته`);
+    },
+    [categories, onExternalScannerClose, allowZeroStock]
+  );
 
   const scanSessionCount = useMemo(
     () => scanSessionItems.reduce((sum, item) => sum + item.qty, 0),
@@ -174,6 +203,7 @@ export default function SalesView({
   };
 
   const handleAddProduct = (product: Product) => {
+    if (!canSellStock(product.stock, product.name)) return;
     addItem({
       productId: product.id,
       name: product.name,
@@ -184,14 +214,16 @@ export default function SalesView({
     });
   };
 
-    const handleQuickAddSave = (savedProduct: Product, saveToCatalog = true) => {
+  const handleQuickAddSave = (savedProduct: Product, saveToCatalog = true) => {
     const product = savedProduct.barcode === NO_BARCODE_LABEL ? { ...savedProduct, barcode: "" } : savedProduct;
-        if (externalScannerOpen) {
-              if (saveToCatalog) onCategoriesChange(
-        categories.map((cat) =>
-          cat.id === UNCATEGORIZED_ID ? { ...cat, items: [...cat.items, product] } : cat
-        )
-      );
+    if (externalScannerOpen) {
+      if (saveToCatalog) {
+        onCategoriesChange(
+          categories.map((cat) =>
+            cat.id === UNCATEGORIZED_ID ? { ...cat, items: [...cat.items, product] } : cat
+          )
+        );
+      }
       const newItem: CartItem = {
         productId: product.id,
         name: product.name,
@@ -206,14 +238,15 @@ export default function SalesView({
       setQuickAddBarcode(null);
       setScannerKey((key) => key + 1);
       return;
-        }
+    }
     const updated = categories.map((cat) =>
       cat.id === UNCATEGORIZED_ID ? { ...cat, items: [...cat.items, product] } : cat
     );
-        if (saveToCatalog) onCategoriesChange(updated);
+    if (saveToCatalog) onCategoriesChange(updated);
     addItem({ productId: product.id, name: product.name, price: product.price, cost: product.cost, qty: 1, barcode: product.barcode });
     setQuickAddBarcode(null);
   };
+
   const handleMakePricePermanent = (item: CartItem, newPrice: number) => {
     const updated = categories.map((cat) => ({
       ...cat,
@@ -232,6 +265,7 @@ export default function SalesView({
     }));
     onCategoriesChange(updated);
   };
+
   const handleCompleteSale = () => {
     if (items.length === 0) return;
     setPaymentModalOpen(true);
@@ -284,18 +318,18 @@ export default function SalesView({
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
           <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2">
-          {scanSessionItems.map((item) => {
-            const key = item.variantId || item.productId;
-            return (
-              <ScannedProductCard
-                key={key}
-                item={item}
-                onIncrease={() => updateScanSessionQty(item, 1)}
-                onDecrease={() => updateScanSessionQty(item, -1)}
-                onRemove={() => removeScanSessionItem(item)}
-              />
-            );
-          })}
+            {scanSessionItems.map((item) => {
+              const key = item.variantId || item.productId;
+              return (
+                <ScannedProductCard
+                  key={key}
+                  item={item}
+                  onIncrease={() => updateScanSessionQty(item, 1)}
+                  onDecrease={() => updateScanSessionQty(item, -1)}
+                  onRemove={() => removeScanSessionItem(item)}
+                />
+              );
+            })}
           </div>
         </div>
       )}
@@ -328,7 +362,6 @@ export default function SalesView({
 
   return (
     <div className="flex flex-col h-full pb-16" style={{ direction: "rtl" }}>
-
       {/* ── Top Bar ── */}
       <div className="glass-card-strong border-b border-gold/20 px-4 pt-3 pb-2">
         <div className="flex items-center justify-between mb-3">
@@ -417,15 +450,20 @@ export default function SalesView({
             {filteredProducts.map((product) => {
               const isLowStock = product.stock > 0 && product.stock <= product.stockAlert;
               const isOutOfStock = product.stock === 0;
+              const disabledByStock = isOutOfStock && !allowZeroStock;
               const profitMargin = product.price > 0 ? Math.round(((product.price - product.cost) / product.price) * 100) : 0;
 
               return (
                 <button
                   key={product.id}
                   onClick={() => handleAddProduct(product)}
-                  disabled={isOutOfStock}
+                  disabled={disabledByStock}
                   className={`relative glass-card rounded-xl p-3 text-right transition-all duration-150 active:scale-95 flex flex-col gap-1 ${
-                    isOutOfStock ? "opacity-50 cursor-not-allowed border-red-500/20" : "hover:border-gold/40"
+                    disabledByStock
+                      ? "opacity-50 cursor-not-allowed border-red-500/20"
+                      : isOutOfStock
+                        ? "border-amber-500/30 hover:border-gold/40"
+                        : "hover:border-gold/40"
                   }`}
                 >
                   {isLowStock && <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-amber-400 animate-pulse" />}
@@ -516,15 +554,15 @@ export default function SalesView({
             <ShoppingBag size={18} />
             إتمام البيع
           </button>
-                        <button
-                type="button"
-                onClick={() => setQuickAddBarcode(NO_BARCODE_LABEL)}
-                aria-label="إضافة منتج بدون باركود"
-                title="إضافة منتج بدون باركود"
-                className="p-3 rounded-xl bg-gold/10 border border-gold/30 text-gold transition-colors hover:bg-gold/20"
-              >
-                <Zap size={18} />
-              </button>
+          <button
+            type="button"
+            onClick={() => setQuickAddBarcode(NO_BARCODE_LABEL)}
+            aria-label="إضافة منتج بدون باركود"
+            title="إضافة منتج بدون باركود"
+            className="p-3 rounded-xl bg-gold/10 border border-gold/30 text-gold transition-colors hover:bg-gold/20"
+          >
+            <Zap size={18} />
+          </button>
         </div>
       </div>
 
@@ -535,7 +573,7 @@ export default function SalesView({
           onDetected={handleScannerBarcode}
           onClose={() => onExternalScannerClose?.()}
           onPreview={setLastScannedBarcode}
-          isBarcodeKnown={(barcode) => Boolean(cartItemFromBarcode(categories, barcode))}
+          isBarcodeKnown={(barcode) => Boolean(matchFromBarcode(categories, barcode))}
           onAddUnknownBarcode={(barcode) => {
             setQuickAddBarcode(barcode);
           }}
@@ -546,18 +584,18 @@ export default function SalesView({
         />
       )}
 
-              {quickAddBarcode && (
-          <div className="relative z-[120]">
-            <QuickAddModal
-              barcode={quickAddBarcode}
-              onSave={handleQuickAddSave}
-              onClose={() => {
-                setQuickAddBarcode(null);
-                if (externalScannerOpen) setScannerKey((key) => key + 1);
-              }}
-            />
-          </div>
-        )}
+      {quickAddBarcode && (
+        <div className="relative z-[120]">
+          <QuickAddModal
+            barcode={quickAddBarcode}
+            onSave={handleQuickAddSave}
+            onClose={() => {
+              setQuickAddBarcode(null);
+              if (externalScannerOpen) setScannerKey((key) => key + 1);
+            }}
+          />
+        </div>
+      )}
       {paymentModalOpen && (
         <PaymentModal
           total={finalTotal}
@@ -894,4 +932,3 @@ function PaymentMethodButton({
     </button>
   );
 }
-
