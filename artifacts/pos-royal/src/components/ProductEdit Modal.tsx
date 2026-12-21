@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, ScanBarcode, X } from "lucide-react";
+import { Check, ChevronDown, ScanBarcode, Trash2, X } from "lucide-react";
 import type { CatalogCategory, Product, ProductVariant } from "../types";
 import { generateId } from "../services/localDB";
 import CameraScanner from "./CameraScanner";
@@ -11,6 +11,7 @@ interface ProductEditModalProps {
   product: Product | null;
   categories: CatalogCategory[];
   onSave: (p: Product) => void;
+  onDelete?: (productId: string) => void;
   onClose: () => void;
   currency: string;
 }
@@ -21,10 +22,16 @@ function toLatinDigits(value: string) {
     .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
 }
 
-export default function ProductEditModal({ product, categories, onSave, onClose, currency }: ProductEditModalProps) {
+export default function ProductEditModal({
+  product,
+  categories,
+  onSave,
+  onDelete,
+  onClose,
+  currency,
+}: ProductEditModalProps) {
   const initialHasVariants = (product?.variants?.length ?? 0) > 0;
 
-  // Product fields start empty for a new product.
   const [name, setName] = useState(product?.name ?? "");
   const [barcode, setBarcode] = useState(product?.barcode ? toLatinDigits(product.barcode) : "");
   const [price, setPrice] = useState(product ? toLatinDigits(String(product.price)) : "");
@@ -89,6 +96,11 @@ export default function ProductEditModal({ product, categories, onSave, onClose,
     });
   };
 
+  const handleDelete = () => {
+    if (!product || !onDelete) return;
+    onDelete(product.id);
+  };
+
   const addVariant = () => {
     if (!vName.trim()) return;
     setVariants((prev) => [
@@ -120,56 +132,51 @@ export default function ProductEditModal({ product, categories, onSave, onClose,
       <div className="fixed inset-0 z-[80] flex items-end justify-center animate-fade-in sm:items-center">
         <div className="absolute inset-0 bg-black/70" onClick={onClose} />
         <div className="relative max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-2xl glass-card-strong animate-slide-up sm:rounded-2xl">
-          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gold/20 px-5 py-4 glass-card-strong">
-            <h3 className="text-base font-bold gold-text">{product ? "تعديل المنتج" : "إضافة منتج"}</h3>
-            <button onClick={onClose} className="rounded-lg p-1.5 text-muted-foreground hover:bg-white/5">
-              <X size={18} />
-            </button>
+          <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-gold/20 px-4 py-3 glass-card-strong">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                title="إغلاق"
+                className="rounded-lg p-1.5 text-muted-foreground hover:bg-white/5"
+              >
+                <X size={18} />
+              </button>
+              <h3 className="text-base font-bold gold-text">{product ? "تعديل المادة" : "إضافة مادة"}</h3>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {product && onDelete && (
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  title="حذف"
+                  className="flex items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-red-500"
+                >
+                  <Trash2 size={14} />
+                  حذف
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={!canSave}
+                title="حفظ"
+                className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-500 disabled:opacity-40"
+              >
+                <Check size={14} />
+                حفظ
+              </button>
+            </div>
           </div>
 
           <div className="space-y-4 p-5">
             <div className="flex items-start gap-3">
               <ImagePicker value={imageUrl} onChange={setImageUrl} />
               <div className="flex-1">
-                <Field label="اسم المنتج" value={name} onChange={setName} autoFocus />
+                <Field label="اسم المادة" value={name} onChange={setName} autoFocus />
               </div>
             </div>
-
-            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-gold/20 bg-gold/5 px-3 py-2.5 text-xs text-ivory">
-              <input
-                type="checkbox"
-                checked={hasVariants}
-                onChange={(e) => toggleVariants(e.target.checked)}
-                className="h-4 w-4 accent-[#d4af37]"
-              />
-              هذا المنتج له متغيرات (أحجام، ألوان، نكهات...)
-            </label>
-            {!hasVariants && variants.length > 0 && (
-              <p className="text-[10px] text-amber-400">
-                ستُحذف المتغيرات الحالية ({toLatinDigits(String(variants.length))}) عند الحفظ.
-              </p>
-            )}
-
-            {!hasVariants && (
-              <>
-                <BarcodeField
-                  label="باركود المنتج"
-                  value={barcode}
-                  onChange={setBarcode}
-                  onScan={() => setScannerTarget("product")}
-                />
-
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="التكلفة" value={cost} onChange={setCost} type="number" dir="ltr" placeholder="" />
-                  <Field label="سعر البيع" value={price} onChange={setPrice} type="number" dir="ltr" placeholder="" />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="المخزون" value={stock} onChange={setStock} type="number" dir="ltr" placeholder="" />
-                  <Field label="تنبيه المخزون" value={stockAlert} onChange={setStockAlert} type="number" dir="ltr" placeholder="" />
-                </div>
-                <Field label="نهاية الصلاحية" value={expiryDate} onChange={setExpiryDate} type="date" dir="ltr" />
-              </>
-            )}
 
             <div>
               <label className="mb-1 block text-xs text-muted-foreground">الفئة</label>
@@ -185,6 +192,43 @@ export default function ProductEditModal({ product, categories, onSave, onClose,
                 ))}
               </select>
             </div>
+
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-gold/20 bg-gold/5 px-3 py-2.5 text-xs text-ivory">
+              <input
+                type="checkbox"
+                checked={hasVariants}
+                onChange={(e) => toggleVariants(e.target.checked)}
+                className="h-4 w-4 accent-[#d4af37]"
+              />
+              هذه المادة لها متغيرات (أحجام، ألوان، نكهات...)
+            </label>
+            {!hasVariants && variants.length > 0 && (
+              <p className="text-[10px] text-amber-400">
+                ستُحذف المتغيرات الحالية ({toLatinDigits(String(variants.length))}) عند الحفظ.
+              </p>
+            )}
+
+            {!hasVariants && (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="سعر البيع" value={price} onChange={setPrice} type="number" dir="ltr" placeholder="" />
+                  <Field label="التكلفة" value={cost} onChange={setCost} type="number" dir="ltr" placeholder="" />
+                </div>
+
+                <BarcodeField
+                  label="باركود المادة"
+                  value={barcode}
+                  onChange={setBarcode}
+                  onScan={() => setScannerTarget("product")}
+                />
+
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="المخزون" value={stock} onChange={setStock} type="number" dir="ltr" placeholder="" />
+                  <Field label="تنبيه المخزون" value={stockAlert} onChange={setStockAlert} type="number" dir="ltr" placeholder="" />
+                </div>
+                <Field label="نهاية الصلاحية" value={expiryDate} onChange={setExpiryDate} type="date" dir="ltr" />
+              </>
+            )}
 
             {hasVariants && (
               <div>
@@ -254,16 +298,6 @@ export default function ProductEditModal({ product, categories, onSave, onClose,
               </div>
             )}
           </div>
-
-          <div className="sticky bottom-0 border-t border-gold/20 p-4 glass-card-strong">
-            <button
-              onClick={handleSave}
-              disabled={!canSave}
-              className="w-full rounded-xl py-3 text-sm font-bold text-black transition-all gold-gradient disabled:opacity-40"
-            >
-              {product ? "حفظ التعديلات" : "إضافة المنتج"}
-            </button>
-          </div>
         </div>
       </div>
 
@@ -271,14 +305,13 @@ export default function ProductEditModal({ product, categories, onSave, onClose,
         <CameraScanner
           onDetected={handleScanDetected}
           onClose={() => setScannerTarget(null)}
-          label={scannerTarget === "product" ? "مسح باركود المنتج" : "مسح باركود المتغير"}
+          label={scannerTarget === "product" ? "مسح باركود المادة" : "مسح باركود المتغير"}
         />
       )}
     </>
   );
 }
 
-// ── Editable row for an existing variant ──
 function VariantRow({
   variant,
   currency,
@@ -392,7 +425,6 @@ function VariantRow({
   );
 }
 
-// ── BarcodeField: text input + camera scan button ──
 function BarcodeField({
   label,
   value,
@@ -438,7 +470,6 @@ function BarcodeField({
   );
 }
 
-// ── Simple text/number/date Field (Latin digits forced with lang="en") ──
 function Field({
   label,
   value,
