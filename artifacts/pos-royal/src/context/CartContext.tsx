@@ -2,6 +2,10 @@ import { createContext, useContext, useState, useCallback, useEffect, type React
 import type { CartItem } from "../types";
 import { getCart, saveCart } from "../services/localDB";
 
+function roundQty(value: number): number {
+  return Math.round((value + Number.EPSILON) * 1000) / 1000;
+}
+
 interface CartContextType {
   items: CartItem[];
   addItem: (item: CartItem) => void;
@@ -39,28 +43,44 @@ export function CartProvider({ children, branchId }: { children: ReactNode; bran
       const existing = prev.find((i) => (i.variantId || i.productId) === key);
       if (existing) {
         return prev.map((i) =>
-          (i.variantId || i.productId) === key ? { ...i, qty: i.qty + item.qty } : i
+          (i.variantId || i.productId) === key
+            ? {
+                ...i,
+                qty: roundQty(i.qty + item.qty),
+                isWeighted: Boolean(item.isWeighted ?? i.isWeighted),
+              }
+            : i
         );
       }
-      return [...prev, item];
+      return [
+        ...prev,
+        {
+          ...item,
+          qty: roundQty(item.qty),
+          isWeighted: Boolean(item.isWeighted),
+        },
+      ];
     });
   }, []);
 
   const removeItem = useCallback((productId: string, variantId?: string) => {
-    setItems((prev) => prev.filter((i) => {
-      const key = variantId || productId;
-      return (i.variantId || i.productId) !== key;
-    }));
+    setItems((prev) =>
+      prev.filter((i) => {
+        const key = variantId || productId;
+        return (i.variantId || i.productId) !== key;
+      })
+    );
   }, []);
 
   const updateItemQty = useCallback((productId: string, qty: number, variantId?: string) => {
-    if (qty <= 0) {
+    const rounded = roundQty(qty);
+    if (rounded <= 0) {
       setItems((prev) => prev.filter((i) => (i.variantId || i.productId) !== (variantId || productId)));
       return;
     }
     setItems((prev) =>
       prev.map((i) =>
-        (i.variantId || i.productId) === (variantId || productId) ? { ...i, qty } : i
+        (i.variantId || i.productId) === (variantId || productId) ? { ...i, qty: rounded } : i
       )
     );
   }, []);
@@ -77,10 +97,12 @@ export function CartProvider({ children, branchId }: { children: ReactNode; bran
 
   const total = items.reduce((sum, i) => sum + i.price * i.qty, 0);
   const totalProfit = items.reduce((sum, i) => sum + (i.price - i.cost) * i.qty, 0);
-  const itemCount = items.reduce((sum, i) => sum + i.qty, 0);
+  const itemCount = items.reduce((sum, i) => sum + (i.isWeighted ? 1 : i.qty), 0);
 
   return (
-    <CartContext.Provider value={{ items, addItem, removeItem, updateItemQty, updateItemPrice, clearCart, total, totalProfit, itemCount }}>
+    <CartContext.Provider
+      value={{ items, addItem, removeItem, updateItemQty, updateItemPrice, clearCart, total, totalProfit, itemCount }}
+    >
       {children}
     </CartContext.Provider>
   );
