@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CameraOff, Image, ScanBarcode, SwitchCamera, X, Zap } from "lucide-react";
-import { Html5Qrcode } from "html5-qrcode";
+import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
 import UnknownBarcodeDialog from "./UnknownBarcodeDialog";
 
 interface CameraScannerProps {
@@ -18,9 +18,25 @@ interface CameraScannerProps {
 type FacingMode = "environment" | "user";
 type DecodeSource = "camera" | "manual" | "image";
 type ScannerStartAttempt = { scanner: Html5Qrcode; promise: Promise<unknown> };
+type ZoomRange = { min: number; max: number; step: number };
 
 const SCANNER_ID = "royal-pos-scanner";
 const DUPLICATE_COOLDOWN_MS = 1500;
+const ZOOM_KEY = "royal-pos-scanner-zoom";
+
+// تحديد أنواع الباركود المطلوبة فقط يسرّع القراءة
+const BARCODE_FORMATS = [
+  Html5QrcodeSupportedFormats.EAN_13,
+  Html5QrcodeSupportedFormats.EAN_8,
+  Html5QrcodeSupportedFormats.UPC_A,
+  Html5QrcodeSupportedFormats.UPC_E,
+  Html5QrcodeSupportedFormats.CODE_128,
+  Html5QrcodeSupportedFormats.CODE_39,
+  Html5QrcodeSupportedFormats.CODE_93,
+  Html5QrcodeSupportedFormats.CODABAR,
+  Html5QrcodeSupportedFormats.ITF,
+  Html5QrcodeSupportedFormats.QR_CODE,
+];
 
 export default function CameraScanner({
   onDetected,
@@ -42,6 +58,8 @@ export default function CameraScanner({
   const [torchEnabled, setTorchEnabled] = useState(false);
   const [processingImage, setProcessingImage] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
+  const [zoomRange, setZoomRange] = useState<ZoomRange | null>(null);
+  const [zoom, setZoom] = useState(1);
 
   const detectedRef = useRef(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
@@ -53,6 +71,7 @@ export default function CameraScanner({
   const lastAcceptedAtRef = useRef(new Map<string, number>());
   const messageTimeoutRef = useRef<number | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const videoTrackRef = useRef<MediaStreamTrack | null>(null);
   const callbacksRef = useRef({ onDetected, onPreview, isBarcodeKnown, onAddUnknownBarcode });
   callbacksRef.current = { onDetected, onPreview, isBarcodeKnown, onAddUnknownBarcode };
 
@@ -81,9 +100,11 @@ export default function CameraScanner({
 
   const stopScanner = async () => {
     generationRef.current += 1;
+    videoTrackRef.current = null;
     if (mountedRef.current) {
       setScanning(false);
       setTorchEnabled(false);
+      setZoomRange(null);
     }
     if (stopPromiseRef.current) {
       await stopPromiseRef.current;
@@ -154,6 +175,26 @@ export default function CameraScanner({
     return "accepted";
   };
 
+  const applyZoom = async (value: number) => {
+    try {
+      await videoTrackRef.current?.applyConstraints({
+        advanced: [{ zoom: value } as unknown as MediaTrackConstraintSet],
+      });
+    } catch {
+      // Zoom is an optional device capability.
+    }
+  };
+
+  const changeZoom = (value: number) => {
+    setZoom(value);
+    void applyZoom(value);
+    try {
+      localStorage.setItem(ZOOM_KEY, String(value));
+    } catch {
+      // Storage may be unavailable.
+    }
+  };
+
   const configureVideoTrack = async (video: HTMLVideoElement | null) => {
     if (video) {
       // Ensure inline playback inside Android WebView / Capacitor.
@@ -163,12 +204,12 @@ export default function CameraScanner({
     }
     const track = (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
     if (!track) return;
+    videoTrackRef.current = track;
 
-    let capabilities: { torch?: boolean; focusMode?: string[] } | undefined;
+    type Capabilities = { torch?: boolean; focusMode?: string[]; zoom?: ZoomRange };
+    let capabilities: Capabilities | undefined;
     try {
-      capabilities = track.getCapabilities?.() as unknown as
-        | { torch?: boolean; focusMode?: string[] }
-        | undefined;
+      capabilities = track.getCapabilities?.() as unknown as Capabilities | undefined;
     } catch {
       capabilities = undefined;
     }
@@ -186,6 +227,19 @@ export default function CameraScanner({
     } catch {
       // Unsupported focus constraint is expected on some devices.
     }
+
+    const caps = capabilities?.zoom;
+    if (!caps || videoTrackRef.current !== track) return;
+    let saved = 1;
+    try {
+      saved = Number(localStorage.getItem(ZOOM_KEY)) || 1;
+    } catch {
+      // Storage may be unavailable.
+    }
+    const value = Math.min(caps.max, Math.max(caps.min, saved));
+    setZoomRange({ min: caps.min, max: caps.max, step: caps.step || 0.1 });
+    setZoom(value);
+    await applyZoom(value);
   };
 
   const startScanner = async (requestedFacing: FacingMode = facingMode) => {
@@ -205,6 +259,7 @@ export default function CameraScanner({
     // Use the native BarcodeDetector when available (fast on Android).
     const scanner = new Html5Qrcode(SCANNER_ID, {
       verbose: false,
+      formatsToSupport: BARCODE_FORMATS,
       experimentalFeatures: { useBarCodeDetectorIfSupported: true },
     });
     scannerRef.current = scanner;
@@ -242,6 +297,12 @@ export default function CameraScanner({
           fps: 20,
           qrbox: { width: 240, height: 120 },
           disableFlip: true,
+          // دقة أعلى تساعد على قراءة الباركود الصغير
+          videoConstraints: {
+            facingMode: requestedFacing,
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
         },
         (code) => {
           if (generation === generationRef.current) handleDecodedCode(code, "camera");
@@ -363,6 +424,7 @@ export default function CameraScanner({
     const generation = ++generationRef.current;
     const imageScanner = new Html5Qrcode(SCANNER_ID, {
       verbose: false,
+      formatsToSupport: BARCODE_FORMATS,
       experimentalFeatures: { useBarCodeDetectorIfSupported: true },
     });
     scannerRef.current = imageScanner;
@@ -398,6 +460,7 @@ export default function CameraScanner({
   };
 
   const hasBottomPanel = Boolean(bottomPanel);
+  const showZoom = Boolean(zoomRange) && scanning && !unknownBarcode && !processingImage;
 
   return (
     <div
@@ -491,9 +554,40 @@ export default function CameraScanner({
               <span className="absolute bottom-0 left-0 h-8 w-8 rounded-bl-xl border-b-[3px] border-l-[3px] border-gold" />
               <div className="absolute inset-x-3 top-1/2 h-px -translate-y-1/2 bg-gold/80 shadow-[0_0_14px_rgba(222,184,70,0.9)]" />
             </div>
-            <p className="absolute bottom-3 text-center text-[11px] text-gold/70">
-              وجّه الكاميرا نحو الباركود
-            </p>
+            {!showZoom && (
+              <p className="absolute bottom-3 text-center text-[11px] text-gold/70">
+                وجّه الكاميرا نحو الباركود
+              </p>
+            )}
+          </div>
+        )}
+
+        {showZoom && zoomRange && (
+          <div className="absolute inset-x-3 bottom-1.5 z-30 flex items-center gap-2 rounded-xl bg-black/65 px-2 py-1" dir="ltr">
+            {[1, 2, 3]
+              .filter((level) => level >= zoomRange.min && level <= zoomRange.max)
+              .map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  onClick={() => changeZoom(level)}
+                  className={`h-8 w-8 shrink-0 rounded-full text-[11px] font-bold ${
+                    Math.abs(zoom - level) < 0.05 ? "bg-gold text-black" : "bg-white/10 text-gold"
+                  }`}
+                >
+                  {level}x
+                </button>
+              ))}
+            <input
+              type="range"
+              min={zoomRange.min}
+              max={zoomRange.max}
+              step={zoomRange.step}
+              value={zoom}
+              onChange={(event) => changeZoom(Number(event.target.value))}
+              aria-label="التقريب"
+              className="min-w-0 flex-1 accent-yellow-500"
+            />
           </div>
         )}
 
@@ -501,7 +595,7 @@ export default function CameraScanner({
           <p
             role="status"
             data-testid="status-scanner-feedback"
-            className="absolute bottom-9 left-3 right-3 z-30 mx-auto w-fit max-w-[90%] rounded-full border border-gold/20 bg-black/75 px-3 py-1.5 text-center text-[11px] text-gold"
+            className="absolute bottom-12 left-3 right-3 z-30 mx-auto w-fit max-w-[90%] rounded-full border border-gold/20 bg-black/75 px-3 py-1.5 text-center text-[11px] text-gold"
           >
             {statusMessage}
           </p>
