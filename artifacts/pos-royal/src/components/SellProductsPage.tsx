@@ -96,6 +96,14 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
     return list;
   }, [categories, selectedCatId, searchTerm]);
 
+  const canSellProduct = (product: Product): boolean => {
+    if (product.stock > 0 || allowZeroStock) return true;
+    window.alert(
+      `المخزون صفر للمادة "${product.name}". فعّل خيار السماح بالبيع عند نفاد المخزون من الإعدادات.`,
+    );
+    return false;
+  };
+
   const addProduct = (product: Product) => {
     if (product.stock <= 0 && !allowZeroStock) return;
     addItem({
@@ -286,9 +294,7 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
                           isOutOfStock ? "text-red-400" : isLowStock ? "text-amber-400" : "text-muted-foreground"
                         }`}
                       >
-                        {isOutOfStock
-                          ? "نفذ"
-                          : `${productIsWeighted ? roundQty(stock) : stock}`}
+                        {isOutOfStock ? "نفذ" : `${productIsWeighted ? roundQty(stock) : stock}`}
                       </span>
                       {hasVariants && (
                         <span className="flex items-center gap-0.5 text-[9px] text-gold">
@@ -432,14 +438,6 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
       )}
     </div>
   );
-
-  function canSellProduct(product: Product): boolean {
-    if (product.stock > 0 || allowZeroStock) return true;
-    window.alert(
-      `المخزون صفر للمادة "${product.name}". فعّل خيار السماح بالبيع عند نفاد المخزون من الإعدادات.`,
-    );
-    return false;
-  }
 }
 
 function WeightEntryModal({
@@ -457,8 +455,8 @@ function WeightEntryModal({
 }) {
   const [mode, setMode] = useState<"qty" | "total">("qty");
   const [priceInput, setPriceInput] = useState(toLatinDigits(String(unitPrice)));
-  const [qtyInput, setQtyInput] = useState("1");
-  const [totalInput, setTotalInput] = useState(unitPrice > 0 ? unitPrice.toFixed(2) : "");
+  const [qtyInput, setQtyInput] = useState("");
+  const [totalInput, setTotalInput] = useState("");
 
   const priceNum = parseFloat(cleanDecimal(priceInput)) || 0;
   const qtyNum = parseFloat(cleanDecimal(qtyInput)) || 0;
@@ -467,12 +465,18 @@ function WeightEntryModal({
   const switchMode = (nextMode: "qty" | "total") => {
     setMode(nextMode);
     if (nextMode === "qty") {
-      const q = parseFloat(cleanDecimal(qtyInput)) || 0;
-      setTotalInput(toLatinDigits((q * priceNum).toFixed(2)));
+      if (qtyInput.trim() && priceNum > 0) {
+        const q = parseFloat(cleanDecimal(qtyInput)) || 0;
+        setTotalInput(toLatinDigits((q * priceNum).toFixed(2)));
+      } else {
+        setTotalInput("");
+      }
     } else {
-      const t = parseFloat(cleanDecimal(totalInput)) || 0;
-      if (priceNum > 0) {
+      if (totalInput.trim() && priceNum > 0) {
+        const t = parseFloat(cleanDecimal(totalInput)) || 0;
         setQtyInput(toLatinDigits(String(roundQty(t / priceNum))));
+      } else {
+        setQtyInput("");
       }
     }
   };
@@ -481,9 +485,11 @@ function WeightEntryModal({
     const cleaned = cleanDecimal(raw);
     setQtyInput(cleaned);
     setMode("qty");
-    const q = parseFloat(cleaned) || 0;
-    if (priceNum > 0) {
+    if (cleaned.trim() && priceNum > 0) {
+      const q = parseFloat(cleaned) || 0;
       setTotalInput(toLatinDigits((q * priceNum).toFixed(2)));
+    } else {
+      setTotalInput("");
     }
   };
 
@@ -491,9 +497,11 @@ function WeightEntryModal({
     const cleaned = cleanDecimal(raw);
     setTotalInput(cleaned);
     setMode("total");
-    const t = parseFloat(cleaned) || 0;
-    if (priceNum > 0) {
+    if (cleaned.trim() && priceNum > 0) {
+      const t = parseFloat(cleaned) || 0;
       setQtyInput(toLatinDigits(String(roundQty(t / priceNum))));
+    } else {
+      setQtyInput("");
     }
   };
 
@@ -502,13 +510,24 @@ function WeightEntryModal({
     setPriceInput(cleaned);
     const p = parseFloat(cleaned) || 0;
     if (mode === "total") {
-      const t = parseFloat(cleanDecimal(totalInput)) || 0;
-      if (p > 0) setQtyInput(toLatinDigits(String(roundQty(t / p))));
+      if (totalInput.trim() && p > 0) {
+        const t = parseFloat(cleanDecimal(totalInput)) || 0;
+        setQtyInput(toLatinDigits(String(roundQty(t / p))));
+      } else {
+        setQtyInput("");
+      }
     } else {
-      const q = parseFloat(cleanDecimal(qtyInput)) || 0;
-      setTotalInput(toLatinDigits((q * p).toFixed(2)));
+      if (qtyInput.trim() && p > 0) {
+        const q = parseFloat(cleanDecimal(qtyInput)) || 0;
+        setTotalInput(toLatinDigits((q * p).toFixed(2)));
+      } else {
+        setTotalInput("");
+      }
     }
   };
+
+  const canSubmit =
+    priceNum > 0 && (mode === "qty" ? qtyNum > 0 : totalNum > 0);
 
   const confirm = () => {
     if (priceNum <= 0) return;
@@ -601,15 +620,18 @@ function WeightEntryModal({
                   inputMode="decimal"
                   value={qtyInput}
                   onChange={(e) => handleQtyChange(e.target.value)}
+                  placeholder="0.000"
                   autoFocus
-                  className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/60"
+                  className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric placeholder:text-muted-foreground/40 focus:outline-none focus:border-gold/60"
                   dir="ltr"
                 />
               </div>
               <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">السعر الإجمالي</span>
                 <span className="text-base font-bold text-gold numeric">
-                  {(qtyNum * priceNum).toFixed(2)} {currency}
+                  {qtyInput.trim() && priceNum > 0
+                    ? `${(qtyNum * priceNum).toFixed(2)} ${currency}`
+                    : `0.00 ${currency}`}
                 </span>
               </div>
             </>
@@ -624,15 +646,18 @@ function WeightEntryModal({
                   inputMode="decimal"
                   value={totalInput}
                   onChange={(e) => handleTotalChange(e.target.value)}
+                  placeholder="0.00"
                   autoFocus
-                  className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/60"
+                  className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric placeholder:text-muted-foreground/40 focus:outline-none focus:border-gold/60"
                   dir="ltr"
                 />
               </div>
               <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">الوزن المحسوب</span>
                 <span className="text-base font-bold text-gold numeric">
-                  {priceNum > 0 ? `${roundQty(totalNum / priceNum)} كغ` : "—"}
+                  {totalInput.trim() && priceNum > 0
+                    ? `${roundQty(totalNum / priceNum)} كغ`
+                    : "—"}
                 </span>
               </div>
             </>
@@ -642,7 +667,8 @@ function WeightEntryModal({
         <button
           type="button"
           onClick={confirm}
-          className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm"
+          disabled={!canSubmit}
+          className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm disabled:opacity-40"
         >
           إضافة إلى الفاتورة
         </button>
