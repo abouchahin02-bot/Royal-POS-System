@@ -44,6 +44,13 @@ export interface CartItem {
   qty: number;
   barcode?: string;
   isWeighted?: boolean;
+  totalOverride?: number;
+}
+
+export function getCartItemTotal(item: CartItem): number {
+  return typeof item.totalOverride === "number"
+    ? item.totalOverride
+    : item.price * item.qty;
 }
 
 export interface Receipt {
