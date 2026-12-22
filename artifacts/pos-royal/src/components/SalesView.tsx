@@ -16,6 +16,7 @@ import {
   Undo2,
   Volume2,
   Check,
+  Play,
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
@@ -27,166 +28,55 @@ import CartItemStrip from "./CartItemStrip";
 import CameraScanner from "./CameraScanner";
 
 const NO_BARCODE_LABEL = "بدون باركود";
-const SOUND_STORAGE_KEY = "royal_pos_scan_sound_style";
+const FOUND_SOUND_STORAGE_KEY = "royal_pos_scan_found_sound_v1";
+const NEW_SOUND_STORAGE_KEY = "royal_pos_scan_new_sound_v1";
 
-/* ===================== أصوات مسح الباركود ===================== */
-type SoundStyle = "classic" | "double" | "chime" | "laser" | "alert";
-
-interface ToneSegment {
-  freqStart: number;
-  freqEnd?: number;
-  duration: number;
-  delay?: number;
-  type?: "sine" | "square" | "triangle" | "sawtooth";
-  volume?: number;
-}
-
-interface SoundPreset {
-  id: SoundStyle;
+/* ===================== أصوات مسح الباركود (ملفات MP3) ===================== */
+interface SoundOption {
+  file: string;
   label: string;
   description: string;
-  found: ToneSegment[];
-  newItem: ToneSegment[];
 }
 
-const SOUND_PRESETS: SoundPreset[] = [
+const SOUND_FILES: SoundOption[] = [
   {
-    id: "classic",
-    label: "كلاسيكي سوبرماركت",
-    description: "صفير حاد قصير للمسجلة، ونغمتان منخفضتان للجديدة",
-    found: [{ freqStart: 2700, duration: 0.13, type: "square", volume: 0.95 }],
-    newItem: [
-      { freqStart: 950, duration: 0.15, type: "triangle", volume: 0.95 },
-      { freqStart: 650, duration: 0.2, delay: 0.04, type: "triangle", volume: 0.95 },
-    ],
+    file: "03_double_beep.mp3",
+    label: "صفير مزدوج",
+    description: "نغمة قصيرة مزدوجة كلاسيكية",
   },
   {
-    id: "double",
-    label: "مزدوج (دِق-دِق)",
-    description: "نغمتان سريعتان للمسجلة، و3 نبضات منخفضة للجديدة",
-    found: [
-      { freqStart: 2450, duration: 0.075, type: "square", volume: 0.95 },
-      { freqStart: 2450, duration: 0.075, delay: 0.055, type: "square", volume: 0.95 },
-    ],
-    newItem: [
-      { freqStart: 620, duration: 0.09, type: "triangle", volume: 0.95 },
-      { freqStart: 620, duration: 0.09, delay: 0.07, type: "triangle", volume: 0.95 },
-      { freqStart: 620, duration: 0.14, delay: 0.07, type: "triangle", volume: 0.95 },
-    ],
+    file: "04_succes_montant.mp3",
+    label: "نجاح / صاعد",
+    description: "نغمة نجاح واضحة",
   },
   {
-    id: "chime",
+    file: "06_caisse.mp3",
     label: "جرس الصندوق",
-    description: "نغمة صاعدة رنانة للمسجلة، وهابطة للمادة الجديدة",
-    found: [
-      { freqStart: 1950, duration: 0.08, type: "sine", volume: 0.95 },
-      { freqStart: 2950, duration: 0.14, delay: 0.03, type: "sine", volume: 0.95 },
-    ],
-    newItem: [
-      { freqStart: 520, duration: 0.18, type: "sine", volume: 0.95 },
-      { freqStart: 390, duration: 0.24, delay: 0.04, type: "sine", volume: 0.95 },
-    ],
+    description: "صوت الكاشير الكلاسيكي",
   },
   {
-    id: "laser",
-    label: "ليزر",
-    description: "نغمة حادة متدرجة للمسجلة، ومنخفضة متدرجة للجديدة",
-    found: [{ freqStart: 3200, freqEnd: 2150, duration: 0.16, type: "sawtooth", volume: 0.85 }],
-    newItem: [{ freqStart: 900, freqEnd: 420, duration: 0.28, type: "sawtooth", volume: 0.85 }],
+    file: "09_erreur.mp3",
+    label: "خطأ / تنبيه",
+    description: "نغمة تحذير أو خطأ",
   },
   {
-    id: "alert",
-    label: "تنبيه قوي",
-    description: "نغمة عريضة قوية للمسجلة، ونبضات تحذيرية منخفضة للجديدة",
-    found: [{ freqStart: 1850, duration: 0.15, type: "square", volume: 0.95 }],
-    newItem: [
-      { freqStart: 450, duration: 0.09, type: "square", volume: 0.95 },
-      { freqStart: 450, duration: 0.09, delay: 0.07, type: "square", volume: 0.95 },
-      { freqStart: 450, duration: 0.15, delay: 0.07, type: "square", volume: 0.95 },
-    ],
+    file: "10_produit_inconnu.mp3",
+    label: "منتج غير معروف",
+    description: "تنبيه المادة غير المسجلة",
   },
 ];
 
-const soundWavCache = new Map<string, string>();
+const DEFAULT_FOUND_SOUND = "03_double_beep.mp3";
+const DEFAULT_NEW_SOUND = "10_produit_inconnu.mp3";
 
-function writeString(view: DataView, offset: number, text: string) {
-  for (let i = 0; i < text.length; i++) {
-    view.setUint8(offset + i, text.charCodeAt(i));
-  }
-}
-
-function buildWavDataUri(segments: ToneSegment[]): string {
-  const sampleRate = 22050;
-  let totalDuration = 0;
-  for (const seg of segments) {
-    totalDuration = Math.max(totalDuration, (seg.delay ?? 0) + seg.duration);
-  }
-  const totalSamples = Math.ceil(totalDuration * sampleRate) + 200;
-  const buffer = new ArrayBuffer(44 + totalSamples * 2);
-  const view = new DataView(buffer);
-
-  writeString(view, 0, "RIFF");
-  view.setUint32(4, 36 + totalSamples * 2, true);
-  writeString(view, 8, "WAVE");
-  writeString(view, 12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); // PCM
-  view.setUint16(22, 1, true); // Mono
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeString(view, 36, "data");
-  view.setUint32(40, totalSamples * 2, true);
-
-  const samples = new Float32Array(totalSamples);
-
-  for (const seg of segments) {
-    const startIndex = Math.floor((seg.delay ?? 0) * sampleRate);
-    const segSamples = Math.floor(seg.duration * sampleRate);
-    const vol = seg.volume ?? 0.9;
-    const startFreq = seg.freqStart;
-    const endFreq = seg.freqEnd ?? startFreq;
-    let phase = 0;
-
-    for (let i = 0; i < segSamples; i++) {
-      const idx = startIndex + i;
-      if (idx >= totalSamples) break;
-      const t = i / segSamples;
-      const freq = startFreq + (endFreq - startFreq) * t;
-      phase += (2 * Math.PI * freq) / sampleRate;
-
-      let wave = 0;
-      const type = seg.type ?? "square";
-      if (type === "sine") wave = Math.sin(phase);
-      else if (type === "square") wave = Math.sin(phase) >= 0 ? 1 : -1;
-      else if (type === "triangle") wave = (2 / Math.PI) * Math.asin(Math.sin(phase));
-      else wave = 2 * (phase / (2 * Math.PI) - Math.floor(phase / (2 * Math.PI) + 0.5));
-
-      // Envelope سريع لمنع النقرات
-      const attack = Math.min(1, i / (sampleRate * 0.008));
-      const release = Math.min(1, (segSamples - i) / (sampleRate * 0.015));
-      const env = Math.min(attack, release);
-
-      samples[idx] += wave * vol * env * 0.85;
-    }
-  }
-
-  for (let i = 0; i < totalSamples; i++) {
-    const s = Math.max(-1, Math.min(1, samples[i]));
-    view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-  }
-
-  let binary = "";
-  const bytes = new Uint8Array(buffer);
-  const chunk = 8192;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return `data:audio/wav;base64,${btoa(binary)}`;
+function getSoundUrl(file: string): string {
+  return `./${file}`;
 }
 
 let sharedAudioCtx: AudioContext | null = null;
+const audioPool = new Map<string, HTMLAudioElement>();
+let audioUnlocked = false;
+
 function getAudioContext(): AudioContext | null {
   try {
     if (!sharedAudioCtx) {
@@ -204,82 +94,118 @@ function getAudioContext(): AudioContext | null {
   }
 }
 
-function unlockAudio() {
-  const ctx = getAudioContext();
-  if (!ctx) return;
+function getOrCreateAudio(file: string): HTMLAudioElement {
+  let audio = audioPool.get(file);
+  if (!audio) {
+    audio = new Audio(getSoundUrl(file));
+    audio.preload = "auto";
+    audio.volume = 1;
+    audioPool.set(file, audio);
+  }
+  return audio;
+}
+
+function unlockAudioPlayback() {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
   try {
-    const buffer = ctx.createBuffer(1, 1, 22050);
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(ctx.destination);
-    source.start(0);
+    // فتح قفل WebAudio
+    const ctx = getAudioContext();
+    if (ctx) {
+      const buffer = ctx.createBuffer(1, 1, 22050);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      source.start(0);
+    }
+    // فتح قفل عناصر HTMLAudio
+    const firstAudio = getOrCreateAudio(DEFAULT_FOUND_SOUND);
+    const prevVol = firstAudio.volume;
+    firstAudio.volume = 0.001;
+    firstAudio
+      .play()
+      .then(() => {
+        firstAudio.pause();
+        firstAudio.currentTime = 0;
+        firstAudio.volume = prevVol;
+      })
+      .catch(() => {
+        firstAudio.volume = prevVol;
+      });
   } catch {
     // ignore
   }
 }
 
-function playSegmentsViaWebAudio(segments: ToneSegment[]) {
+function playSegmentsViaWebAudio(found: boolean) {
   const ctx = getAudioContext();
   if (!ctx) return;
   try {
-    for (const seg of segments) {
+    if (found) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      const start = ctx.currentTime + (seg.delay ?? 0);
-      const vol = Math.max(0.05, Math.min(1, seg.volume ?? 0.9));
-
-      osc.type = seg.type ?? "square";
-      osc.frequency.setValueAtTime(seg.freqStart, start);
-      if (seg.freqEnd !== undefined) {
-        osc.frequency.linearRampToValueAtTime(seg.freqEnd, start + seg.duration);
-      }
-
+      const start = ctx.currentTime;
+      osc.type = "square";
+      osc.frequency.setValueAtTime(2400, start);
       gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(vol, start + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + seg.duration);
-
+      gain.gain.exponentialRampToValueAtTime(0.9, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.13);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(start);
-      osc.stop(start + seg.duration + 0.04);
-    }
-  } catch {
-    // ignore
-  }
-}
-
-function playScanFeedbackSound(kind: "found" | "new", style: SoundStyle = "classic") {
-  try {
-    if (typeof navigator.vibrate === "function") {
-      navigator.vibrate(kind === "found" ? [30] : [45, 70, 45]);
-    }
-  } catch {
-    // ignore
-  }
-
-  const preset = SOUND_PRESETS.find((p) => p.id === style) ?? SOUND_PRESETS[0];
-  const segments = kind === "found" ? preset.found : preset.newItem;
-  const cacheKey = `${preset.id}:${kind}`;
-
-  try {
-    let dataUri = soundWavCache.get(cacheKey);
-    if (!dataUri) {
-      dataUri = buildWavDataUri(segments);
-      soundWavCache.set(cacheKey, dataUri);
-    }
-    const audio = new Audio(dataUri);
-    audio.volume = 1.0;
-    const promise = audio.play();
-    if (promise && typeof promise.catch === "function") {
-      promise.catch(() => {
-        playSegmentsViaWebAudio(segments);
+      osc.stop(start + 0.18);
+    } else {
+      const notes = [900, 600];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const start = ctx.currentTime + idx * 0.17;
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.9, start + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.16);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.2);
       });
     }
   } catch {
-    playSegmentsViaWebAudio(segments);
+    // ignore
   }
 }
-/* =============================================================== */
+
+function playMp3Sound(
+  file: string,
+  kind: "found" | "new",
+  options?: { vibrate?: boolean },
+) {
+  if (options?.vibrate) {
+    try {
+      if (typeof navigator.vibrate === "function") {
+        navigator.vibrate(kind === "found" ? [30] : [45, 70, 45]);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  try {
+    const audio = getOrCreateAudio(file);
+    audio.currentTime = 0;
+    audio.volume = 1;
+    const promise = audio.play();
+    if (promise && typeof promise.catch === "function") {
+      promise.catch(() => {
+        playSegmentsViaWebAudio(kind === "found");
+      });
+    }
+  } catch {
+    playSegmentsViaWebAudio(kind === "found");
+  }
+}
+/* ========================================================================= */
 
 interface BarcodeMatch {
   item: CartItem;
@@ -454,15 +380,26 @@ export default function SalesView({
   const { settings } = useSettings();
   const allowZeroStock = Boolean(settings.allowZeroStockSale);
 
-  const [soundStyle, setSoundStyle] = useState<SoundStyle>(() => {
+  const [foundSoundFile, setFoundSoundFile] = useState<string>(() => {
     try {
-      const saved = window.localStorage.getItem(SOUND_STORAGE_KEY) as SoundStyle | null;
-      if (saved && SOUND_PRESETS.some((p) => p.id === saved)) return saved;
+      const saved = window.localStorage.getItem(FOUND_SOUND_STORAGE_KEY);
+      if (saved && SOUND_FILES.some((s) => s.file === saved)) return saved;
     } catch {
       // ignore
     }
-    return "classic";
+    return DEFAULT_FOUND_SOUND;
   });
+
+  const [newSoundFile, setNewSoundFile] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem(NEW_SOUND_STORAGE_KEY);
+      if (saved && SOUND_FILES.some((s) => s.file === saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return DEFAULT_NEW_SOUND;
+  });
+
   const [showSoundPicker, setShowSoundPicker] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState("");
@@ -493,7 +430,7 @@ export default function SalesView({
   scanSessionItemsRef.current = scanSessionItems;
 
   useEffect(() => {
-    const unlock = () => unlockAudio();
+    const unlock = () => unlockAudioPlayback();
     window.addEventListener("pointerdown", unlock, { passive: true });
     window.addEventListener("touchstart", unlock, { passive: true });
     window.addEventListener("click", unlock, { passive: true });
@@ -509,14 +446,26 @@ export default function SalesView({
     };
   }, []);
 
-  const chooseSoundStyle = (style: SoundStyle) => {
-    setSoundStyle(style);
+  const chooseFoundSound = (file: string) => {
+    unlockAudioPlayback();
+    setFoundSoundFile(file);
     try {
-      window.localStorage.setItem(SOUND_STORAGE_KEY, style);
+      window.localStorage.setItem(FOUND_SOUND_STORAGE_KEY, file);
     } catch {
       // ignore
     }
-    playScanFeedbackSound("found", style);
+    playMp3Sound(file, "found");
+  };
+
+  const chooseNewSound = (file: string) => {
+    unlockAudioPlayback();
+    setNewSoundFile(file);
+    try {
+      window.localStorage.setItem(NEW_SOUND_STORAGE_KEY, file);
+    } catch {
+      // ignore
+    }
+    playMp3Sound(file, "new");
   };
 
   const scheduleQuickAdd = useCallback((barcode: string) => {
@@ -526,7 +475,7 @@ export default function SalesView({
     quickAddTimerRef.current = window.setTimeout(() => {
       quickAddTimerRef.current = null;
       setQuickAddBarcode(barcode);
-    }, 500);
+    }, 550);
   }, []);
 
   const handleUndoScan = useCallback(() => {
@@ -708,7 +657,7 @@ export default function SalesView({
 
       const match = matchFromBarcode(categories, normalizedBarcode);
       if (match) {
-        playScanFeedbackSound("found", soundStyle);
+        playMp3Sound(foundSoundFile, "found", { vibrate: true });
         if (!canSellStock(match.stock, match.item.name)) {
           onExternalScannerClose?.();
           return;
@@ -741,12 +690,20 @@ export default function SalesView({
         }
         onExternalScannerClose?.();
       } else {
-        playScanFeedbackSound("new", soundStyle);
+        playMp3Sound(newSoundFile, "new", { vibrate: true });
         onExternalScannerClose?.();
         scheduleQuickAdd(normalizedBarcode);
       }
     },
-    [categories, addItem, onExternalScannerClose, canSellStock, scheduleQuickAdd, soundStyle]
+    [
+      categories,
+      addItem,
+      onExternalScannerClose,
+      canSellStock,
+      scheduleQuickAdd,
+      foundSoundFile,
+      newSoundFile,
+    ]
   );
 
   const handleSelectSuggestion = useCallback(
@@ -790,13 +747,13 @@ export default function SalesView({
       const normalized = normalizeDigits(barcode);
       const match = matchFromBarcode(categories, normalized);
       if (!match) {
-        playScanFeedbackSound("new", soundStyle);
+        playMp3Sound(newSoundFile, "new", { vibrate: true });
         onExternalScannerClose?.();
         scheduleQuickAdd(normalized);
         return;
       }
 
-      playScanFeedbackSound("found", soundStyle);
+      playMp3Sound(foundSoundFile, "found", { vibrate: true });
 
       if (match.stock <= 0 && !allowZeroStock) {
         setScanSessionFeedback(`${match.item.name} — المخزون صفر (غير مسموح)`);
@@ -849,7 +806,14 @@ export default function SalesView({
       });
       setScanSessionFeedback(`${match.item.name} — تمت إضافته`);
     },
-    [categories, onExternalScannerClose, allowZeroStock, scheduleQuickAdd, soundStyle]
+    [
+      categories,
+      onExternalScannerClose,
+      allowZeroStock,
+      scheduleQuickAdd,
+      foundSoundFile,
+      newSoundFile,
+    ]
   );
 
   const scanSessionCount = useMemo(
@@ -1262,7 +1226,7 @@ export default function SalesView({
               type="button"
               onClick={() => setShowSoundPicker(true)}
               aria-label="اختيار صوت الباركود"
-              title="صوت الباركود"
+              title="إعدادات صوت الباركود"
               className="p-1.5 rounded-lg bg-gold/10 border border-gold/25 text-gold active:scale-95 transition-transform"
             >
               <Volume2 size={15} />
@@ -1743,9 +1707,11 @@ export default function SalesView({
 
       {showSoundPicker && (
         <SoundPickerModal
-          current={soundStyle}
-          onSelect={chooseSoundStyle}
-          onTestNew={(style) => playScanFeedbackSound("new", style)}
+          foundFile={foundSoundFile}
+          newFile={newSoundFile}
+          onSelectFound={chooseFoundSound}
+          onSelectNew={chooseNewSound}
+          onPreview={(file, kind) => playMp3Sound(file, kind)}
           onClose={() => setShowSoundPicker(false)}
         />
       )}
@@ -1763,16 +1729,25 @@ export default function SalesView({
 }
 
 function SoundPickerModal({
-  current,
-  onSelect,
-  onTestNew,
+  foundFile,
+  newFile,
+  onSelectFound,
+  onSelectNew,
+  onPreview,
   onClose,
 }: {
-  current: SoundStyle;
-  onSelect: (style: SoundStyle) => void;
-  onTestNew: (style: SoundStyle) => void;
+  foundFile: string;
+  newFile: string;
+  onSelectFound: (file: string) => void;
+  onSelectNew: (file: string) => void;
+  onPreview: (file: string, kind: "found" | "new") => void;
   onClose: () => void;
 }) {
+  const [tab, setTab] = useState<"found" | "new">("found");
+
+  const currentFile = tab === "found" ? foundFile : newFile;
+  const handleSelect = tab === "found" ? onSelectFound : onSelectNew;
+
   return (
     <div
       className="fixed inset-0 z-[150] flex items-start justify-center p-4 pt-8 overflow-y-auto"
@@ -1780,13 +1755,13 @@ function SoundPickerModal({
     >
       <div className="absolute inset-0 bg-black/80" onClick={onClose} />
       <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-5 animate-slide-up border border-gold/30">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <Volume2 size={18} className="text-gold" />
             <div>
-              <h3 className="text-base font-bold gold-text">اختر صوت الباركود</h3>
+              <h3 className="text-base font-bold gold-text">إعدادات صوت الباركود</h3>
               <p className="text-[10px] text-muted-foreground">
-                اضغط على أي صوت لتجربته واختياره فوراً
+                اختر صوتاً للمادة المسجلة وصوتاً آخر للمادة الجديدة
               </p>
             </div>
           </div>
@@ -1798,48 +1773,76 @@ function SoundPickerModal({
           </button>
         </div>
 
-        <div className="space-y-2">
-          {SOUND_PRESETS.map((preset) => {
-            const isSelected = current === preset.id;
+        <div className="grid grid-cols-2 gap-2 mb-3 p-1 rounded-xl bg-white/5 border border-gold/15">
+          <button
+            type="button"
+            onClick={() => setTab("found")}
+            className={`py-2 rounded-lg text-xs font-bold transition ${
+              tab === "found"
+                ? "gold-gradient text-black"
+                : "text-muted-foreground hover:text-ivory"
+            }`}
+          >
+            المادة المسجلة
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("new")}
+            className={`py-2 rounded-lg text-xs font-bold transition ${
+              tab === "new"
+                ? "gold-gradient text-black"
+                : "text-muted-foreground hover:text-ivory"
+            }`}
+          >
+            المادة غير المسجلة
+          </button>
+        </div>
+
+        <div className="space-y-2 max-h-[52vh] overflow-y-auto">
+          {SOUND_FILES.map((sound) => {
+            const isSelected = currentFile === sound.file;
             return (
               <div
-                key={preset.id}
-                className={`rounded-xl border p-3 transition-colors ${
+                key={sound.file}
+                className={`rounded-xl border p-2.5 transition-colors flex items-center justify-between gap-2 ${
                   isSelected
                     ? "border-gold bg-gold/10"
                     : "border-white/10 bg-white/[0.03]"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onSelect(preset.id)}
-                    className="flex-1 text-right min-w-0"
-                  >
-                    <div className="flex items-center gap-2">
-                      <p className="text-sm font-bold text-ivory">{preset.label}</p>
-                      {isSelected && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-gold/20 px-2 py-0.5 text-[9px] font-bold text-gold">
-                          <Check size={10} /> محدد
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[10px] text-muted-foreground mt-0.5">
-                      {preset.description}
-                    </p>
-                  </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelect(sound.file)}
+                  className="flex-1 text-right min-w-0"
+                >
+                  <div className="flex items-center gap-2">
+                    <p className="text-xs font-bold text-ivory">{sound.label}</p>
+                    {isSelected && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-gold/20 px-2 py-0.5 text-[9px] font-bold text-gold">
+                        <Check size={10} /> محدد
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-muted-foreground mt-0.5">
+                    {sound.description}
+                  </p>
+                  <p className="text-[9px] text-gold/60 numeric mt-0.5" dir="ltr">
+                    {sound.file}
+                  </p>
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelect(preset.id);
-                      window.setTimeout(() => onTestNew(preset.id), 320);
-                    }}
-                    className="shrink-0 rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1.5 text-[10px] font-bold text-gold hover:bg-gold/20"
-                  >
-                    تجربة
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleSelect(sound.file);
+                    window.setTimeout(() => onPreview(sound.file, tab), 100);
+                  }}
+                  aria-label={`تجربة ${sound.label}`}
+                  className="shrink-0 rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1.5 text-[10px] font-bold text-gold hover:bg-gold/20 flex items-center gap-1"
+                >
+                  <Play size={11} />
+                  تجربة
+                </button>
               </div>
             );
           })}
