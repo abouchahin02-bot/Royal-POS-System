@@ -1515,7 +1515,7 @@ function PaymentModal({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-4"
+      className="fixed inset-0 z-[100] flex items-start justify-center p-4 pt-6 overflow-y-auto"
       dir="rtl"
     >
       <div className="absolute inset-0 bg-black/75" onClick={onClose} />
@@ -1552,22 +1552,6 @@ function PaymentModal({
             icon={HandCoins}
             label="دين"
             onClick={() => setMethod("credit")}
-          />
-        </div>
-
-        <div className="mt-4">
-          <label className="text-xs text-muted-foreground mb-1 block">
-            هاتف العميل (اختياري)
-          </label>
-          <input
-            type="tel"
-            inputMode="tel"
-            value={customerPhone}
-            onChange={(event) => setCustomerPhone(event.target.value)}
-            placeholder="رقم الهاتف"
-            className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 text-sm text-ivory numeric focus:outline-none focus:border-gold/50"
-            dir="ltr"
-            data-testid="input-sale-customer-phone"
           />
         </div>
 
@@ -1662,6 +1646,22 @@ function PaymentModal({
             </div>
           </div>
         )}
+
+        <div className="mt-4">
+          <label className="text-xs text-muted-foreground mb-1 block">
+            هاتف العميل (اختياري)
+          </label>
+          <input
+            type="tel"
+            inputMode="tel"
+            value={customerPhone}
+            onChange={(event) => setCustomerPhone(event.target.value)}
+            placeholder="رقم الهاتف"
+            className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 text-sm text-ivory numeric focus:outline-none focus:border-gold/50"
+            dir="ltr"
+            data-testid="input-sale-customer-phone"
+          />
+        </div>
 
         <button
           onClick={confirm}
