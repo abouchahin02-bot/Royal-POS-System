@@ -25,6 +25,73 @@ import CameraScanner from "./CameraScanner";
 
 const NO_BARCODE_LABEL = "بدون باركود";
 
+/* ===================== أصوات مسح الباركود ===================== */
+let sharedAudioCtx: AudioContext | null = null;
+
+function getAudioContext(): AudioContext | null {
+  try {
+    if (!sharedAudioCtx) {
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!Ctx) return null;
+      sharedAudioCtx = new Ctx();
+    }
+    if (sharedAudioCtx.state === "suspended") {
+      void sharedAudioCtx.resume();
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function playTone(
+  ctx: AudioContext,
+  freq: number,
+  startOffset: number,
+  duration: number,
+  type: OscillatorType = "sine",
+  volume = 0.2,
+) {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  const start = ctx.currentTime + startOffset;
+
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, start);
+
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(volume, start + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(start);
+  osc.stop(start + duration + 0.03);
+}
+
+/**
+ * found = مادة مسجلة (نغمة عالية قصيرة)
+ * new   = مادة جديدة (نغمتان منخفضتان)
+ */
+function playScanFeedbackSound(kind: "found" | "new") {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    if (kind === "found") {
+      playTone(ctx, 1180, 0, 0.11, "sine", 0.22);
+    } else {
+      playTone(ctx, 520, 0, 0.14, "triangle", 0.22);
+      playTone(ctx, 340, 0.17, 0.2, "triangle", 0.22);
+    }
+  } catch {
+    // تجاهل أخطاء الصوت
+  }
+}
+/* =============================================================== */
+
 interface BarcodeMatch {
   item: CartItem;
   stock: number;
@@ -190,6 +257,20 @@ export default function SalesView({
   } | null>(null);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
 
+  // فتح/تنشيط محرك الصوت عند أول لمسة للمستخدم (مطلوب في WebView)
+  useEffect(() => {
+    const unlock = () => {
+      const ctx = getAudioContext();
+      if (ctx && ctx.state === "suspended") void ctx.resume();
+    };
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("touchstart", unlock, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("touchstart", unlock);
+    };
+  }, []);
+
   const allProducts = useMemo(
     () => categories.flatMap((cat) => cat.items),
     [categories]
@@ -317,6 +398,7 @@ export default function SalesView({
       if (!normalizedBarcode) return;
       const match = matchFromBarcode(categories, normalizedBarcode);
       if (match) {
+        playScanFeedbackSound("found");
         if (!canSellStock(match.stock, match.item.name)) return;
         if (match.item.isWeighted) {
           setWeightedModal({
@@ -335,6 +417,7 @@ export default function SalesView({
         }
         onExternalScannerClose?.();
       } else {
+        playScanFeedbackSound("new");
         setQuickAddBarcode(normalizedBarcode);
         onExternalScannerClose?.();
       }
@@ -378,7 +461,7 @@ export default function SalesView({
       setShowSearchDropdown(false);
       setInlineScannerActive(false);
     },
-    [addItem, allowZeroStock, canSellStock]
+    [addItem, canSellStock]
   );
 
   const handleScannerBarcode = useCallback(
@@ -386,10 +469,12 @@ export default function SalesView({
       const normalized = normalizeDigits(barcode);
       const match = matchFromBarcode(categories, normalized);
       if (!match) {
+        playScanFeedbackSound("new");
         setQuickAddBarcode(normalized);
         onExternalScannerClose?.();
         return;
       }
+      playScanFeedbackSound("found");
       if (match.stock <= 0 && !allowZeroStock) {
         setScanSessionFeedback(`${match.item.name} — المخزون صفر (غير مسموح)`);
         return;
