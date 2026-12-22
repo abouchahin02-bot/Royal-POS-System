@@ -1,5 +1,18 @@
-import { useState } from "react";
-import { Plus, Search, Edit2, Trash2, AlertTriangle } from "lucide-react";
+import { useMemo, useState } from "react";
+import {
+  Plus,
+  Search,
+  Edit2,
+  Trash2,
+  AlertTriangle,
+  ClipboardList,
+  ArrowRight,
+  Printer,
+  Share2,
+  Download,
+  X,
+  Clock,
+} from "lucide-react";
 import type { CatalogCategory, Product } from "../types";
 import { generateId } from "../services/localDB";
 import { useSettings } from "../context/SettingsContext";
@@ -20,6 +33,115 @@ function roundQty(value: number): number {
   return Math.round((value + Number.EPSILON) * 1000) / 1000;
 }
 
+function isDateExpired(date?: string): boolean {
+  if (!date) return false;
+  const end = new Date(`${date}T23:59:59`).getTime();
+  if (Number.isNaN(end)) return false;
+  return end < Date.now();
+}
+
+export interface OrderSlipItem {
+  key: string;
+  productId: string;
+  variantId?: string;
+  name: string;
+  categoryName: string;
+  stock: number;
+  stockAlert: number;
+  isWeighted: boolean;
+  expiryDate?: string;
+  reasons: Array<"out" | "low" | "expired">;
+  suggestedQty: number;
+}
+
+export function buildOrderSlipItems(
+  categories: CatalogCategory[],
+  allowZeroStockSale: boolean,
+): OrderSlipItem[] {
+  const result: OrderSlipItem[] = [];
+
+  for (const category of categories) {
+    for (const product of category.items) {
+      const hasVariants = (product.variants ?? []).length > 0;
+
+      if (hasVariants) {
+        for (const variant of product.variants) {
+          const stock = variant.stock ?? 0;
+          const alert = variant.stockAlert ?? product.stockAlert ?? 5;
+          const isWeighted = Boolean(variant.isWeighted ?? product.isWeighted);
+          const expiryDate = variant.expiryDate ?? product.expiryDate;
+          const reasons: Array<"out" | "low" | "expired"> = [];
+
+          if (stock <= 0 && !allowZeroStockSale) {
+            reasons.push("out");
+          } else if (stock > 0 && stock <= alert) {
+            reasons.push("low");
+          }
+          if (isDateExpired(expiryDate)) {
+            reasons.push("expired");
+          }
+
+          if (reasons.length > 0) {
+            const deficit = Math.max(alert * 2 - stock, alert - stock, 1);
+            result.push({
+              key: `${product.id}:${variant.id}`,
+              productId: product.id,
+              variantId: variant.id,
+              name: `${product.name} — ${variant.name}`,
+              categoryName: category.name,
+              stock,
+              stockAlert: alert,
+              isWeighted,
+              expiryDate,
+              reasons,
+              suggestedQty: Math.max(1, Math.ceil(deficit)),
+            });
+          }
+        }
+      } else {
+        const stock = product.stock ?? 0;
+        const alert = product.stockAlert ?? 5;
+        const isWeighted = Boolean(product.isWeighted);
+        const expiryDate = product.expiryDate;
+        const reasons: Array<"out" | "low" | "expired"> = [];
+
+        if (stock <= 0 && !allowZeroStockSale) {
+          reasons.push("out");
+        } else if (stock > 0 && stock <= alert) {
+          reasons.push("low");
+        }
+        if (isDateExpired(expiryDate)) {
+          reasons.push("expired");
+        }
+
+        if (reasons.length > 0) {
+          const deficit = Math.max(alert * 2 - stock, alert - stock, 1);
+          result.push({
+            key: product.id,
+            productId: product.id,
+            name: product.name,
+            categoryName: category.name,
+            stock,
+            stockAlert: alert,
+            isWeighted,
+            expiryDate,
+            reasons,
+            suggestedQty: Math.max(1, Math.ceil(deficit)),
+          });
+        }
+      }
+    }
+  }
+
+  const priority = (item: OrderSlipItem) => {
+    if (item.reasons.includes("out")) return 0;
+    if (item.reasons.includes("expired")) return 1;
+    return 2;
+  };
+
+  return result.sort((a, b) => priority(a) - priority(b) || a.name.localeCompare(b.name, "ar"));
+}
+
 export default function ProductsPage({ categories, onCategoriesChange }: ProductsPageProps) {
   const { settings } = useSettings();
   const [searchTerm, setSearchTerm] = useState("");
@@ -28,6 +150,14 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
   const [showAddModal, setShowAddModal] = useState(false);
   const [showAddCat, setShowAddCat] = useState(false);
   const [newCatName, setNewCatName] = useState("");
+  const [showOrderReceipt, setShowOrderReceipt] = useState(false);
+
+  const allowZeroStock = Boolean(settings.allowZeroStockSale);
+
+  const orderSlipCount = useMemo(
+    () => buildOrderSlipItems(categories, allowZeroStock).length,
+    [categories, allowZeroStock],
+  );
 
   const allProducts = categories.flatMap((c) => c.items);
   const normalizedQuery = toLatinDigits(searchTerm).toLowerCase();
@@ -90,6 +220,19 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
         <div className="flex items-center justify-between mb-3">
           <h1 className="text-lg font-bold gold-text">المواد</h1>
           <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setShowOrderReceipt(true)}
+              className="px-3 py-1.5 rounded-lg bg-gold/10 border border-gold/30 text-xs font-bold text-gold flex items-center gap-1 relative"
+            >
+              <ClipboardList size={14} />
+              وصل الطلب
+              {orderSlipCount > 0 && (
+                <span className="numeric mr-0.5 rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                  {toLatinDigits(String(orderSlipCount))}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => setShowAddCat(true)}
@@ -265,6 +408,13 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
         />
       )}
 
+      {showOrderReceipt && (
+        <OrderReceiptPage
+          categories={categories}
+          onClose={() => setShowOrderReceipt(false)}
+        />
+      )}
+
       {showAddCat && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 animate-fade-in">
           <div className="absolute inset-0 bg-black/70" onClick={() => setShowAddCat(false)} />
@@ -288,6 +438,278 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+export function OrderReceiptPage({
+  categories,
+  onClose,
+}: {
+  categories: CatalogCategory[];
+  onClose: () => void;
+}) {
+  const { settings } = useSettings();
+  const [searchTerm, setSearchTerm] = useState("");
+  const [customQty, setCustomQty] = useState<Record<string, string>>({});
+
+  const allowZeroStock = Boolean(settings.allowZeroStockSale);
+
+  const allSlipItems = useMemo(
+    () => buildOrderSlipItems(categories, allowZeroStock),
+    [categories, allowZeroStock],
+  );
+
+  const filteredItems = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return allSlipItems;
+    return allSlipItems.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        item.categoryName.toLowerCase().includes(q),
+    );
+  }, [allSlipItems, searchTerm]);
+
+  const outCount = allSlipItems.filter((i) => i.reasons.includes("out")).length;
+  const lowCount = allSlipItems.filter((i) => i.reasons.includes("low")).length;
+  const expiredCount = allSlipItems.filter((i) => i.reasons.includes("expired")).length;
+
+  const getQtyValue = (item: OrderSlipItem) =>
+    customQty[item.key] !== undefined ? customQty[item.key] : String(item.suggestedQty);
+
+  const getOrderedItems = () =>
+    filteredItems.map((item) => ({
+      ...item,
+      orderQty: Math.max(0, parseFloat(toLatinDigits(getQtyValue(item))) || 0),
+    }));
+
+  const buildReceiptText = () => {
+    const lines: string[] = [];
+    lines.push(`وصل الطلب - ${settings.storeName || "Royal POS"}`);
+    lines.push(`التاريخ: ${new Date().toLocaleString("ar-DZ")}`);
+    lines.push(
+      `عدد المواد: ${filteredItems.length} (منعدم: ${outCount} | منخفض: ${lowCount} | منتهي: ${expiredCount})`,
+    );
+    lines.push("----------------------------------------");
+    getOrderedItems().forEach((item, idx) => {
+      const reasonsText = item.reasons
+        .map((r) =>
+          r === "out" ? "مخزون منعدم" : r === "low" ? "مخزون منخفض" : "منتهي الصلاحية",
+        )
+        .join("، ");
+      lines.push(
+        `${idx + 1}. ${item.name} [${reasonsText}] - الحالي: ${item.stock}${item.isWeighted ? " كغ" : ""} - المطلوب: ${item.orderQty}`,
+      );
+    });
+    return lines.join("\n");
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const handleDownload = () => {
+    const blob = new Blob([buildReceiptText()], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `order-slip-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleShare = async () => {
+    const text = buildReceiptText();
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: "وصل الطلب", text });
+      } catch {
+        // cancelled
+      }
+    } else {
+      window.alert(text);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[90] bg-black flex flex-col animate-fade-in print:static print:bg-white print:text-black" dir="rtl">
+      <div className="glass-card-strong border-b border-gold/20 px-4 py-3 flex items-center justify-between gap-3 shrink-0 print:hidden">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-ivory hover:border-gold/40 shrink-0"
+            aria-label="العودة"
+          >
+            <ArrowRight size={18} />
+          </button>
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold gold-text">وصل الطلب</h2>
+            <p className="text-[10px] text-muted-foreground mt-0.5">
+              النواقص: منخفض المخزون، منتهي الصلاحية{!allowZeroStock ? "، والمنعدم" : ""}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handlePrint}
+            className="p-2 rounded-lg bg-gold/10 border border-gold/25 text-gold"
+            title="طباعة"
+          >
+            <Printer size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={handleDownload}
+            className="p-2 rounded-lg bg-white/5 border border-white/10 text-ivory"
+            title="تنزيل"
+          >
+            <Download size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={handleShare}
+            className="p-2 rounded-lg bg-white/5 border border-white/10 text-ivory"
+            title="مشاركة"
+          >
+            <Share2 size={16} />
+          </button>
+        </div>
+      </div>
+
+      <div className="px-4 pt-3 pb-2 shrink-0 print:hidden">
+        <div className="glass-card rounded-xl px-3 py-2 flex items-center gap-2 border border-gold/25">
+          <Search size={16} className="text-gold shrink-0" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="بحث في وصل الطلب..."
+            className="w-full bg-transparent text-xs text-ivory placeholder:text-muted-foreground/50 focus:outline-none"
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm("")}
+              className="p-1 text-muted-foreground hover:text-ivory shrink-0"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-4 py-2 pb-16 space-y-3 print:overflow-visible print:p-0">
+        <div className="hidden print:block mb-4 border-b border-black/20 pb-2">
+          <h1 className="text-xl font-bold">{settings.storeName || "Royal POS"}</h1>
+          <p className="text-xs mt-1">وصل الطلب / طلبية النواقص</p>
+          <p className="text-xs mt-0.5">{new Date().toLocaleString("ar-DZ")}</p>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 print:hidden">
+          <div className="glass-card rounded-xl p-3 border border-red-500/25 text-center">
+            <p className="text-lg font-bold text-red-300 numeric">{outCount}</p>
+            <p className="text-[10px] text-muted-foreground">منعدم</p>
+          </div>
+          <div className="glass-card rounded-xl p-3 border border-amber-500/25 text-center">
+            <p className="text-lg font-bold text-amber-300 numeric">{lowCount}</p>
+            <p className="text-[10px] text-muted-foreground">منخفض</p>
+          </div>
+          <div className="glass-card rounded-xl p-3 border border-rose-500/25 text-center">
+            <p className="text-lg font-bold text-rose-300 numeric">{expiredCount}</p>
+            <p className="text-[10px] text-muted-foreground">منتهي الصلاحية</p>
+          </div>
+        </div>
+
+        {filteredItems.length === 0 ? (
+          <div className="glass-card rounded-2xl p-8 text-center print:hidden">
+            <ClipboardList size={34} className="text-gold/40 mx-auto mb-3" />
+            <p className="text-sm font-semibold text-ivory">لا توجد نواقص حالياً</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              جميع المخزونات كافية وغير منتهية الصلاحية
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {filteredItems.map((item) => (
+              <div
+                key={item.key}
+                className="glass-card rounded-xl p-3 border border-white/10 print:border-black/20 print:bg-white print:text-black print:shadow-none"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-sm font-semibold text-ivory print:text-black">{item.name}</p>
+                      {item.isWeighted && (
+                        <span className="rounded bg-gold/15 px-1.5 py-0.5 text-[9px] font-semibold text-gold print:border print:border-black/30 print:bg-transparent print:text-black">
+                          ميزان
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-muted-foreground mt-0.5 print:text-black/70">
+                      الفئة: {item.categoryName}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                      {item.reasons.includes("out") && (
+                        <span className="rounded-md bg-red-500/15 border border-red-500/30 px-2 py-0.5 text-[10px] font-semibold text-red-300 print:border-black print:bg-transparent print:text-black">
+                          مخزون منعدم
+                        </span>
+                      )}
+                      {item.reasons.includes("low") && (
+                        <span className="rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-semibold text-amber-300 print:border-black print:bg-transparent print:text-black">
+                          مخزون منخفض
+                        </span>
+                      )}
+                      {item.reasons.includes("expired") && (
+                        <span className="rounded-md bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-[10px] font-semibold text-rose-300 inline-flex items-center gap-1 print:border-black print:bg-transparent print:text-black">
+                          <Clock size={10} />
+                          منتهي الصلاحية
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[10px] text-muted-foreground print:text-black/80">
+                      <span className="numeric">
+                        المخزون الحالي: {roundQty(item.stock)} {item.isWeighted ? "كغ" : ""}
+                      </span>
+                      <span className="numeric">حد التنبيه: {roundQty(item.stockAlert)}</span>
+                      {item.expiryDate && (
+                        <span className="numeric">الصلاحية: {item.expiryDate}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="shrink-0 text-left">
+                    <label className="text-[10px] text-gold block mb-1 print:text-black">
+                      الكمية المطلوبة
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step={item.isWeighted ? "0.5" : "1"}
+                      value={getQtyValue(item)}
+                      onChange={(e) =>
+                        setCustomQty((prev) => ({
+                          ...prev,
+                          [item.key]: e.target.value,
+                        }))
+                      }
+                      className="w-20 rounded-lg border border-gold/30 bg-black/30 px-2 py-1.5 text-center text-sm font-bold text-gold numeric focus:outline-none focus:border-gold/60 print:w-16 print:border-black print:bg-transparent print:text-black"
+                      dir="ltr"
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!allowZeroStock && (
+          <p className="text-[10px] text-muted-foreground text-center pt-1 print:text-black/70">
+            ملاحظة: تم تضمين المواد ذات المخزون المنعدم لأن خيار البيع عند نفاد المخزون غير مفعّل.
+          </p>
+        )}
+      </div>
     </div>
   );
 }
