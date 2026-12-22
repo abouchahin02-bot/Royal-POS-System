@@ -1465,7 +1465,7 @@ function PaymentModal({
   }) => void;
   onClose: () => void;
 }) {
-  const [method, setMethod] = useState<PaymentMethod>("cash");
+  const [method, setMethod] = useState<"cash" | "credit">("cash");
   const [paidInput, setPaidInput] = useState("");
   const [debtorName, setDebtorName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -1516,7 +1516,7 @@ function PaymentModal({
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <PaymentMethodButton
             active={method === "cash"}
             icon={Banknote}
@@ -1528,12 +1528,6 @@ function PaymentModal({
             icon={HandCoins}
             label="دين"
             onClick={() => setMethod("credit")}
-          />
-          <PaymentMethodButton
-            active={method === "partial"}
-            icon={Banknote}
-            label="دفع جزئي"
-            onClick={() => setMethod("partial")}
           />
         </div>
 
@@ -1553,11 +1547,11 @@ function PaymentModal({
           />
         </div>
 
-        {method !== "cash" && (
+        {method === "credit" && (
           <div className="mt-4 space-y-3">
             <div>
               <label className="text-xs text-muted-foreground mb-1 block">
-                المبلغ المدفوع
+                المبلغ المدفوع (اختياري - اتركه فارغاً للدين الكامل)
               </label>
               <input
                 type="number"
