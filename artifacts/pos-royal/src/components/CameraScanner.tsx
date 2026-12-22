@@ -54,6 +54,7 @@ export default function CameraScanner({
   const mountedRef = useRef(false);
   const lastAcceptedAtRef = useRef(new Map<string, number>());
   const messageTimeoutRef = useRef<number | null>(null);
+  const focusRetryTimersRef = useRef<number[]>([]);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const callbacksRef = useRef({
     onDetected,
@@ -68,6 +69,13 @@ export default function CameraScanner({
     isBarcodeKnown,
     onAddUnknownBarcode,
     onPlayFeedbackSound,
+  };
+
+  const clearFocusRetryTimers = () => {
+    for (const timer of focusRetryTimersRef.current) {
+      window.clearTimeout(timer);
+    }
+    focusRetryTimersRef.current = [];
   };
 
   const showStatus = (message: string) => {
@@ -95,6 +103,7 @@ export default function CameraScanner({
 
   const stopScanner = async () => {
     generationRef.current += 1;
+    clearFocusRetryTimers();
     if (mountedRef.current) {
       setScanning(false);
       setTorchEnabled(false);
@@ -172,38 +181,90 @@ export default function CameraScanner({
     return "accepted";
   };
 
-  const configureVideoTrack = async (video: HTMLVideoElement | null) => {
+  const configureVideoTrack = async (video: HTMLVideoElement | null, generation: number) => {
     if (video) {
       // Ensure inline playback inside Android WebView / Capacitor.
       video.setAttribute("playsinline", "true");
       video.setAttribute("webkit-playsinline", "true");
+      video.setAttribute("autoplay", "true");
       video.muted = true;
+      try {
+        await video.play();
+      } catch {
+        // autoplay may already be running
+      }
     }
     const track = (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
     if (!track) return;
 
-    let capabilities: { torch?: boolean; focusMode?: string[] } | undefined;
+    let capabilities:
+      | {
+          torch?: boolean;
+          focusMode?: string[];
+          zoom?: { min?: number; max?: number; step?: number };
+        }
+      | undefined;
     try {
-      capabilities = track.getCapabilities?.() as unknown as
-        | { torch?: boolean; focusMode?: string[] }
-        | undefined;
+      capabilities = track.getCapabilities?.() as unknown as typeof capabilities;
     } catch {
       capabilities = undefined;
     }
 
     setTorchAvailable(Boolean(capabilities?.torch));
 
-    // Enable continuous autofocus when the device supports it; ignore otherwise.
-    try {
-      const focusModes = capabilities?.focusMode;
-      if (Array.isArray(focusModes) && focusModes.includes("continuous")) {
+    const applyAutoFocusAndZoom = async () => {
+      if (!mountedRef.current || generation !== generationRef.current) return;
+
+      // 1) Continuous autofocus + exposure + white balance (best effort).
+      try {
         await track.applyConstraints({
-          advanced: [{ focusMode: "continuous" } as unknown as MediaTrackConstraintSet],
+          advanced: [
+            { focusMode: "continuous" } as unknown as MediaTrackConstraintSet,
+            { exposureMode: "continuous" } as unknown as MediaTrackConstraintSet,
+            { whiteBalanceMode: "continuous" } as unknown as MediaTrackConstraintSet,
+          ],
         });
+      } catch {
+        try {
+          await track.applyConstraints({
+            focusMode: "continuous",
+          } as unknown as MediaTrackConstraints);
+        } catch {
+          // Device doesn't support continuous focus
+        }
       }
-    } catch {
-      // Unsupported focus constraint is expected on some devices.
-    }
+
+      // 2) Automatic zoom-in when the camera exposes zoom capability.
+      try {
+        const zoomCaps = capabilities?.zoom;
+        if (
+          zoomCaps &&
+          typeof zoomCaps.min === "number" &&
+          typeof zoomCaps.max === "number" &&
+          zoomCaps.max > zoomCaps.min
+        ) {
+          const minZoom = Math.max(1, zoomCaps.min);
+          const autoZoom = Math.min(zoomCaps.max, Math.max(minZoom, 1.5));
+          await track.applyConstraints({
+            advanced: [{ zoom: autoZoom } as unknown as MediaTrackConstraintSet],
+          });
+        }
+      } catch {
+        // Device doesn't support programmatic zoom
+      }
+    };
+
+    await applyAutoFocusAndZoom();
+
+    // Some Android WebViews only accept focus constraints after the stream is
+    // fully active; retry a couple of times shortly after startup.
+    const retry1 = window.setTimeout(() => {
+      void applyAutoFocusAndZoom();
+    }, 350);
+    const retry2 = window.setTimeout(() => {
+      void applyAutoFocusAndZoom();
+    }, 900);
+    focusRetryTimersRef.current.push(retry1, retry2);
   };
 
   const startScanner = async (requestedFacing: FacingMode = facingMode) => {
@@ -251,13 +312,25 @@ export default function CameraScanner({
       }
     };
 
+    // Request a higher-resolution stream when possible. `ideal` never throws
+    // OverconstrainedError on low-end phones; they simply pick the closest.
+    const videoConstraints: MediaTrackConstraints = {
+      facingMode:
+        requestedFacing === "environment"
+          ? { ideal: "environment" }
+          : { ideal: "user" },
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+      frameRate: { ideal: 24, max: 30 },
+    };
+
     let startPromise: Promise<null>;
     try {
       startPromise = scanner.start(
-        { facingMode: requestedFacing },
+        videoConstraints,
         {
-          fps: 20,
-          qrbox: { width: 240, height: 120 },
+          fps: 24,
+          qrbox: { width: 250, height: 132 },
           disableFlip: true,
         },
         (code) => {
@@ -297,7 +370,7 @@ export default function CameraScanner({
       }
       setScanning(true);
       const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
-      await configureVideoTrack(video);
+      await configureVideoTrack(video, generation);
     } catch (cause: unknown) {
       if (scannerRef.current === scanner) scannerRef.current = null;
       if (!mountedRef.current || generation !== generationRef.current) return;
@@ -324,6 +397,7 @@ export default function CameraScanner({
       window.clearTimeout(startupTimer);
       mountedRef.current = false;
       startRequestRef.current += 1;
+      clearFocusRetryTimers();
       if (messageTimeoutRef.current !== null) window.clearTimeout(messageTimeoutRef.current);
       void stopScanner();
     };
@@ -494,12 +568,12 @@ export default function CameraScanner({
 
         {scanning && !unknownBarcode && !processingImage && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-            <div className="relative h-[132px] w-[250px]">
+            <div className="relative h-[132px] w-[250px] overflow-hidden">
               <span className="absolute right-0 top-0 h-8 w-8 rounded-tr-xl border-r-[3px] border-t-[3px] border-gold" />
               <span className="absolute left-0 top-0 h-8 w-8 rounded-tl-xl border-l-[3px] border-t-[3px] border-gold" />
               <span className="absolute bottom-0 right-0 h-8 w-8 rounded-br-xl border-b-[3px] border-r-[3px] border-gold" />
               <span className="absolute bottom-0 left-0 h-8 w-8 rounded-bl-xl border-b-[3px] border-l-[3px] border-gold" />
-              <div className="absolute inset-x-3 top-1/2 h-px -translate-y-1/2 bg-gold/80 shadow-[0_0_14px_rgba(222,184,70,0.9)]" />
+              <div className="scanner-laser-line absolute inset-x-3 h-[2px] bg-gold/90 shadow-[0_0_14px_rgba(222,184,70,0.95)]" />
             </div>
             <p className="absolute bottom-3 text-center text-[11px] text-gold/70">
               وجّه الكاميرا نحو الباركود
@@ -609,9 +683,24 @@ export default function CameraScanner({
 
       <style>{`
         #${SCANNER_ID} { width: 100% !important; height: 100% !important; }
-        #${SCANNER_ID} video { width: 100% !important; height: 100% !important; object-fit: cover; border-radius: 0 !important; }
+        #${SCANNER_ID} video {
+          width: 100% !important;
+          height: 100% !important;
+          object-fit: cover;
+          border-radius: 0 !important;
+          transform: scale(1.05);
+          transform-origin: center center;
+        }
         #${SCANNER_ID} img { display: none !important; }
         #${SCANNER_ID} > div:last-child { display: none !important; }
+        @keyframes royalScannerLaser {
+          0% { top: 8%; opacity: 0.35; }
+          50% { top: 90%; opacity: 1; }
+          100% { top: 8%; opacity: 0.35; }
+        }
+        .scanner-laser-line {
+          animation: royalScannerLaser 1.7s ease-in-out infinite;
+        }
       `}</style>
     </div>
   );
