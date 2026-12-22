@@ -30,10 +30,35 @@ interface BarcodeMatch {
   stock: number;
 }
 
+interface SearchCandidate {
+  key: string;
+  productId: string;
+  variantId?: string;
+  name: string;
+  displayName: string;
+  price: number;
+  cost: number;
+  stock: number;
+  stockAlert: number;
+  barcode?: string;
+  isWeighted: boolean;
+  score: number;
+}
+
 function normalizeDigits(value: string): string {
   return value
     .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
     .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .trim();
+}
+
+function normalizeArabicForSearch(value: string): string {
+  return normalizeDigits(value)
+    .toLowerCase()
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/\s+/g, " ")
     .trim();
 }
 
@@ -148,6 +173,7 @@ export default function SalesView({
   const allowZeroStock = Boolean(settings.allowZeroStockSale);
 
   const [searchTerm, setSearchTerm] = useState("");
+  const [showSearchDropdown, setShowSearchDropdown] = useState(false);
   const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
   const [quickAddBarcode, setQuickAddBarcode] = useState<string | null>(null);
   const [discount, setDiscount] = useState(0);
@@ -183,6 +209,92 @@ export default function SalesView({
     }
     return prods;
   }, [categories, selectedCatId, searchTerm, allProducts]);
+
+  const searchSuggestions = useMemo<SearchCandidate[]>(() => {
+    const raw = normalizeArabicForSearch(searchTerm);
+    if (!raw) return [];
+
+    const results: SearchCandidate[] = [];
+
+    for (const category of categories) {
+      for (const product of category.items) {
+        const productNameNorm = normalizeArabicForSearch(product.name);
+        const productBarcodeNorm = product.barcode
+          ? normalizeDigits(product.barcode).toLowerCase()
+          : "";
+        const variants = product.variants ?? [];
+
+        if (variants.length > 0) {
+          for (const variant of variants) {
+            const displayName = `${product.name} — ${variant.name}`;
+            const variantNameNorm = normalizeArabicForSearch(variant.name);
+            const fullNameNorm = normalizeArabicForSearch(displayName);
+            const barcode = variant.barcode || product.barcode;
+            const barcodeNorm = barcode
+              ? normalizeDigits(barcode).toLowerCase()
+              : "";
+
+            let score = 0;
+            if (variantNameNorm.startsWith(raw)) score = 100;
+            else if (productNameNorm.startsWith(raw)) score = 95;
+            else if (fullNameNorm.startsWith(raw)) score = 92;
+            else if (barcodeNorm && barcodeNorm.startsWith(raw)) score = 88;
+            else if (variantNameNorm.includes(raw)) score = 72;
+            else if (productNameNorm.includes(raw)) score = 68;
+            else if (fullNameNorm.includes(raw)) score = 66;
+            else if (barcodeNorm && barcodeNorm.includes(raw)) score = 62;
+
+            if (score > 0) {
+              results.push({
+                key: `${product.id}:${variant.id}`,
+                productId: product.id,
+                variantId: variant.id,
+                name: displayName,
+                displayName,
+                price: variant.price,
+                cost: variant.cost,
+                stock: variant.stock,
+                stockAlert: variant.stockAlert ?? product.stockAlert ?? 5,
+                barcode,
+                isWeighted: Boolean(variant.isWeighted ?? product.isWeighted),
+                score,
+              });
+            }
+          }
+        } else {
+          const displayName = product.name;
+          let score = 0;
+          if (productNameNorm.startsWith(raw)) score = 100;
+          else if (productBarcodeNorm && productBarcodeNorm.startsWith(raw)) score = 90;
+          else if (productNameNorm.includes(raw)) score = 70;
+          else if (productBarcodeNorm && productBarcodeNorm.includes(raw)) score = 60;
+
+          if (score > 0) {
+            results.push({
+              key: product.id,
+              productId: product.id,
+              name: product.name,
+              displayName,
+              price: product.price,
+              cost: product.cost,
+              stock: product.stock,
+              stockAlert: product.stockAlert ?? 5,
+              barcode: product.barcode,
+              isWeighted: Boolean(product.isWeighted),
+              score,
+            });
+          }
+        }
+      }
+    }
+
+    return results
+      .sort((a, b) => b.score - a.score || a.displayName.localeCompare(b.displayName, "ar"))
+      .slice(0, 50);
+  }, [categories, searchTerm]);
+
+  const isSearchDropdownOpen =
+    showSearchDropdown && searchTerm.trim().length > 0;
 
   const canSellStock = useCallback(
     (stock: number, label: string) => {
@@ -227,9 +339,46 @@ export default function SalesView({
         onExternalScannerClose?.();
       }
       setSearchTerm("");
+      setShowSearchDropdown(false);
       setInlineScannerActive(false);
     },
     [categories, addItem, onExternalScannerClose, canSellStock]
+  );
+
+  const handleSelectSuggestion = useCallback(
+    (candidate: SearchCandidate) => {
+      if (!canSellStock(candidate.stock, candidate.displayName)) return;
+
+      if (candidate.isWeighted) {
+        openWeightedForProduct(
+          {
+            productId: candidate.productId,
+            variantId: candidate.variantId,
+            name: candidate.displayName,
+            price: candidate.price,
+            cost: candidate.cost,
+            barcode: candidate.barcode,
+          },
+          "cart"
+        );
+      } else {
+        addItem({
+          productId: candidate.productId,
+          variantId: candidate.variantId,
+          name: candidate.displayName,
+          price: candidate.price,
+          cost: candidate.cost,
+          qty: 1,
+          barcode: candidate.barcode,
+          isWeighted: false,
+        });
+      }
+
+      setSearchTerm("");
+      setShowSearchDropdown(false);
+      setInlineScannerActive(false);
+    },
+    [addItem, allowZeroStock, canSellStock]
   );
 
   const handleScannerBarcode = useCallback(
@@ -485,6 +634,7 @@ export default function SalesView({
 
     setWeightedModal(null);
     setSearchTerm("");
+    setShowSearchDropdown(false);
     setInlineScannerActive(false);
   };
 
@@ -620,7 +770,11 @@ export default function SalesView({
 
   return (
     <div className="flex flex-col h-full pb-16" style={{ direction: "rtl" }}>
-      <div className="glass-card-strong border-b border-gold/20 px-4 pt-3 pb-2">
+      <div
+        className={`glass-card-strong border-b border-gold/20 px-4 pt-3 pb-2 relative ${
+          isSearchDropdownOpen ? "z-[75]" : ""
+        }`}
+      >
         <div className="flex items-center justify-between mb-3">
           <h1 className="text-lg font-bold gold-text">{settings.storeName}</h1>
           <div className="flex items-center gap-2">
@@ -668,27 +822,139 @@ export default function SalesView({
             ref={barcodeInputRef}
             type="text"
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            onKeyDown={handleSearchKeyDown}
-            onFocus={() => setInlineScannerActive(true)}
-            onBlur={() => {
-              if (!searchTerm) setInlineScannerActive(false);
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setShowSearchDropdown(true);
             }}
-            placeholder="بحث أو اكتب باركود + Enter..."
+            onKeyDown={handleSearchKeyDown}
+            onFocus={() => {
+              setInlineScannerActive(true);
+              if (searchTerm.trim()) setShowSearchDropdown(true);
+            }}
+            placeholder="ابحث باسم المادة أو المتغير أو الباركود..."
             className="flex-1 bg-transparent py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:outline-none"
             dir="rtl"
           />
 
           {searchTerm && (
-            <button
-              onClick={() => handleBarcode(searchTerm)}
-              className="flex items-center justify-center w-10 h-10 rounded-l-xl shrink-0"
-            >
-              <Search size={16} className="text-gold" />
-            </button>
+            <div className="flex items-center shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm("");
+                  setShowSearchDropdown(false);
+                }}
+                aria-label="مسح البحث"
+                className="flex items-center justify-center w-8 h-10 text-muted-foreground hover:text-ivory"
+              >
+                <X size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleBarcode(searchTerm)}
+                aria-label="بحث / إضافة بالباركود"
+                className="flex items-center justify-center w-10 h-10 rounded-l-xl shrink-0"
+              >
+                <Search size={16} className="text-gold" />
+              </button>
+            </div>
           )}
         </div>
+
+        {isSearchDropdownOpen && (
+          <div className="absolute right-4 left-4 top-full mt-2 z-[75] max-h-[55vh] overflow-y-auto rounded-2xl border border-gold/35 bg-[#12110d] shadow-2xl">
+            {searchSuggestions.length === 0 ? (
+              <div className="px-4 py-4 text-center">
+                <p className="text-xs text-muted-foreground">
+                  لا توجد نتائج مطابقة لـ "{searchTerm}"
+                </p>
+                <p className="text-[10px] text-gold/60 mt-1">
+                  اضغط Enter لإضافته كمنتج/باركود جديد
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="sticky top-0 z-10 flex items-center justify-between bg-[#18160f] border-b border-gold/20 px-3 py-2">
+                  <span className="text-[10px] font-semibold text-gold">
+                    نتائج البحث ({searchSuggestions.length})
+                  </span>
+                  <span className="text-[9px] text-muted-foreground">
+                    اضغط للإضافة
+                  </span>
+                </div>
+                {searchSuggestions.map((candidate) => {
+                  const isDisabled =
+                    candidate.stock <= 0 && !allowZeroStock;
+                  const isLowStock =
+                    candidate.stock > 0 &&
+                    candidate.stock <= candidate.stockAlert;
+
+                  return (
+                    <button
+                      key={candidate.key}
+                      type="button"
+                      disabled={isDisabled}
+                      onClick={() => handleSelectSuggestion(candidate)}
+                      className={`w-full px-3 py-2.5 text-right flex items-center justify-between gap-2 border-b border-white/5 last:border-b-0 hover:bg-gold/10 disabled:opacity-45 disabled:cursor-not-allowed transition-colors ${
+                        isDisabled ? "" : "active:bg-gold/15"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-semibold text-ivory truncate">
+                            {candidate.displayName}
+                          </span>
+                          {candidate.isWeighted && (
+                            <span className="shrink-0 rounded bg-gold/15 px-1.5 py-0.5 text-[9px] font-semibold text-gold">
+                              ميزان
+                            </span>
+                          )}
+                          {isDisabled ? (
+                            <span className="shrink-0 rounded bg-red-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-red-300">
+                              نفذ
+                            </span>
+                          ) : isLowStock ? (
+                            <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-amber-300">
+                              منخفض
+                            </span>
+                          ) : null}
+                        </div>
+                        {candidate.barcode && (
+                          <p
+                            className="text-[10px] text-muted-foreground numeric mt-0.5"
+                            dir="ltr"
+                          >
+                            {candidate.barcode}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="shrink-0 text-left">
+                        <p className="text-xs font-bold text-gold numeric">
+                          {candidate.price.toFixed(2)} {settings.currency}
+                        </p>
+                        <p className="text-[9px] text-muted-foreground numeric mt-0.5">
+                          المخزون:{" "}
+                          {candidate.isWeighted
+                            ? roundQty(candidate.stock)
+                            : candidate.stock}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </>
+            )}
+          </div>
+        )}
       </div>
+
+      {isSearchDropdownOpen && (
+        <div
+          className="fixed inset-0 z-[70]"
+          onClick={() => setShowSearchDropdown(false)}
+        />
+      )}
 
       <div className="hidden" style={{ scrollbarWidth: "none" }}>
         <button
