@@ -547,7 +547,7 @@ export default function SalesView({
             className="rounded-full border border-gold/20 bg-gold/10 px-2.5 py-1 text-[10px] font-semibold text-gold tabular-nums"
             data-testid="text-scan-session-count"
           >
-            {roundQty(scanSessionCount)} عنصر
+            {scanSessionItems.length} عنصر
           </span>
         </div>
 
@@ -611,7 +611,7 @@ export default function SalesView({
       <span className="min-w-0">
         <span className="block text-sm font-bold">الانتقال إلى السلة</span>
         <span className="mt-0.5 block text-[10px] font-medium opacity-75">
-          {roundQty(scanSessionCount)} عنصر · {scanSessionTotal.toFixed(2)} {settings.currency}
+          {scanSessionItems.length} عنصر · {scanSessionTotal.toFixed(2)} {settings.currency}
         </span>
       </span>
       <ShoppingBag size={19} className="shrink-0" />
@@ -889,10 +889,18 @@ export default function SalesView({
           <button
             onClick={handleCompleteSale}
             disabled={items.length === 0}
-            className="flex-1 py-3 rounded-xl gold-gradient text-black font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-40 transition-opacity active:scale-[0.98]"
+            className="flex-1 py-3 px-3 rounded-xl gold-gradient text-black font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-40 transition-opacity active:scale-[0.98]"
           >
-            <ShoppingBag size={18} />
-            إتمام البيع
+            <ShoppingBag size={18} className="shrink-0" />
+            <span>إتمام البيع</span>
+            {itemCount > 0 && (
+              <span
+                className="numeric inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full bg-black/20 text-black text-xs font-extrabold"
+                title="عدد المواد في السلة"
+              >
+                {itemCount}
+              </span>
+            )}
           </button>
           <button
             type="button"
