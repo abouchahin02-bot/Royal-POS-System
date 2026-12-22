@@ -130,6 +130,7 @@ interface SalesViewProps {
   }) => void;
   externalScannerOpen?: boolean;
   onExternalScannerClose?: () => void;
+  onOpenProducts?: () => void;
 }
 
 export default function SalesView({
@@ -138,6 +139,7 @@ export default function SalesView({
   onCompleteSale,
   externalScannerOpen = false,
   onExternalScannerClose,
+  onOpenProducts,
 }: SalesViewProps) {
   const { items, addItem, clearCart, total, totalProfit, itemCount } = useCart();
   const { settings } = useSettings();
@@ -619,12 +621,26 @@ export default function SalesView({
       <div className="glass-card-strong border-b border-gold/20 px-4 pt-3 pb-2">
         <div className="flex items-center justify-between mb-3">
           <h1 className="text-lg font-bold gold-text">{settings.storeName}</h1>
-          {itemCount > 0 && (
-            <div className="px-2.5 py-1 rounded-lg bg-gold/10 border border-gold/25 flex items-center gap-1.5">
-              <ShoppingBag size={12} className="text-gold" />
-              <span className="text-sm font-bold text-gold numeric">{itemCount}</span>
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            {itemCount > 0 && (
+              <div className="px-2.5 py-1 rounded-lg bg-gold/10 border border-gold/25 flex items-center gap-1.5">
+                <ShoppingBag size={12} className="text-gold" />
+                <span className="text-sm font-bold text-gold numeric">{itemCount}</span>
+              </div>
+            )}
+            {onOpenProducts && (
+              <button
+                type="button"
+                onClick={onOpenProducts}
+                aria-label="إضافة منتجات"
+                title="فتح صفحة المواد"
+                className="px-3 py-1.5 rounded-lg gold-gradient text-black text-xs font-bold flex items-center gap-1 active:scale-95 transition-transform"
+              >
+                <Plus size={14} />
+                إضافة
+              </button>
+            )}
+          </div>
         </div>
 
         <div
