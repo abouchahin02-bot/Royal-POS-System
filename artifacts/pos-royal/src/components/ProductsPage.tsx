@@ -16,6 +16,10 @@ function toLatinDigits(value: string) {
     .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
 }
 
+function roundQty(value: number): number {
+  return Math.round((value + Number.EPSILON) * 1000) / 1000;
+}
+
 export default function ProductsPage({ categories, onCategoriesChange }: ProductsPageProps) {
   const { settings } = useSettings();
   const [searchTerm, setSearchTerm] = useState("");
@@ -82,7 +86,6 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
 
   return (
     <div className="flex flex-col h-full pb-16" dir="rtl">
-      {/* Header */}
       <div className="glass-card-strong border-b border-gold/20 px-4 py-3">
         <div className="flex items-center justify-between mb-3">
           <h1 className="text-lg font-bold gold-text">المواد</h1>
@@ -122,7 +125,6 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
         </div>
       </div>
 
-      {/* Category filter */}
       <div className="flex gap-2 px-4 py-2 overflow-x-auto" style={{ scrollbarWidth: "none" }}>
         <button
           type="button"
@@ -151,87 +153,104 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
         ))}
       </div>
 
-      {/* Product list */}
       <div className="flex-1 overflow-y-auto px-4 py-2 space-y-2">
-        {filtered.map((product) => (
-          <div key={product.id} className="glass-card rounded-xl p-3">
-            <div className="flex items-start justify-between gap-2">
-              {product.imageUrl && (
-                <img
-                  src={product.imageUrl}
-                  alt={product.name}
-                  className="w-12 h-12 rounded-lg object-cover border border-gold/20 shrink-0"
-                />
-              )}
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium text-ivory truncate">{product.name}</p>
-                {product.barcode && (
-                  <p className="text-[10px] text-muted-foreground numeric mt-0.5" dir="ltr" lang="en">
-                    {toLatinDigits(product.barcode)}
-                  </p>
+        {filtered.map((product) => {
+          const productIsWeighted = Boolean(
+            product.isWeighted || product.variants.some((v) => v.isWeighted),
+          );
+          const displayStock = product.isWeighted
+            ? roundQty(product.stock)
+            : product.stock;
+
+          return (
+            <div key={product.id} className="glass-card rounded-xl p-3">
+              <div className="flex items-start justify-between gap-2">
+                {product.imageUrl && (
+                  <img
+                    src={product.imageUrl}
+                    alt={product.name}
+                    className="w-12 h-12 rounded-lg object-cover border border-gold/20 shrink-0"
+                  />
                 )}
-              </div>
-              <div className="flex gap-1 shrink-0 mr-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingProduct(product);
-                    setShowAddModal(true);
-                  }}
-                  className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground"
-                >
-                  <Edit2 size={14} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteProduct(product.id)}
-                  className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-400/60"
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            </div>
-            <div className="flex items-center gap-3 mt-2 text-[11px]">
-              <span className="text-muted-foreground">
-                تكلفة:{" "}
-                <span className="numeric text-ivory">{toLatinDigits(product.cost.toFixed(2))}</span>
-              </span>
-              <span className="text-muted-foreground">
-                سعر:{" "}
-                <span className="numeric text-gold font-bold">
-                  {toLatinDigits(product.price.toFixed(2))}
-                </span>
-              </span>
-              <span
-                className={
-                  product.stock <= product.stockAlert ? "text-amber-400" : "text-muted-foreground"
-                }
-              >
-                مخزون:{" "}
-                <span className="numeric">{toLatinDigits(String(product.stock))}</span>
-                {product.stock <= product.stockAlert && (
-                  <AlertTriangle size={10} className="inline mr-1" />
-                )}
-              </span>
-            </div>
-            {product.variants.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1">
-                {product.variants.map((v) => (
-                  <span
-                    key={v.id}
-                    className="px-2 py-0.5 rounded-md bg-gold/10 border border-gold/15 text-[10px] text-gold"
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-sm font-medium text-ivory truncate">{product.name}</p>
+                    {product.isWeighted && (
+                      <span className="shrink-0 rounded bg-gold/15 px-1.5 py-0.5 text-[9px] font-semibold text-gold">
+                        ميزان
+                      </span>
+                    )}
+                  </div>
+                  {product.barcode && (
+                    <p className="text-[10px] text-muted-foreground numeric mt-0.5" dir="ltr" lang="en">
+                      {toLatinDigits(product.barcode)}
+                    </p>
+                  )}
+                </div>
+                <div className="flex gap-1 shrink-0 mr-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingProduct(product);
+                      setShowAddModal(true);
+                    }}
+                    className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground"
                   >
-                    {v.name}:{" "}
-                    <span className="numeric">{toLatinDigits(v.price.toFixed(2))}</span>
-                  </span>
-                ))}
+                    <Edit2 size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteProduct(product.id)}
+                    className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-400/60"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
               </div>
-            )}
-          </div>
-        ))}
+              <div className="flex items-center gap-3 mt-2 text-[11px]">
+                <span className="text-muted-foreground">
+                  تكلفة:{" "}
+                  <span className="numeric text-ivory">{toLatinDigits(product.cost.toFixed(2))}</span>
+                </span>
+                <span className="text-muted-foreground">
+                  {product.isWeighted ? "سعر الكغ:" : "سعر:"}{" "}
+                  <span className="numeric text-gold font-bold">
+                    {toLatinDigits(product.price.toFixed(2))}
+                  </span>
+                </span>
+                <span
+                  className={
+                    product.stock <= product.stockAlert ? "text-amber-400" : "text-muted-foreground"
+                  }
+                >
+                  مخزون:{" "}
+                  <span className="numeric">{toLatinDigits(String(displayStock))}</span>
+                  {product.stock <= product.stockAlert && (
+                    <AlertTriangle size={10} className="inline mr-1" />
+                  )}
+                </span>
+              </div>
+              {product.variants.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {product.variants.map((v) => (
+                    <span
+                      key={v.id}
+                      className="px-2 py-0.5 rounded-md bg-gold/10 border border-gold/15 text-[10px] text-gold"
+                    >
+                      {v.name}
+                      {v.isWeighted && (
+                        <span className="mr-1 rounded bg-gold/20 px-1 text-[8px]">ميزان</span>
+                      )}
+                      : <span className="numeric">{toLatinDigits(v.price.toFixed(2))}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
 
-      {/* Product Edit/Add Modal */}
       {(showAddModal || editingProduct) && (
         <ProductFormModal
           product={editingProduct}
@@ -246,7 +265,6 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
         />
       )}
 
-      {/* Add Category Modal */}
       {showAddCat && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 animate-fade-in">
           <div className="absolute inset-0 bg-black/70" onClick={() => setShowAddCat(false)} />
