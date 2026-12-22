@@ -453,7 +453,7 @@ function WeightEntryModal({
   onConfirm: (data: { qty: number; price: number; totalOverride?: number }) => void;
   onClose: () => void;
 }) {
-  const [mode, setMode] = useState<"qty" | "total">("qty");
+  const [mode, setMode] = useState<"qty" | "total">("total");
   const [priceInput, setPriceInput] = useState(toLatinDigits(String(unitPrice)));
   const [qtyInput, setQtyInput] = useState("");
   const [totalInput, setTotalInput] = useState("");
@@ -574,17 +574,6 @@ function WeightEntryModal({
         <div className="grid grid-cols-2 gap-2 mb-4 p-1 rounded-xl bg-white/5 border border-gold/15">
           <button
             type="button"
-            onClick={() => switchMode("qty")}
-            className={`py-2 rounded-lg text-xs font-bold transition ${
-              mode === "qty"
-                ? "gold-gradient text-black"
-                : "text-muted-foreground hover:text-ivory"
-            }`}
-          >
-            إدخال بالوزن (كغ)
-          </button>
-          <button
-            type="button"
             onClick={() => switchMode("total")}
             className={`py-2 rounded-lg text-xs font-bold transition ${
               mode === "total"
@@ -593,6 +582,17 @@ function WeightEntryModal({
             }`}
           >
             إدخال بالسعر الإجمالي
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMode("qty")}
+            className={`py-2 rounded-lg text-xs font-bold transition ${
+              mode === "qty"
+                ? "gold-gradient text-black"
+                : "text-muted-foreground hover:text-ivory"
+            }`}
+          >
+            إدخال بالوزن (كغ)
           </button>
         </div>
 
@@ -611,31 +611,7 @@ function WeightEntryModal({
             />
           </div>
 
-          {mode === "qty" ? (
-            <>
-              <div>
-                <label className="text-xs text-gold mb-1 block">الوزن (كغ)</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={qtyInput}
-                  onChange={(e) => handleQtyChange(e.target.value)}
-                  placeholder="0.000"
-                  autoFocus
-                  className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric placeholder:text-muted-foreground/40 focus:outline-none focus:border-gold/60"
-                  dir="ltr"
-                />
-              </div>
-              <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">السعر الإجمالي</span>
-                <span className="text-base font-bold text-gold numeric">
-                  {qtyInput.trim() && priceNum > 0
-                    ? `${(qtyNum * priceNum).toFixed(2)} ${currency}`
-                    : `0.00 ${currency}`}
-                </span>
-              </div>
-            </>
-          ) : (
+          {mode === "total" ? (
             <>
               <div>
                 <label className="text-xs text-gold mb-1 block">
@@ -658,6 +634,30 @@ function WeightEntryModal({
                   {totalInput.trim() && priceNum > 0
                     ? `${roundQty(totalNum / priceNum)} كغ`
                     : "—"}
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <label className="text-xs text-gold mb-1 block">الوزن (كغ)</label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={qtyInput}
+                  onChange={(e) => handleQtyChange(e.target.value)}
+                  placeholder="0.000"
+                  autoFocus
+                  className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric placeholder:text-muted-foreground/40 focus:outline-none focus:border-gold/60"
+                  dir="ltr"
+                />
+              </div>
+              <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex items-center justify-between">
+                <span className="text-xs text-muted-foreground">السعر الإجمالي</span>
+                <span className="text-base font-bold text-gold numeric">
+                  {qtyInput.trim() && priceNum > 0
+                    ? `${(qtyNum * priceNum).toFixed(2)} ${currency}`
+                    : `0.00 ${currency}`}
                 </span>
               </div>
             </>
