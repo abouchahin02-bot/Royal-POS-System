@@ -628,7 +628,7 @@ export default function SalesView({
                 <span className="text-sm font-bold text-gold numeric">{itemCount}</span>
               </div>
             )}
-            {onOpenProducts && (
+            {onOpenProducts && items.length > 0 && (
               <button
                 type="button"
                 onClick={onOpenProducts}
@@ -832,13 +832,24 @@ export default function SalesView({
             ))}
           </div>
         )}
+
         {items.length === 0 && (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-muted-foreground">
-            <ShoppingBag size={32} className="mb-2 opacity-30" />
-            <p className="text-sm">لا توجد منتجات في الفاتورة</p>
-            <p className="mt-1 text-[11px] text-gold/50">
-              امسح باركود أو اختر من تبويب المنتجات
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center text-muted-foreground px-4">
+            <ShoppingBag size={40} className="mb-3 opacity-30 text-gold/50" />
+            <p className="text-sm font-medium text-ivory/80">لا توجد منتجات في الفاتورة</p>
+            <p className="mt-1 text-[11px] text-gold/60">
+              امسح باركود أو أضف منتجات من صفحة المواد
             </p>
+            {onOpenProducts && (
+              <button
+                type="button"
+                onClick={onOpenProducts}
+                className="mt-5 px-7 py-3 rounded-xl gold-gradient text-black text-sm font-bold flex items-center gap-2 shadow-lg active:scale-95 transition-transform"
+              >
+                <Plus size={18} />
+                إضافة منتجات
+              </button>
+            )}
           </div>
         )}
 
