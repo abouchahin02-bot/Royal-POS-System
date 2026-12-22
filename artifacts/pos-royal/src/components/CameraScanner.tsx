@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Capacitor } from "@capacitor/core";
+import { Torch } from "@capawesome/capacitor-torch";
 import { CameraOff, Image, ScanBarcode, SwitchCamera, X, Zap } from "lucide-react";
 import { Html5Qrcode } from "html5-qrcode";
 import UnknownBarcodeDialog from "./UnknownBarcodeDialog";
@@ -87,6 +89,14 @@ export default function CameraScanner({
     }, 1800);
   };
 
+  const disableNativeTorchSilently = () => {
+    if (Capacitor.isNativePlatform()) {
+      void Torch.disable().catch(() => {
+        // ignore
+      });
+    }
+  };
+
   const disposeScanner = async (scanner: Html5Qrcode) => {
     try {
       await scanner.stop();
@@ -108,6 +118,7 @@ export default function CameraScanner({
       setScanning(false);
       setTorchEnabled(false);
     }
+    disableNativeTorchSilently();
     if (stopPromiseRef.current) {
       await stopPromiseRef.current;
       return;
@@ -200,7 +211,19 @@ export default function CameraScanner({
       capabilities = undefined;
     }
 
-    setTorchAvailable(Boolean(capabilities?.torch));
+    // torchAvailable: نعتبره متاحاً إذا إما أعلنت الكاميرا ذلك أو كان التطبيق أصلياً (عبر Torch plugin)
+    let nativeTorchSupported = false;
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const check = await Torch.isAvailable();
+        nativeTorchSupported = Boolean(
+          (check as unknown as { available?: boolean })?.available ?? check,
+        );
+      } catch {
+        nativeTorchSupported = true; // نحاول على أي حال عند الضغط
+      }
+    }
+    setTorchAvailable(Boolean(capabilities?.torch) || nativeTorchSupported);
 
     const applyAutoFocusAndZoom = async () => {
       if (!mountedRef.current || generation !== generationRef.current) return;
@@ -286,8 +309,6 @@ export default function CameraScanner({
             throw cause;
           },
         );
-        // html5-qrcode does not await/catch video.play(); observe its promise so
-        // teardown cannot produce the runtime overlay for an expected abort.
         void trackedRequest.catch(() => undefined);
         cameraPlayRequests.push(trackedRequest);
       }
@@ -302,7 +323,6 @@ export default function CameraScanner({
 
     let startPromise: Promise<null>;
     try {
-      // Keep the simple constraint that is known to work reliably on Android.
       startPromise = scanner.start(
         { facingMode: requestedFacing },
         {
@@ -353,7 +373,11 @@ export default function CameraScanner({
       if (!mountedRef.current || generation !== generationRef.current) return;
       await disposeScanner(scanner);
       const message = cause instanceof Error ? cause.message.toLowerCase() : "";
-      if (message.includes("permission") || message.includes("allowed") || message.includes("denied")) {
+      if (
+        message.includes("permission") ||
+        message.includes("allowed") ||
+        message.includes("denied")
+      ) {
         setError("يرجى السماح بالوصول إلى الكاميرا من إعدادات المتصفح.");
       } else if (message.includes("device") || message.includes("found")) {
         setError("لا توجد كاميرا متاحة على هذا الجهاز.");
@@ -376,12 +400,14 @@ export default function CameraScanner({
       startRequestRef.current += 1;
       clearFocusRetryTimers();
       if (messageTimeoutRef.current !== null) window.clearTimeout(messageTimeoutRef.current);
+      disableNativeTorchSilently();
       void stopScanner();
     };
   }, []);
 
   const handleClose = async () => {
     startRequestRef.current += 1;
+    disableNativeTorchSilently();
     await stopScanner();
     onClose();
   };
@@ -394,12 +420,44 @@ export default function CameraScanner({
   };
 
   const toggleTorch = async () => {
+    const next = !torchEnabled;
+
+    // 1) محاولة الفلاش الأصلي عبر @capawesome/capacitor-torch (أندرويد)
+    if (Capacitor.isNativePlatform()) {
+      try {
+        if (next) await Torch.enable();
+        else await Torch.disable();
+        setTorchEnabled(next);
+        setTorchAvailable(true);
+        return;
+      } catch {
+        // نكمل إلى المحاولة عبر مسار الفيديو
+      }
+    }
+
     const scanner = scannerRef.current;
     if (!scanner || !scanning) {
       showStatus("الفلاش غير متاح في هذه الكاميرا.");
       return;
     }
-    const next = !torchEnabled;
+
+    // 2) محاولة عبر مسار الفيديو
+    const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
+    const track = (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
+    if (track) {
+      try {
+        await track.applyConstraints({
+          advanced: [{ torch: next } as unknown as MediaTrackConstraintSet],
+        });
+        setTorchEnabled(next);
+        setTorchAvailable(true);
+        return;
+      } catch {
+        // نكمل
+      }
+    }
+
+    // 3) محاولة عبر html5-qrcode
     try {
       await scanner.applyVideoConstraints({
         advanced: [{ torch: next } as unknown as MediaTrackConstraintSet],
@@ -408,7 +466,7 @@ export default function CameraScanner({
     } catch {
       setTorchAvailable(false);
       setTorchEnabled(false);
-      showStatus("لا يدعم هذا الجهاز تشغيل الفلاش من المتصفح.");
+      showStatus("لا يدعم هذا الجهاز تشغيل الفلاش.");
     }
   };
 
@@ -449,7 +507,7 @@ export default function CameraScanner({
       try {
         await imageScanner.clear();
       } catch {
-        // Already cleared after a successful scan or during unmount.
+        // ignore
       }
       if (mountedRef.current) {
         setProcessingImage(false);
@@ -496,7 +554,11 @@ export default function CameraScanner({
               type="button"
               onClick={() => void switchCamera()}
               disabled={!scanning || Boolean(unknownBarcode)}
-              aria-label={facingMode === "environment" ? "تبديل إلى الكاميرا الأمامية" : "تبديل إلى الكاميرا الخلفية"}
+              aria-label={
+                facingMode === "environment"
+                  ? "تبديل إلى الكاميرا الأمامية"
+                  : "تبديل إلى الكاميرا الخلفية"
+              }
               title="تبديل الكاميرا"
               data-testid="button-switch-camera"
               className="flex h-10 w-10 items-center justify-center rounded-xl border border-gold/20 bg-black/65 text-gold transition hover:bg-gold/10 disabled:opacity-40"
@@ -511,7 +573,9 @@ export default function CameraScanner({
               title={torchAvailable ? "الفلاش" : "الفلاش غير مدعوم"}
               data-testid="button-toggle-torch"
               className={`flex h-10 w-10 items-center justify-center rounded-xl border transition disabled:opacity-40 ${
-                torchEnabled ? "border-gold bg-gold text-black" : "border-gold/20 bg-black/65 text-gold hover:bg-gold/10"
+                torchEnabled
+                  ? "border-gold bg-gold text-black"
+                  : "border-gold/20 bg-black/65 text-gold hover:bg-gold/10"
               }`}
             >
               <Zap size={18} />
@@ -568,7 +632,9 @@ export default function CameraScanner({
           </p>
         )}
 
-        {(error || processingImage || (!scanning && !unknownBarcode && !error && !processingImage)) && (
+        {(error ||
+          processingImage ||
+          (!scanning && !unknownBarcode && !error && !processingImage)) && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/85 px-8 text-center">
             {error ? (
               <>
@@ -609,7 +675,10 @@ export default function CameraScanner({
         }}
         data-testid="form-manual-barcode"
       >
-        <label htmlFor="scanner-manual-code" className="mb-1.5 block text-[10px] text-muted-foreground">
+        <label
+          htmlFor="scanner-manual-code"
+          className="mb-1.5 block text-[10px] text-muted-foreground"
+        >
           أو أدخل الباركود يدوياً
         </label>
         <div className="flex gap-2">
