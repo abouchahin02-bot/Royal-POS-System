@@ -1,9 +1,22 @@
 import { useState, useRef, useMemo, useCallback, useEffect } from "react";
-import { Search, ScanBarcode, Trash2, ShoppingBag, TrendingUp, Layers, Plus, Minus, Banknote, HandCoins, X, Zap } from "lucide-react";
+import {
+  Search,
+  ScanBarcode,
+  Trash2,
+  ShoppingBag,
+  TrendingUp,
+  Layers,
+  Plus,
+  Minus,
+  Banknote,
+  HandCoins,
+  X,
+  Zap,
+} from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
 import type { CatalogCategory, Product, CartItem, PaymentMethod } from "../types";
-import { UNCATEGORIZED_ID } from "../types";
+import { UNCATEGORIZED_ID, getCartItemTotal } from "../types";
 import QuickAddModal from "./QuickAddModal";
 import CartItemStrip from "./CartItemStrip";
 import CameraScanner from "./CameraScanner";
@@ -20,6 +33,14 @@ function normalizeDigits(value: string): string {
     .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
     .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
     .trim();
+}
+
+function roundQty(value: number): number {
+  return Math.round((value + Number.EPSILON) * 1000) / 1000;
+}
+
+function roundMoney(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
 function matchFromBarcode(categories: CatalogCategory[], barcode: string): BarcodeMatch | null {
@@ -40,7 +61,9 @@ function matchFromBarcode(categories: CatalogCategory[], barcode: string): Barco
           },
         };
       }
-      const variant = product.variants.find((item) => item.barcode && normalizeDigits(item.barcode) === target);
+      const variant = product.variants.find(
+        (item) => item.barcode && normalizeDigits(item.barcode) === target
+      );
       if (variant) {
         return {
           stock: variant.stock,
@@ -63,10 +86,18 @@ function matchFromBarcode(categories: CatalogCategory[], barcode: string): Barco
 
 function formatQty(item: CartItem): string {
   if (item.isWeighted) {
-    const rounded = Math.round(item.qty * 1000) / 1000;
-    return `${rounded} كغ`;
+    return `${roundQty(item.qty)} كغ`;
   }
   return `x${item.qty}`;
+}
+
+interface WeightedTargetProduct {
+  productId: string;
+  variantId?: string;
+  name: string;
+  price: number;
+  cost: number;
+  barcode?: string;
 }
 
 interface SalesViewProps {
@@ -108,9 +139,16 @@ export default function SalesView({
   const [scanSessionFeedback, setScanSessionFeedback] = useState("");
   const [lastScannedBarcode, setLastScannedBarcode] = useState("");
   const [scannerKey, setScannerKey] = useState(0);
+  const [weightedModal, setWeightedModal] = useState<{
+    product: WeightedTargetProduct;
+    target: "cart" | "scan";
+  } | null>(null);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
 
-  const allProducts = useMemo(() => categories.flatMap((cat) => cat.items), [categories]);
+  const allProducts = useMemo(
+    () => categories.flatMap((cat) => cat.items),
+    [categories]
+  );
 
   const filteredProducts = useMemo(() => {
     let prods = selectedCatId
@@ -130,11 +168,17 @@ export default function SalesView({
   const canSellStock = useCallback(
     (stock: number, label: string) => {
       if (stock > 0 || allowZeroStock) return true;
-      window.alert(`المخزون صفر للمادة "${label}". فعّل خيار السماح بالبيع عند نفاد المخزون من الإعدادات.`);
+      window.alert(
+        `المخزون صفر للمادة "${label}". فعّل خيار السماح بالبيع عند نفاد المخزون من الإعدادات.`
+      );
       return false;
     },
-    [allowZeroStock],
+    [allowZeroStock]
   );
+
+  const openWeightedForProduct = (product: WeightedTargetProduct, target: "cart" | "scan") => {
+    setWeightedModal({ product, target });
+  };
 
   const handleBarcode = useCallback(
     (barcode: string) => {
@@ -143,7 +187,21 @@ export default function SalesView({
       const match = matchFromBarcode(categories, normalizedBarcode);
       if (match) {
         if (!canSellStock(match.stock, match.item.name)) return;
-        addItem(match.item);
+        if (match.item.isWeighted) {
+          setWeightedModal({
+            product: {
+              productId: match.item.productId,
+              variantId: match.item.variantId,
+              name: match.item.name,
+              price: match.item.price,
+              cost: match.item.cost,
+              barcode: match.item.barcode,
+            },
+            target: "cart",
+          });
+        } else {
+          addItem(match.item);
+        }
         onExternalScannerClose?.();
       } else {
         setQuickAddBarcode(normalizedBarcode);
@@ -168,11 +226,31 @@ export default function SalesView({
         setScanSessionFeedback(`${match.item.name} — المخزون صفر (غير مسموح)`);
         return;
       }
+      if (match.item.isWeighted) {
+        setWeightedModal({
+          product: {
+            productId: match.item.productId,
+            variantId: match.item.variantId,
+            name: match.item.name,
+            price: match.item.price,
+            cost: match.item.cost,
+            barcode: match.item.barcode,
+          },
+          target: "scan",
+        });
+        return;
+      }
+
       setScanSessionItems((previous) => {
         const key = match.item.variantId || match.item.productId;
         const existing = previous.find((item) => (item.variantId || item.productId) === key);
         const others = previous.filter((item) => (item.variantId || item.productId) !== key);
-        return [existing ? { ...existing, qty: existing.qty + 1, isWeighted: Boolean(match.item.isWeighted) } : match.item, ...others];
+        return [
+          existing
+            ? { ...existing, qty: existing.qty + 1, isWeighted: false }
+            : match.item,
+          ...others,
+        ];
       });
       setScanSessionFeedback(`${match.item.name} — تمت إضافته`);
     },
@@ -181,11 +259,12 @@ export default function SalesView({
 
   const scanSessionCount = useMemo(
     () => scanSessionItems.reduce((sum, item) => sum + item.qty, 0),
-    [scanSessionItems],
+    [scanSessionItems]
   );
+
   const scanSessionTotal = useMemo(
-    () => scanSessionItems.reduce((sum, item) => sum + item.price * item.qty, 0),
-    [scanSessionItems],
+    () => scanSessionItems.reduce((sum, item) => sum + getCartItemTotal(item), 0),
+    [scanSessionItems]
   );
 
   const updateScanSessionQty = (target: CartItem, delta: number) => {
@@ -194,23 +273,29 @@ export default function SalesView({
       previous
         .map((item) =>
           (item.variantId || item.productId) === targetKey
-            ? { ...item, qty: Math.max(0, Math.round((item.qty + delta) * 1000) / 1000) }
-            : item,
+            ? {
+                ...item,
+                qty: Math.max(0, roundQty(item.qty + delta)),
+                totalOverride: undefined,
+              }
+            : item
         )
-        .filter((item) => item.qty > 0),
+        .filter((item) => item.qty > 0)
     );
   };
 
   const removeScanSessionItem = (target: CartItem) => {
     const targetKey = target.variantId || target.productId;
     setScanSessionItems((previous) =>
-      previous.filter((item) => (item.variantId || item.productId) !== targetKey),
+      previous.filter((item) => (item.variantId || item.productId) !== targetKey)
     );
   };
 
   const commitScanSession = () => {
     if (scanSessionItems.length === 0) return;
-    scanSessionItems.forEach((item) => addItem({ ...item, isWeighted: Boolean(item.isWeighted) }));
+    scanSessionItems.forEach((item) =>
+      addItem({ ...item, isWeighted: Boolean(item.isWeighted) })
+    );
     setScanSessionItems([]);
     setScanSessionFeedback("");
     setLastScannedBarcode("");
@@ -225,6 +310,19 @@ export default function SalesView({
 
   const handleAddProduct = (product: Product) => {
     if (!canSellStock(product.stock, product.name)) return;
+    if (product.isWeighted) {
+      openWeightedForProduct(
+        {
+          productId: product.id,
+          name: product.name,
+          price: product.price,
+          cost: product.cost,
+          barcode: product.barcode,
+        },
+        "cart"
+      );
+      return;
+    }
     addItem({
       productId: product.id,
       name: product.name,
@@ -232,19 +330,39 @@ export default function SalesView({
       cost: product.cost,
       qty: 1,
       barcode: product.barcode,
-      isWeighted: Boolean(product.isWeighted),
+      isWeighted: false,
     });
   };
 
   const handleQuickAddSave = (savedProduct: Product, saveToCatalog = true) => {
-    const product = savedProduct.barcode === NO_BARCODE_LABEL ? { ...savedProduct, barcode: "" } : savedProduct;
+    const product =
+      savedProduct.barcode === NO_BARCODE_LABEL
+        ? { ...savedProduct, barcode: "" }
+        : savedProduct;
+
     if (externalScannerOpen) {
       if (saveToCatalog) {
         onCategoriesChange(
           categories.map((cat) =>
-            cat.id === UNCATEGORIZED_ID ? { ...cat, items: [...cat.items, product] } : cat
+            cat.id === UNCATEGORIZED_ID
+              ? { ...cat, items: [...cat.items, product] }
+              : cat
           )
         );
+      }
+      if (product.isWeighted) {
+        setQuickAddBarcode(null);
+        openWeightedForProduct(
+          {
+            productId: product.id,
+            name: product.name,
+            price: product.price,
+            cost: product.cost,
+            barcode: product.barcode,
+          },
+          "scan"
+        );
+        return;
       }
       const newItem: CartItem = {
         productId: product.id,
@@ -253,7 +371,7 @@ export default function SalesView({
         cost: product.cost,
         qty: 1,
         barcode: product.barcode,
-        isWeighted: Boolean(product.isWeighted),
+        isWeighted: false,
       };
       setScanSessionItems((previous) => [newItem, ...previous]);
       setScanSessionFeedback(`${product.name} — تمت إضافة`);
@@ -262,10 +380,29 @@ export default function SalesView({
       setScannerKey((key) => key + 1);
       return;
     }
+
     const updated = categories.map((cat) =>
-      cat.id === UNCATEGORIZED_ID ? { ...cat, items: [...cat.items, product] } : cat
+      cat.id === UNCATEGORIZED_ID
+        ? { ...cat, items: [...cat.items, product] }
+        : cat
     );
     if (saveToCatalog) onCategoriesChange(updated);
+
+    if (product.isWeighted) {
+      setQuickAddBarcode(null);
+      openWeightedForProduct(
+        {
+          productId: product.id,
+          name: product.name,
+          price: product.price,
+          cost: product.cost,
+          barcode: product.barcode,
+        },
+        "cart"
+      );
+      return;
+    }
+
     addItem({
       productId: product.id,
       name: product.name,
@@ -273,9 +410,63 @@ export default function SalesView({
       cost: product.cost,
       qty: 1,
       barcode: product.barcode,
-      isWeighted: Boolean(product.isWeighted),
+      isWeighted: false,
     });
     setQuickAddBarcode(null);
+  };
+
+  const handleWeightedConfirm = (data: {
+    qty: number;
+    price: number;
+    totalOverride?: number;
+  }) => {
+    if (!weightedModal) return;
+    const { product, target } = weightedModal;
+
+    const newItem: CartItem = {
+      productId: product.productId,
+      variantId: product.variantId,
+      name: product.name,
+      price: data.price,
+      cost: product.cost,
+      qty: data.qty,
+      barcode: product.barcode,
+      isWeighted: true,
+      totalOverride: data.totalOverride,
+    };
+
+    if (target === "scan") {
+      setScanSessionItems((previous) => {
+        const key = newItem.variantId || newItem.productId;
+        const existing = previous.find((item) => (item.variantId || item.productId) === key);
+        const others = previous.filter((item) => (item.variantId || item.productId) !== key);
+        if (!existing) return [newItem, ...others];
+
+        const existingTotal = getCartItemTotal(existing);
+        const addedTotal = getCartItemTotal(newItem);
+        const hasOverride =
+          existing.totalOverride !== undefined || newItem.totalOverride !== undefined;
+
+        return [
+          {
+            ...existing,
+            price: newItem.price,
+            qty: roundQty(existing.qty + newItem.qty),
+            totalOverride: hasOverride
+              ? roundMoney(existingTotal + addedTotal)
+              : undefined,
+          },
+          ...others,
+        ];
+      });
+      setScanSessionFeedback(`${newItem.name} — تمت إضافة ${roundQty(newItem.qty)} كغ`);
+    } else {
+      addItem(newItem);
+    }
+
+    setWeightedModal(null);
+    setSearchTerm("");
+    setInlineScannerActive(false);
   };
 
   const handleMakePricePermanent = (item: CartItem, newPrice: number) => {
@@ -296,6 +487,8 @@ export default function SalesView({
     }));
     onCategoriesChange(updated);
   };
+
+  const finalTotal = Math.max(0, total - discount);
 
   const handleCompleteSale = () => {
     if (items.length === 0) return;
@@ -321,58 +514,72 @@ export default function SalesView({
     setDiscount(0);
   };
 
-  const finalTotal = Math.max(0, total - discount);
-
-  const scanSessionPanel = useMemo(() => (
-    <div className="flex h-full min-h-[150px] flex-col" dir="rtl">
-      <div className="flex shrink-0 items-center justify-between gap-3 px-3 pb-2 pt-3">
-        <div>
-          <h2 className="text-xs font-bold text-ivory">المنتجات الممسوحة</h2>
-          <p className="mt-0.5 text-[10px] text-muted-foreground">انقر لزيادة الكمية · اضغط مطولاً لإنقاصها</p>
-        </div>
-        <span className="rounded-full border border-gold/20 bg-gold/10 px-2.5 py-1 text-[10px] font-semibold text-gold tabular-nums" data-testid="text-scan-session-count">
-          {Math.round(scanSessionCount * 1000) / 1000} عنصر
-        </span>
-      </div>
-
-      {lastScannedBarcode && (
-        <p className="mx-3 mb-1 shrink-0 text-[9px] text-muted-foreground" dir="ltr" data-testid="text-last-scanned-barcode">
-          {lastScannedBarcode}
-        </p>
-      )}
-
-      {scanSessionItems.length === 0 ? (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 pb-4 text-center text-muted-foreground">
-          <ScanBarcode size={30} className="text-gold/35" />
-          <p className="text-xs">امسح باركود منتج لإضافته إلى القائمة</p>
-        </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-          <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2">
-            {scanSessionItems.map((item) => {
-              const key = item.variantId || item.productId;
-              const step = item.isWeighted ? 0.25 : 1;
-              return (
-                <ScannedProductCard
-                  key={key}
-                  item={item}
-                  onIncrease={() => updateScanSessionQty(item, step)}
-                  onDecrease={() => updateScanSessionQty(item, -step)}
-                  onRemove={() => removeScanSessionItem(item)}
-                />
-              );
-            })}
+  const scanSessionPanel = useMemo(
+    () => (
+      <div className="flex h-full min-h-[150px] flex-col" dir="rtl">
+        <div className="flex shrink-0 items-center justify-between gap-3 px-3 pb-2 pt-3">
+          <div>
+            <h2 className="text-xs font-bold text-ivory">المنتجات الممسوحة</h2>
+            <p className="mt-0.5 text-[10px] text-muted-foreground">
+              انقر لزيادة الكمية · اضغط مطولاً لإنقاصها
+            </p>
           </div>
+          <span
+            className="rounded-full border border-gold/20 bg-gold/10 px-2.5 py-1 text-[10px] font-semibold text-gold tabular-nums"
+            data-testid="text-scan-session-count"
+          >
+            {roundQty(scanSessionCount)} عنصر
+          </span>
         </div>
-      )}
 
-      {scanSessionFeedback && (
-        <p role="status" className="shrink-0 border-t border-white/[0.06] px-3 py-1.5 text-[10px] text-emerald-300" data-testid="status-scan-session-feedback">
-          {scanSessionFeedback}
-        </p>
-      )}
-    </div>
-  ), [lastScannedBarcode, scanSessionCount, scanSessionFeedback, scanSessionItems]);
+        {lastScannedBarcode && (
+          <p
+            className="mx-3 mb-1 shrink-0 text-[9px] text-muted-foreground"
+            dir="ltr"
+            data-testid="text-last-scanned-barcode"
+          >
+            {lastScannedBarcode}
+          </p>
+        )}
+
+        {scanSessionItems.length === 0 ? (
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 pb-4 text-center text-muted-foreground">
+            <ScanBarcode size={30} className="text-gold/35" />
+            <p className="text-xs">امسح باركود منتج لإضافته إلى القائمة</p>
+          </div>
+        ) : (
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+            <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2">
+              {scanSessionItems.map((item) => {
+                const key = item.variantId || item.productId;
+                const step = item.isWeighted ? 0.25 : 1;
+                return (
+                  <ScannedProductCard
+                    key={key}
+                    item={item}
+                    onIncrease={() => updateScanSessionQty(item, step)}
+                    onDecrease={() => updateScanSessionQty(item, -step)}
+                    onRemove={() => removeScanSessionItem(item)}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {scanSessionFeedback && (
+          <p
+            role="status"
+            className="shrink-0 border-t border-white/[0.06] px-3 py-1.5 text-[10px] text-emerald-300"
+            data-testid="status-scan-session-feedback"
+          >
+            {scanSessionFeedback}
+          </p>
+        )}
+      </div>
+    ),
+    [lastScannedBarcode, scanSessionCount, scanSessionFeedback, scanSessionItems]
+  );
 
   const scanSessionAction = (
     <button
@@ -385,7 +592,7 @@ export default function SalesView({
       <span className="min-w-0">
         <span className="block text-sm font-bold">الانتقال إلى السلة</span>
         <span className="mt-0.5 block text-[10px] font-medium opacity-75">
-          {Math.round(scanSessionCount * 1000) / 1000} عنصر · {scanSessionTotal.toFixed(2)} {settings.currency}
+          {roundQty(scanSessionCount)} عنصر · {scanSessionTotal.toFixed(2)} {settings.currency}
         </span>
       </span>
       <ShoppingBag size={19} className="shrink-0" />
@@ -413,7 +620,10 @@ export default function SalesView({
           }`}
         >
           <button
-            onClick={() => { setInlineScannerActive(true); barcodeInputRef.current?.focus(); }}
+            onClick={() => {
+              setInlineScannerActive(true);
+              barcodeInputRef.current?.focus();
+            }}
             className={`flex items-center justify-center w-10 h-10 rounded-r-xl transition-colors shrink-0 ${
               inlineScannerActive ? "text-gold" : "text-muted-foreground"
             }`}
@@ -428,14 +638,19 @@ export default function SalesView({
             onChange={(e) => setSearchTerm(e.target.value)}
             onKeyDown={handleSearchKeyDown}
             onFocus={() => setInlineScannerActive(true)}
-            onBlur={() => { if (!searchTerm) setInlineScannerActive(false); }}
+            onBlur={() => {
+              if (!searchTerm) setInlineScannerActive(false);
+            }}
             placeholder="بحث أو اكتب باركود + Enter..."
             className="flex-1 bg-transparent py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:outline-none"
             dir="rtl"
           />
 
           {searchTerm && (
-            <button onClick={() => handleBarcode(searchTerm)} className="flex items-center justify-center w-10 h-10 rounded-l-xl shrink-0">
+            <button
+              onClick={() => handleBarcode(searchTerm)}
+              className="flex items-center justify-center w-10 h-10 rounded-l-xl shrink-0"
+            >
               <Search size={16} className="text-gold" />
             </button>
           )}
@@ -446,7 +661,9 @@ export default function SalesView({
         <button
           onClick={() => setSelectedCatId(null)}
           className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-            !selectedCatId ? "gold-gradient text-black" : "bg-white/5 text-muted-foreground border border-white/10 hover:border-gold/30"
+            !selectedCatId
+              ? "gold-gradient text-black"
+              : "bg-white/5 text-muted-foreground border border-white/10 hover:border-gold/30"
           }`}
         >
           الكل
@@ -456,7 +673,9 @@ export default function SalesView({
             key={cat.id}
             onClick={() => setSelectedCatId(cat.id)}
             className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-              selectedCatId === cat.id ? "gold-gradient text-black" : "bg-white/5 text-muted-foreground border border-white/10 hover:border-gold/30"
+              selectedCatId === cat.id
+                ? "gold-gradient text-black"
+                : "bg-white/5 text-muted-foreground border border-white/10 hover:border-gold/30"
             }`}
           >
             {cat.icon} {cat.name}
@@ -470,16 +689,24 @@ export default function SalesView({
             <Layers size={32} className="mb-2 opacity-30" />
             <p className="text-sm">لا توجد منتجات</p>
             {searchTerm && (
-              <p className="text-[11px] mt-1 text-gold/50">اضغط Enter لإضافة "{searchTerm}" كمنتج جديد</p>
+              <p className="text-[11px] mt-1 text-gold/50">
+                اضغط Enter لإضافة "{searchTerm}" كمنتج جديد
+              </p>
             )}
           </div>
         ) : (
           <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
             {filteredProducts.map((product) => {
-              const isLowStock = product.stock > 0 && product.stock <= product.stockAlert;
+              const isLowStock =
+                product.stock > 0 && product.stock <= product.stockAlert;
               const isOutOfStock = product.stock === 0;
               const disabledByStock = isOutOfStock && !allowZeroStock;
-              const profitMargin = product.price > 0 ? Math.round(((product.price - product.cost) / product.price) * 100) : 0;
+              const profitMargin =
+                product.price > 0
+                  ? Math.round(
+                      ((product.price - product.cost) / product.price) * 100
+                    )
+                  : 0;
 
               return (
                 <button
@@ -494,33 +721,63 @@ export default function SalesView({
                         : "hover:border-gold/40"
                   }`}
                 >
-                  {isLowStock && <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-amber-400 animate-pulse" />}
-                  {isOutOfStock && <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-red-500" />}
+                  {isLowStock && (
+                    <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+                  )}
+                  {isOutOfStock && (
+                    <span className="absolute top-1.5 left-1.5 w-2 h-2 rounded-full bg-red-500" />
+                  )}
 
                   {product.imageUrl && (
                     <div className="w-full aspect-square rounded-lg overflow-hidden mb-1">
-                      <img src={product.imageUrl} alt={product.name} className="w-full h-full object-cover" />
+                      <img
+                        src={product.imageUrl}
+                        alt={product.name}
+                        className="w-full h-full object-cover"
+                      />
                     </div>
                   )}
 
-                  <p className="text-xs font-semibold text-ivory leading-tight line-clamp-2">{product.name}</p>
+                  <p className="text-xs font-semibold text-ivory leading-tight line-clamp-2">
+                    {product.name}
+                  </p>
                   <p className="text-base font-bold text-gold numeric leading-none">
                     {product.price.toFixed(2)}
-                    <span className="text-[9px] font-normal text-gold/70 mr-0.5">{settings.currency}</span>
+                    <span className="text-[9px] font-normal text-gold/70 mr-0.5">
+                      {settings.currency}
+                    </span>
                   </p>
 
                   {product.cost > 0 && (
                     <div className="flex items-center gap-1">
                       <TrendingUp size={9} className="text-green-400/70 shrink-0" />
-                      <span className="text-[9px] numeric text-muted-foreground">تكلفة: {product.cost.toFixed(2)}</span>
+                      <span className="text-[9px] numeric text-muted-foreground">
+                        تكلفة: {product.cost.toFixed(2)}
+                      </span>
                     </div>
                   )}
 
                   <div className="flex items-center justify-between mt-0.5">
-                    <span className={`text-[9px] numeric font-medium ${isOutOfStock ? "text-red-400" : isLowStock ? "text-amber-400" : "text-muted-foreground"}`}>
-                      {isOutOfStock ? "نفذ" : isLowStock ? `⚠ ${product.stock}` : `${product.stock}`}
+                    <span
+                      className={`text-[9px] numeric font-medium ${
+                        isOutOfStock
+                          ? "text-red-400"
+                          : isLowStock
+                            ? "text-amber-400"
+                            : "text-muted-foreground"
+                      }`}
+                    >
+                      {isOutOfStock
+                        ? "نفذ"
+                        : isLowStock
+                          ? `⚠ ${product.isWeighted ? roundQty(product.stock) : product.stock}`
+                          : `${product.isWeighted ? roundQty(product.stock) : product.stock}`}
                     </span>
-                    {profitMargin > 0 && <span className="text-[9px] numeric text-green-400/80">{profitMargin}%</span>}
+                    {profitMargin > 0 && (
+                      <span className="text-[9px] numeric text-green-400/80">
+                        {profitMargin}%
+                      </span>
+                    )}
                   </div>
                 </button>
               );
@@ -531,9 +788,16 @@ export default function SalesView({
 
       <div className="glass-card-strong flex min-h-0 flex-1 flex-col border-t border-gold/20 px-4 py-3">
         {items.length > 0 && (
-          <div className="min-h-0 flex-1 overflow-y-auto mb-3 space-y-1" style={{ scrollbarWidth: "thin" }}>
+          <div
+            className="min-h-0 flex-1 overflow-y-auto mb-3 space-y-1"
+            style={{ scrollbarWidth: "thin" }}
+          >
             {items.map((item) => (
-              <CartItemStrip key={item.variantId || item.productId} item={item} onMakePricePermanent={handleMakePricePermanent} />
+              <CartItemStrip
+                key={item.variantId || item.productId}
+                item={item}
+                onMakePricePermanent={handleMakePricePermanent}
+              />
             ))}
           </div>
         )}
@@ -541,9 +805,12 @@ export default function SalesView({
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-muted-foreground">
             <ShoppingBag size={32} className="mb-2 opacity-30" />
             <p className="text-sm">لا توجد منتجات في الفاتورة</p>
-            <p className="mt-1 text-[11px] text-gold/50">امسح باركود أو اختر من تبويب المنتجات</p>
+            <p className="mt-1 text-[11px] text-gold/50">
+              امسح باركود أو اختر من تبويب المنتجات
+            </p>
           </div>
         )}
+
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">خصم:</span>
@@ -567,7 +834,10 @@ export default function SalesView({
 
         <div className="flex gap-2">
           <button
-            onClick={() => { clearCart(); setDiscount(0); }}
+            onClick={() => {
+              clearCart();
+              setDiscount(0);
+            }}
             disabled={items.length === 0}
             className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 disabled:opacity-30 transition-opacity"
           >
@@ -599,7 +869,9 @@ export default function SalesView({
           onDetected={handleScannerBarcode}
           onClose={() => onExternalScannerClose?.()}
           onPreview={setLastScannedBarcode}
-          isBarcodeKnown={(barcode) => Boolean(matchFromBarcode(categories, barcode))}
+          isBarcodeKnown={(barcode) =>
+            Boolean(matchFromBarcode(categories, barcode))
+          }
           onAddUnknownBarcode={(barcode) => {
             setQuickAddBarcode(barcode);
           }}
@@ -622,6 +894,19 @@ export default function SalesView({
           />
         </div>
       )}
+
+      {weightedModal && (
+        <div className="relative z-[130]">
+          <WeightEntryModal
+            productName={weightedModal.product.name}
+            unitPrice={weightedModal.product.price}
+            currency={settings.currency}
+            onConfirm={handleWeightedConfirm}
+            onClose={() => setWeightedModal(null)}
+          />
+        </div>
+      )}
+
       {paymentModalOpen && (
         <PaymentModal
           total={finalTotal}
@@ -630,6 +915,217 @@ export default function SalesView({
           onClose={() => setPaymentModalOpen(false)}
         />
       )}
+    </div>
+  );
+}
+
+function WeightEntryModal({
+  productName,
+  unitPrice,
+  currency,
+  onConfirm,
+  onClose,
+}: {
+  productName: string;
+  unitPrice: number;
+  currency: string;
+  onConfirm: (data: { qty: number; price: number; totalOverride?: number }) => void;
+  onClose: () => void;
+}) {
+  const [mode, setMode] = useState<"qty" | "total">("qty");
+  const [priceInput, setPriceInput] = useState(String(unitPrice));
+  const [qtyInput, setQtyInput] = useState("1");
+  const [totalInput, setTotalInput] = useState(
+    unitPrice > 0 ? unitPrice.toFixed(2) : ""
+  );
+
+  const priceNum = parseFloat(priceInput) || 0;
+  const qtyNum = parseFloat(qtyInput) || 0;
+  const totalNum = parseFloat(totalInput) || 0;
+
+  const switchMode = (nextMode: "qty" | "total") => {
+    setMode(nextMode);
+    if (nextMode === "qty") {
+      const q = parseFloat(qtyInput) || 0;
+      setTotalInput((q * priceNum).toFixed(2));
+    } else {
+      const t = parseFloat(totalInput) || 0;
+      if (priceNum > 0) {
+        setQtyInput(String(roundQty(t / priceNum)));
+      }
+    }
+  };
+
+  const handleQtyChange = (raw: string) => {
+    const cleaned = raw.replace(/[^0-9.]/g, "");
+    setQtyInput(cleaned);
+    setMode("qty");
+    const q = parseFloat(cleaned) || 0;
+    if (priceNum > 0) {
+      setTotalInput((q * priceNum).toFixed(2));
+    }
+  };
+
+  const handleTotalChange = (raw: string) => {
+    const cleaned = raw.replace(/[^0-9.]/g, "");
+    setTotalInput(cleaned);
+    setMode("total");
+    const t = parseFloat(cleaned) || 0;
+    if (priceNum > 0) {
+      setQtyInput(String(roundQty(t / priceNum)));
+    }
+  };
+
+  const handlePriceChange = (raw: string) => {
+    const cleaned = raw.replace(/[^0-9.]/g, "");
+    setPriceInput(cleaned);
+    const p = parseFloat(cleaned) || 0;
+    if (mode === "total") {
+      const t = parseFloat(totalInput) || 0;
+      if (p > 0) setQtyInput(String(roundQty(t / p)));
+    } else {
+      const q = parseFloat(qtyInput) || 0;
+      setTotalInput((q * p).toFixed(2));
+    }
+  };
+
+  const confirm = () => {
+    if (priceNum <= 0) return;
+
+    if (mode === "total") {
+      const enteredTotal = Math.max(0, totalNum);
+      const computedQty = roundQty(enteredTotal / priceNum);
+      if (computedQty <= 0) return;
+      onConfirm({
+        qty: computedQty,
+        price: priceNum,
+        totalOverride: roundMoney(enteredTotal),
+      });
+    } else {
+      const enteredQty = roundQty(qtyNum);
+      if (enteredQty <= 0) return;
+      onConfirm({
+        qty: enteredQty,
+        price: priceNum,
+      });
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center p-4"
+      dir="rtl"
+    >
+      <div className="absolute inset-0 bg-black/75" onClick={onClose} />
+      <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-5 animate-slide-up">
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <p className="text-xs text-muted-foreground">إضافة مادة بالوزن / ميزان</p>
+            <h3 className="text-base font-bold gold-text">{productName}</h3>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 rounded-lg hover:bg-white/5 text-muted-foreground"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 mb-4 p-1 rounded-xl bg-white/5 border border-gold/15">
+          <button
+            type="button"
+            onClick={() => switchMode("qty")}
+            className={`py-2 rounded-lg text-xs font-bold transition ${
+              mode === "qty"
+                ? "gold-gradient text-black"
+                : "text-muted-foreground hover:text-ivory"
+            }`}
+          >
+            إدخال بالوزن (كغ)
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMode("total")}
+            className={`py-2 rounded-lg text-xs font-bold transition ${
+              mode === "total"
+                ? "gold-gradient text-black"
+                : "text-muted-foreground hover:text-ivory"
+            }`}
+          >
+            إدخال بالسعر الإجمالي
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label className="text-xs text-muted-foreground mb-1 block">
+              سعر الكيلو ({currency})
+            </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={priceInput}
+              onChange={(e) => handlePriceChange(e.target.value)}
+              className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/50"
+              dir="ltr"
+            />
+          </div>
+
+          {mode === "qty" ? (
+            <>
+              <div>
+                <label className="text-xs text-gold mb-1 block">الوزن (كغ)</label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={qtyInput}
+                  onChange={(e) => handleQtyChange(e.target.value)}
+                  autoFocus
+                  className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/60"
+                  dir="ltr"
+                />
+              </div>
+              <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex items-center justify-between">
+                <span className="text-xs text-muted-foreground">السعر الإجمالي</span>
+                <span className="text-base font-bold text-gold numeric">
+                  {(qtyNum * priceNum).toFixed(2)} {currency}
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <label className="text-xs text-gold mb-1 block">
+                  السعر الإجمالي ({currency})
+                </label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={totalInput}
+                  onChange={(e) => handleTotalChange(e.target.value)}
+                  autoFocus
+                  className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/60"
+                  dir="ltr"
+                />
+              </div>
+              <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex items-center justify-between">
+                <span className="text-xs text-muted-foreground">الوزن المحسوب</span>
+                <span className="text-base font-bold text-gold numeric">
+                  {priceNum > 0 ? `${roundQty(totalNum / priceNum)} كغ` : "—"}
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={confirm}
+          className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm"
+        >
+          إضافة إلى الفاتورة
+        </button>
+      </div>
     </div>
   );
 }
@@ -652,10 +1148,17 @@ function ScannedProductCard({
   const pointerOriginRef = useRef<{ x: number; y: number } | null>(null);
   const key = item.variantId || item.productId;
 
-  useEffect(() => () => {
-    if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
-    if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
-  }, []);
+  useEffect(
+    () => () => {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+      }
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    },
+    []
+  );
 
   const clearLongPress = () => {
     if (longPressTimerRef.current !== null) {
@@ -666,13 +1169,17 @@ function ScannedProductCard({
 
   const showFeedback = (action: "increase" | "decrease") => {
     setFeedback(action);
-    if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
     feedbackTimerRef.current = window.setTimeout(() => {
       feedbackTimerRef.current = null;
       setFeedback(null);
     }, 220);
     try {
-      if (typeof navigator.vibrate === "function") navigator.vibrate(action === "increase" ? 12 : [10, 18, 10]);
+      if (typeof navigator.vibrate === "function") {
+        navigator.vibrate(action === "increase" ? 12 : [10, 18, 10]);
+      }
     } catch {
       // Visual feedback remains available when vibration is unsupported.
     }
@@ -710,7 +1217,11 @@ function ScannedProductCard({
         }}
         onPointerMove={(event) => {
           const origin = pointerOriginRef.current;
-          if (origin && (Math.abs(event.clientX - origin.x) > 12 || Math.abs(event.clientY - origin.y) > 12)) {
+          if (
+            origin &&
+            (Math.abs(event.clientX - origin.x) > 12 ||
+              Math.abs(event.clientY - origin.y) > 12)
+          ) {
             clearLongPress();
           }
         }}
@@ -744,14 +1255,26 @@ function ScannedProductCard({
         }}
       >
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-xs font-bold text-ivory">{item.name}</span>
-          <span className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-gold tabular-nums" dir="ltr" data-testid={`text-scan-price-${key}`}>
+          <span className="block truncate text-xs font-bold text-ivory">
+            {item.name}
+          </span>
+          <span
+            className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-gold tabular-nums"
+            dir="ltr"
+            data-testid={`text-scan-price-${key}`}
+          >
             <span>{item.price.toFixed(2)} DA</span>
             {item.isWeighted && (
-              <span className="rounded bg-gold/15 px-1.5 py-0.5 text-[9px] text-gold" dir="rtl">
+              <span
+                className="rounded bg-gold/15 px-1.5 py-0.5 text-[9px] text-gold"
+                dir="rtl"
+              >
                 ميزان
               </span>
             )}
+          </span>
+          <span className="mt-1 block text-[10px] font-semibold text-ivory/80 tabular-nums" dir="ltr">
+            {getCartItemTotal(item).toFixed(2)} DA
           </span>
         </span>
         <span
@@ -842,7 +1365,10 @@ function PaymentModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-4" dir="rtl">
+    <div
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-4"
+      dir="rtl"
+    >
       <div className="absolute inset-0 bg-black/75" onClick={onClose} />
       <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-5 animate-slide-up">
         <div className="flex items-center justify-between mb-4">
@@ -850,14 +1376,19 @@ function PaymentModal({
             <p className="text-xs text-muted-foreground">إتمام البيع</p>
             <h3 className="text-lg font-bold gold-text">اختر طريقة الدفع</h3>
           </div>
-          <button onClick={onClose} className="p-2 rounded-lg hover:bg-white/5 text-muted-foreground">
+          <button
+            onClick={onClose}
+            className="p-2 rounded-lg hover:bg-white/5 text-muted-foreground"
+          >
             <X size={18} />
           </button>
         </div>
 
         <div className="rounded-xl border border-gold/20 bg-gold/5 p-3 mb-4 flex items-center justify-between">
           <span className="text-sm text-muted-foreground">الإجمالي</span>
-          <span className="text-xl font-bold text-gold numeric">{total.toFixed(2)} {currency}</span>
+          <span className="text-xl font-bold text-gold numeric">
+            {total.toFixed(2)} {currency}
+          </span>
         </div>
 
         <div className="grid grid-cols-3 gap-2">
@@ -882,7 +1413,9 @@ function PaymentModal({
         </div>
 
         <div className="mt-4">
-          <label className="text-xs text-muted-foreground mb-1 block">هاتف العميل (اختياري)</label>
+          <label className="text-xs text-muted-foreground mb-1 block">
+            هاتف العميل (اختياري)
+          </label>
           <input
             type="tel"
             inputMode="tel"
@@ -898,7 +1431,9 @@ function PaymentModal({
         {method !== "cash" && (
           <div className="mt-4 space-y-3">
             <div>
-              <label className="text-xs text-muted-foreground mb-1 block">المبلغ المدفوع</label>
+              <label className="text-xs text-muted-foreground mb-1 block">
+                المبلغ المدفوع
+              </label>
               <input
                 type="number"
                 min="0"
@@ -912,7 +1447,9 @@ function PaymentModal({
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground mb-1 block">اسم الزبون المدين</label>
+              <label className="text-xs text-muted-foreground mb-1 block">
+                اسم الزبون المدين
+              </label>
               <input
                 type="text"
                 value={debtorName}
@@ -923,7 +1460,9 @@ function PaymentModal({
             </div>
             <div className="flex items-center justify-between rounded-xl bg-red-500/10 border border-red-500/20 px-3 py-2">
               <span className="text-xs text-muted-foreground">المتبقي على الزبون</span>
-              <span className="text-sm font-bold text-red-300 numeric">{remainingAmount.toFixed(2)} {currency}</span>
+              <span className="text-sm font-bold text-red-300 numeric">
+                {remainingAmount.toFixed(2)} {currency}
+              </span>
             </div>
           </div>
         )}
