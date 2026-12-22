@@ -169,10 +169,8 @@ export function CartProvider({ children, branchId }: { children: ReactNode; bran
     (sum, i) => sum + (getCartItemTotal(i) - i.cost * i.qty),
     0
   );
-  const itemCount = items.reduce(
-    (sum, i) => sum + (i.isWeighted ? 1 : i.qty),
-    0
-  );
+  // عدد المواد = عدد الأصناف/الأسماء المختلفة في السلة وليس مجموع الكميات
+  const itemCount = items.length;
 
   return (
     <CartContext.Provider
