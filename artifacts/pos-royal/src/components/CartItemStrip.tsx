@@ -2,7 +2,7 @@ import { useState } from "react";
 import { X, Check, Edit2 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
-import type { CartItem } from "../types";
+import { getCartItemTotal, type CartItem } from "../types";
 
 interface CartItemStripProps {
   item: CartItem;
@@ -27,34 +27,52 @@ function roundQty(value: number): number {
   return Math.round((value + Number.EPSILON) * 1000) / 1000;
 }
 
+function roundMoney(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
 export default function CartItemStrip({ item, onMakePricePermanent }: CartItemStripProps) {
-  const { updateItemQty, updateItemPrice, removeItem } = useCart();
+  const { updateItem, removeItem } = useCart();
   const { settings } = useSettings();
   const isWeighted = Boolean(item.isWeighted);
 
   const [editing, setEditing] = useState(false);
   const [editQty, setEditQty] = useState(String(item.qty));
   const [editPrice, setEditPrice] = useState(String(item.price));
-  const [editTotal, setEditTotal] = useState((item.qty * item.price).toFixed(2));
-  const [lastCalcMode, setLastCalcMode] = useState<"qty" | "total">("qty");
+  const [editTotal, setEditTotal] = useState(getCartItemTotal(item).toFixed(2));
+  const [calcMode, setCalcMode] = useState<"qty" | "total">(
+    item.totalOverride !== undefined ? "total" : "qty"
+  );
   const [permanent, setPermanent] = useState(false);
 
   const openEditor = () => {
-    const qtyStr = toLatinDigits(String(item.qty));
-    const priceStr = toLatinDigits(String(item.price));
-    const totalStr = toLatinDigits((item.qty * item.price).toFixed(2));
-    setEditQty(qtyStr);
-    setEditPrice(priceStr);
-    setEditTotal(totalStr);
-    setLastCalcMode("qty");
+    const itemTotal = getCartItemTotal(item);
+    setEditQty(toLatinDigits(String(item.qty)));
+    setEditPrice(toLatinDigits(String(item.price)));
+    setEditTotal(toLatinDigits(itemTotal.toFixed(2)));
+    setCalcMode(item.totalOverride !== undefined ? "total" : "qty");
     setPermanent(false);
     setEditing(true);
+  };
+
+  const switchMode = (mode: "qty" | "total") => {
+    setCalcMode(mode);
+    const priceNum = parseFloat(cleanDecimal(editPrice)) || 0;
+    if (mode === "qty") {
+      const qtyNum = parseFloat(cleanDecimal(editQty)) || 0;
+      setEditTotal(toLatinDigits((qtyNum * priceNum).toFixed(2)));
+    } else {
+      const totalNum = parseFloat(cleanDecimal(editTotal)) || 0;
+      if (priceNum > 0) {
+        setEditQty(toLatinDigits(String(roundQty(totalNum / priceNum))));
+      }
+    }
   };
 
   const handleQtyChange = (raw: string) => {
     const cleaned = cleanDecimal(raw);
     setEditQty(cleaned);
-    setLastCalcMode("qty");
+    setCalcMode("qty");
     const qtyNum = parseFloat(cleaned) || 0;
     const priceNum = parseFloat(cleanDecimal(editPrice)) || 0;
     setEditTotal(toLatinDigits((qtyNum * priceNum).toFixed(2)));
@@ -63,7 +81,7 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
   const handleTotalChange = (raw: string) => {
     const cleaned = cleanDecimal(raw);
     setEditTotal(cleaned);
-    setLastCalcMode("total");
+    setCalcMode("total");
     const totalNum = parseFloat(cleaned) || 0;
     const priceNum = parseFloat(cleanDecimal(editPrice)) || 0;
     if (priceNum > 0) {
@@ -76,7 +94,8 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
     setEditPrice(cleaned);
     const priceNum = parseFloat(cleaned) || 0;
     if (!isWeighted) return;
-    if (lastCalcMode === "total") {
+
+    if (calcMode === "total") {
       const totalNum = parseFloat(cleanDecimal(editTotal)) || 0;
       if (priceNum > 0) {
         setEditQty(toLatinDigits(String(roundQty(totalNum / priceNum))));
@@ -93,9 +112,18 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
       ? roundQty(parseFloat(cleanDecimal(editQty)) || 0)
       : Math.max(0, parseInt(cleanDecimal(editQty), 10) || 0);
 
+    let totalOverride: number | undefined = undefined;
+    if (isWeighted && calcMode === "total") {
+      const totalNum = parseFloat(cleanDecimal(editTotal)) || 0;
+      if (totalNum > 0) totalOverride = roundMoney(totalNum);
+    }
+
     if (newQty > 0) {
-      updateItemQty(item.productId, newQty, item.variantId);
-      updateItemPrice(item.productId, newPrice, item.variantId);
+      updateItem(
+        item.productId,
+        { qty: newQty, price: newPrice, totalOverride },
+        item.variantId
+      );
       if (permanent && newPrice > 0) onMakePricePermanent?.(item, newPrice);
     } else {
       removeItem(item.productId, item.variantId);
@@ -126,6 +154,33 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
           </button>
         </div>
 
+        {isWeighted && (
+          <div className="grid grid-cols-2 gap-1 mb-2 p-0.5 rounded-lg bg-black/30 border border-gold/15">
+            <button
+              type="button"
+              onClick={() => switchMode("qty")}
+              className={`py-1 rounded-md text-[10px] font-bold transition ${
+                calcMode === "qty"
+                  ? "gold-gradient text-black"
+                  : "text-muted-foreground hover:text-ivory"
+              }`}
+            >
+              إدخال بالوزن (كمية ← إجمالي)
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode("total")}
+              className={`py-1 rounded-md text-[10px] font-bold transition ${
+                calcMode === "total"
+                  ? "gold-gradient text-black"
+                  : "text-muted-foreground hover:text-ivory"
+              }`}
+            >
+              إدخال بالإجمالي (إجمالي ← وزن)
+            </button>
+          </div>
+        )}
+
         <div className={`grid ${isWeighted ? "grid-cols-3" : "grid-cols-2"} gap-2 items-end`}>
           <div className="min-w-0">
             <label className="text-[9px] text-muted-foreground block mb-0.5">
@@ -136,9 +191,13 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
               inputMode="decimal"
               value={editQty}
               onChange={(e) => handleQtyChange(e.target.value)}
-              className="w-full bg-white/5 border border-gold/20 rounded px-2 py-1.5 text-xs text-ivory numeric focus:outline-none focus:border-gold/40"
+              className={`w-full bg-white/5 border rounded px-2 py-1.5 text-xs text-ivory numeric focus:outline-none ${
+                isWeighted && calcMode === "qty"
+                  ? "border-gold/60 ring-1 ring-gold/30"
+                  : "border-gold/20"
+              }`}
               dir="ltr"
-              autoFocus
+              autoFocus={!isWeighted || calcMode === "qty"}
             />
           </div>
 
@@ -152,8 +211,13 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
                 inputMode="decimal"
                 value={editTotal}
                 onChange={(e) => handleTotalChange(e.target.value)}
-                className="w-full bg-gold/10 border border-gold/35 rounded px-2 py-1.5 text-xs font-bold text-gold numeric focus:outline-none focus:border-gold/60"
+                className={`w-full bg-gold/10 border rounded px-2 py-1.5 text-xs font-bold text-gold numeric focus:outline-none ${
+                  calcMode === "total"
+                    ? "border-gold/60 ring-1 ring-gold/30"
+                    : "border-gold/35"
+                }`}
                 dir="ltr"
+                autoFocus={calcMode === "total"}
               />
             </div>
           )}
@@ -198,6 +262,8 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
     );
   }
 
+  const itemTotal = getCartItemTotal(item);
+
   return (
     <button
       type="button"
@@ -217,7 +283,7 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
           {isWeighted ? `${roundQty(item.qty)} كغ` : item.qty} × {item.price.toFixed(2)}
         </span>
         <span className="text-xs font-bold text-gold numeric min-w-[50px] text-left" dir="ltr">
-          {(item.qty * item.price).toFixed(2)}
+          {itemTotal.toFixed(2)}
         </span>
         <Edit2 size={10} className="text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
       </div>
