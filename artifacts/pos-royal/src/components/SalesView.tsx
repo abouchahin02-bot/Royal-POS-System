@@ -148,6 +148,7 @@ export default function SalesView({
   const [quickAddBarcode, setQuickAddBarcode] = useState<string | null>(null);
   const [discount, setDiscount] = useState(0);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [confirmClearCartOpen, setConfirmClearCartOpen] = useState(false);
   const [inlineScannerActive, setInlineScannerActive] = useState(false);
   const [scanSessionItems, setScanSessionItems] = useState<CartItem[]>([]);
   const [scanSessionFeedback, setScanSessionFeedback] = useState("");
@@ -848,11 +849,10 @@ export default function SalesView({
 
         <div className="flex gap-2">
           <button
-            onClick={() => {
-              clearCart();
-              setDiscount(0);
-            }}
+            type="button"
+            onClick={() => setConfirmClearCartOpen(true)}
             disabled={items.length === 0}
+            aria-label="حذف الفاتورة"
             className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 disabled:opacity-30 transition-opacity"
           >
             <Trash2 size={18} />
@@ -921,6 +921,17 @@ export default function SalesView({
         </div>
       )}
 
+      {confirmClearCartOpen && (
+        <ConfirmClearCartModal
+          onConfirm={() => {
+            clearCart();
+            setDiscount(0);
+            setConfirmClearCartOpen(false);
+          }}
+          onCancel={() => setConfirmClearCartOpen(false)}
+        />
+      )}
+
       {paymentModalOpen && (
         <PaymentModal
           total={finalTotal}
@@ -929,6 +940,53 @@ export default function SalesView({
           onClose={() => setPaymentModalOpen(false)}
         />
       )}
+    </div>
+  );
+}
+
+function ConfirmClearCartModal({
+  onConfirm,
+  onCancel,
+}: {
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-[140] flex items-center justify-center p-4"
+      dir="rtl"
+    >
+      <div className="absolute inset-0 bg-black/75" onClick={onCancel} />
+      <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 animate-slide-up border border-red-500/25">
+        <div className="flex flex-col items-center text-center gap-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-500/15 border border-red-500/30 text-red-400">
+            <Trash2 size={22} />
+          </div>
+          <div>
+            <h3 className="text-base font-bold text-ivory">حذف الفاتورة الحالية</h3>
+            <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+              هل أنت متأكد من حذف جميع المنتجات من الفاتورة؟ لا يمكن التراجع عن هذا الإجراء.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-5 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="py-2.5 rounded-xl bg-white/5 border border-white/10 text-ivory text-xs font-bold hover:bg-white/10 transition"
+          >
+            إلغاء
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="py-2.5 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-500 transition"
+          >
+            تأكيد الحذف
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
