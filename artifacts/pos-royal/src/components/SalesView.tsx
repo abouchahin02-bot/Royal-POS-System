@@ -70,12 +70,17 @@ const DEFAULT_FOUND_SOUND = "03_double_beep.mp3";
 const DEFAULT_NEW_SOUND = "10_produit_inconnu.mp3";
 
 function getSoundUrl(file: string): string {
-  return `./${file}`;
+  try {
+    return new URL(file, window.location.href).href;
+  } catch {
+    return `./${file}`;
+  }
 }
 
 let sharedAudioCtx: AudioContext | null = null;
 const audioPool = new Map<string, HTMLAudioElement>();
-let audioUnlocked = false;
+const audioBufferCache = new Map<string, AudioBuffer>();
+const pendingBufferLoads = new Map<string, Promise<AudioBuffer | null>>();
 
 function getAudioContext(): AudioContext | null {
   try {
@@ -105,42 +110,73 @@ function getOrCreateAudio(file: string): HTMLAudioElement {
   return audio;
 }
 
-function unlockAudioPlayback() {
-  if (audioUnlocked) return;
-  audioUnlocked = true;
-  try {
-    // فتح قفل WebAudio
-    const ctx = getAudioContext();
-    if (ctx) {
-      const buffer = ctx.createBuffer(1, 1, 22050);
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.connect(ctx.destination);
-      source.start(0);
+async function loadAudioBuffer(file: string): Promise<AudioBuffer | null> {
+  if (audioBufferCache.has(file)) return audioBufferCache.get(file)!;
+  if (pendingBufferLoads.has(file)) return pendingBufferLoads.get(file)!;
+
+  const ctx = getAudioContext();
+  if (!ctx) return null;
+
+  const promise = (async () => {
+    try {
+      const response = await fetch(getSoundUrl(file));
+      const arrayBuffer = await response.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
+      audioBufferCache.set(file, decoded);
+      return decoded;
+    } catch {
+      return null;
+    } finally {
+      pendingBufferLoads.delete(file);
     }
-    // فتح قفل عناصر HTMLAudio
-    const firstAudio = getOrCreateAudio(DEFAULT_FOUND_SOUND);
-    const prevVol = firstAudio.volume;
-    firstAudio.volume = 0.001;
-    firstAudio
-      .play()
-      .then(() => {
-        firstAudio.pause();
-        firstAudio.currentTime = 0;
-        firstAudio.volume = prevVol;
-      })
-      .catch(() => {
-        firstAudio.volume = prevVol;
-      });
+  })();
+
+  pendingBufferLoads.set(file, promise);
+  return promise;
+}
+
+function preloadAudioBuffers() {
+  for (const sound of SOUND_FILES) {
+    void loadAudioBuffer(sound.file);
+  }
+}
+
+function playAudioBuffer(buffer: AudioBuffer): boolean {
+  const ctx = getAudioContext();
+  if (!ctx) return false;
+  try {
+    if (ctx.state !== "running") void ctx.resume();
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function unlockAudioPlayback() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    if (ctx.state !== "running") void ctx.resume();
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
   } catch {
     // ignore
   }
+  preloadAudioBuffers();
 }
 
 function playSegmentsViaWebAudio(found: boolean) {
   const ctx = getAudioContext();
   if (!ctx) return;
   try {
+    if (ctx.state !== "running") void ctx.resume();
     if (found) {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -191,9 +227,49 @@ function playMp3Sound(
     }
   }
 
+  const cached = audioBufferCache.get(file);
+  if (cached) {
+    if (playAudioBuffer(cached)) return;
+  }
+
+  const ctx = getAudioContext();
+  if (ctx) {
+    if (ctx.state !== "running") void ctx.resume();
+    void loadAudioBuffer(file).then((buffer) => {
+      if (buffer) {
+        if (!playAudioBuffer(buffer)) {
+          playSegmentsViaWebAudio(kind === "found");
+        }
+      } else {
+        // Fallback to HTMLAudio element if WebAudio decoding failed
+        try {
+          const audio = getOrCreateAudio(file);
+          try {
+            if (audio.readyState > 0) audio.currentTime = 0;
+          } catch {
+            // ignore currentTime errors
+          }
+          audio.volume = 1;
+          const promise = audio.play();
+          if (promise && typeof promise.catch === "function") {
+            promise.catch(() => playSegmentsViaWebAudio(kind === "found"));
+          }
+        } catch {
+          playSegmentsViaWebAudio(kind === "found");
+        }
+      }
+    });
+    return;
+  }
+
+  // No AudioContext available -> HTMLAudio fallback
   try {
     const audio = getOrCreateAudio(file);
-    audio.currentTime = 0;
+    try {
+      if (audio.readyState > 0) audio.currentTime = 0;
+    } catch {
+      // ignore
+    }
     audio.volume = 1;
     const promise = audio.play();
     if (promise && typeof promise.catch === "function") {
@@ -430,6 +506,7 @@ export default function SalesView({
   scanSessionItemsRef.current = scanSessionItems;
 
   useEffect(() => {
+    preloadAudioBuffers();
     const unlock = () => unlockAudioPlayback();
     window.addEventListener("pointerdown", unlock, { passive: true });
     window.addEventListener("touchstart", unlock, { passive: true });
@@ -1224,7 +1301,11 @@ export default function SalesView({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowSoundPicker(true)}
+              onClick={() => {
+                unlockAudioPlayback();
+                preloadAudioBuffers();
+                setShowSoundPicker(true);
+              }}
               aria-label="اختيار صوت الباركود"
               title="إعدادات صوت الباركود"
               className="p-1.5 rounded-lg bg-gold/10 border border-gold/25 text-gold active:scale-95 transition-transform"
@@ -1661,6 +1742,11 @@ export default function SalesView({
           onAddUnknownBarcode={(barcode) => {
             scheduleQuickAdd(barcode);
           }}
+          onPlayFeedbackSound={(kind) => {
+            if (kind === "new") {
+              playMp3Sound(newSoundFile, "new", { vibrate: true });
+            }
+          }}
           label="مسح منتج"
           continuous
           bottomPanel={scanSessionPanel}
@@ -1711,7 +1797,6 @@ export default function SalesView({
           newFile={newSoundFile}
           onSelectFound={chooseFoundSound}
           onSelectNew={chooseNewSound}
-          onPreview={(file, kind) => playMp3Sound(file, kind)}
           onClose={() => setShowSoundPicker(false)}
         />
       )}
@@ -1733,14 +1818,12 @@ function SoundPickerModal({
   newFile,
   onSelectFound,
   onSelectNew,
-  onPreview,
   onClose,
 }: {
   foundFile: string;
   newFile: string;
   onSelectFound: (file: string) => void;
   onSelectNew: (file: string) => void;
-  onPreview: (file: string, kind: "found" | "new") => void;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<"found" | "new">("found");
@@ -1833,9 +1916,9 @@ function SoundPickerModal({
 
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.stopPropagation();
                     handleSelect(sound.file);
-                    window.setTimeout(() => onPreview(sound.file, tab), 100);
                   }}
                   aria-label={`تجربة ${sound.label}`}
                   className="shrink-0 rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1.5 text-[10px] font-bold text-gold hover:bg-gold/20 flex items-center gap-1"
