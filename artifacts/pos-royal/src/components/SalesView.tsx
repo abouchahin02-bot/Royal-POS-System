@@ -15,10 +15,18 @@ interface BarcodeMatch {
   stock: number;
 }
 
+function normalizeDigits(value: string): string {
+  return value
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .trim();
+}
+
 function matchFromBarcode(categories: CatalogCategory[], barcode: string): BarcodeMatch | null {
+  const target = normalizeDigits(barcode);
   for (const category of categories) {
     for (const product of category.items) {
-      if (product.barcode === barcode) {
+      if (product.barcode && normalizeDigits(product.barcode) === target) {
         return {
           stock: product.stock,
           item: {
@@ -28,11 +36,11 @@ function matchFromBarcode(categories: CatalogCategory[], barcode: string): Barco
             cost: product.cost,
             qty: 1,
             barcode: product.barcode,
-            isWeighted: product.isWeighted,
+            isWeighted: Boolean(product.isWeighted),
           },
         };
       }
-      const variant = product.variants.find((item) => item.barcode === barcode);
+      const variant = product.variants.find((item) => item.barcode && normalizeDigits(item.barcode) === target);
       if (variant) {
         return {
           stock: variant.stock,
@@ -44,7 +52,7 @@ function matchFromBarcode(categories: CatalogCategory[], barcode: string): Barco
             cost: variant.cost,
             qty: 1,
             barcode: variant.barcode,
-            isWeighted: variant.isWeighted ?? product.isWeighted,
+            isWeighted: Boolean(variant.isWeighted ?? product.isWeighted),
           },
         };
       }
@@ -109,9 +117,11 @@ export default function SalesView({
       ? categories.find((c) => c.id === selectedCatId)?.items || []
       : allProducts;
     if (searchTerm.trim()) {
-      const term = searchTerm.toLowerCase();
+      const term = normalizeDigits(searchTerm).toLowerCase();
       prods = prods.filter(
-        (p) => p.name.toLowerCase().includes(term) || p.barcode?.includes(term)
+        (p) =>
+          p.name.toLowerCase().includes(term) ||
+          (p.barcode ? normalizeDigits(p.barcode).includes(term) : false)
       );
     }
     return prods;
@@ -128,7 +138,7 @@ export default function SalesView({
 
   const handleBarcode = useCallback(
     (barcode: string) => {
-      const normalizedBarcode = barcode.trim();
+      const normalizedBarcode = normalizeDigits(barcode);
       if (!normalizedBarcode) return;
       const match = matchFromBarcode(categories, normalizedBarcode);
       if (match) {
@@ -147,9 +157,10 @@ export default function SalesView({
 
   const handleScannerBarcode = useCallback(
     (barcode: string) => {
-      const match = matchFromBarcode(categories, barcode.trim());
+      const normalized = normalizeDigits(barcode);
+      const match = matchFromBarcode(categories, normalized);
       if (!match) {
-        setQuickAddBarcode(barcode.trim());
+        setQuickAddBarcode(normalized);
         onExternalScannerClose?.();
         return;
       }
@@ -161,7 +172,7 @@ export default function SalesView({
         const key = match.item.variantId || match.item.productId;
         const existing = previous.find((item) => (item.variantId || item.productId) === key);
         const others = previous.filter((item) => (item.variantId || item.productId) !== key);
-        return [existing ? { ...existing, qty: existing.qty + 1 } : match.item, ...others];
+        return [existing ? { ...existing, qty: existing.qty + 1, isWeighted: Boolean(match.item.isWeighted) } : match.item, ...others];
       });
       setScanSessionFeedback(`${match.item.name} — تمت إضافته`);
     },
@@ -199,7 +210,7 @@ export default function SalesView({
 
   const commitScanSession = () => {
     if (scanSessionItems.length === 0) return;
-    scanSessionItems.forEach((item) => addItem({ ...item }));
+    scanSessionItems.forEach((item) => addItem({ ...item, isWeighted: Boolean(item.isWeighted) }));
     setScanSessionItems([]);
     setScanSessionFeedback("");
     setLastScannedBarcode("");
@@ -221,7 +232,7 @@ export default function SalesView({
       cost: product.cost,
       qty: 1,
       barcode: product.barcode,
-      isWeighted: product.isWeighted,
+      isWeighted: Boolean(product.isWeighted),
     });
   };
 
@@ -242,7 +253,7 @@ export default function SalesView({
         cost: product.cost,
         qty: 1,
         barcode: product.barcode,
-        isWeighted: product.isWeighted,
+        isWeighted: Boolean(product.isWeighted),
       };
       setScanSessionItems((previous) => [newItem, ...previous]);
       setScanSessionFeedback(`${product.name} — تمت إضافة`);
@@ -262,7 +273,7 @@ export default function SalesView({
       cost: product.cost,
       qty: 1,
       barcode: product.barcode,
-      isWeighted: product.isWeighted,
+      isWeighted: Boolean(product.isWeighted),
     });
     setQuickAddBarcode(null);
   };
