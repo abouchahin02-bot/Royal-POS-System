@@ -267,7 +267,10 @@ export default function CameraScanner({
     focusRetryTimersRef.current.push(retry1, retry2);
   };
 
-  const startScanner = async (requestedFacing: FacingMode = facingMode) => {
+  const startScanner = async (
+    requestedFacing: FacingMode = facingMode,
+    attempt: number = 0,
+  ) => {
     const requestId = ++startRequestRef.current;
     setError(null);
     setScanning(false);
@@ -312,24 +315,23 @@ export default function CameraScanner({
       }
     };
 
-    // Request a higher-resolution stream when possible. `ideal` never throws
-    // OverconstrainedError on low-end phones; they simply pick the closest.
-    const videoConstraints: MediaTrackConstraints = {
-      facingMode:
-        requestedFacing === "environment"
-          ? { ideal: "environment" }
-          : { ideal: "user" },
-      width: { ideal: 1280 },
-      height: { ideal: 720 },
-      frameRate: { ideal: 24, max: 30 },
-    };
+    // Attempt 0: standard constraints that work reliably on Android WebView.
+    // Attempt 1: retry with even simpler constraints if the first attempt failed.
+    const videoConstraints: MediaTrackConstraints | string =
+      attempt === 0
+        ? {
+            facingMode: requestedFacing,
+            width: { ideal: 960 },
+            height: { ideal: 540 },
+          }
+        : requestedFacing;
 
     let startPromise: Promise<null>;
     try {
       startPromise = scanner.start(
         videoConstraints,
         {
-          fps: 24,
+          fps: 20,
           qrbox: { width: 250, height: 132 },
           disableFlip: true,
         },
@@ -343,6 +345,12 @@ export default function CameraScanner({
       scannerRef.current = null;
       await disposeScanner(scanner);
       if (mountedRef.current && generation === generationRef.current) {
+        if (attempt < 1) {
+          window.setTimeout(() => {
+            void startScanner(requestedFacing, attempt + 1);
+          }, 250);
+          return;
+        }
         setError(cause instanceof Error ? cause.message : "تعذّر تشغيل الكاميرا.");
       }
       return;
@@ -375,6 +383,14 @@ export default function CameraScanner({
       if (scannerRef.current === scanner) scannerRef.current = null;
       if (!mountedRef.current || generation !== generationRef.current) return;
       await disposeScanner(scanner);
+
+      if (attempt < 1) {
+        window.setTimeout(() => {
+          void startScanner(requestedFacing, attempt + 1);
+        }, 250);
+        return;
+      }
+
       const message = cause instanceof Error ? cause.message.toLowerCase() : "";
       if (message.includes("permission") || message.includes("allowed") || message.includes("denied")) {
         setError("يرجى السماح بالوصول إلى الكاميرا من إعدادات المتصفح.");
