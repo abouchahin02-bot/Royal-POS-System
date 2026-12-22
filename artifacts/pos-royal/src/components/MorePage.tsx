@@ -1,4 +1,4 @@
-import ProductsPage from "./ProductsPage";
+import ProductsPage, { OrderReceiptPage, buildOrderSlipItems } from "./ProductsPage";
 import {
   Package,
   Download,
@@ -17,6 +17,7 @@ import {
   WalletCards,
   Search,
   X,
+  ClipboardList,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { CatalogCategory, Receipt } from "../types";
@@ -38,6 +39,12 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
   const [showConfirmClear, setShowConfirmClear] = useState(false);
   const [showDebtors, setShowDebtors] = useState(false);
   const [showProducts, setShowProducts] = useState(false);
+  const [showOrderReceipt, setShowOrderReceipt] = useState(false);
+
+  const orderSlipCount = useMemo(
+    () => buildOrderSlipItems(categories, Boolean(settings.allowZeroStockSale)).length,
+    [categories, settings.allowZeroStockSale],
+  );
 
   const debtorGroups = useMemo(() => {
     const groups = new Map<string, { name: string; receipts: Receipt[]; total: number }>();
@@ -160,6 +167,34 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
 
         <button
           type="button"
+          onClick={() => setShowOrderReceipt(true)}
+          className="w-full glass-card rounded-xl p-4 text-right hover:border-gold/40 transition-all"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center shrink-0">
+                <ClipboardList size={19} className="text-amber-300" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-ivory">وصل الطلب (النواقص)</p>
+                <p className="text-[10px] text-muted-foreground mt-1">
+                  منخفض المخزون ومنتهي الصلاحية{!settings.allowZeroStockSale ? " والمنعدم" : ""}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {orderSlipCount > 0 && (
+                <span className="rounded-full bg-red-500/15 border border-red-500/30 px-2 py-0.5 text-xs font-bold text-red-300 numeric">
+                  {orderSlipCount}
+                </span>
+              )}
+              <ChevronLeft size={18} className="text-muted-foreground" />
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setShowDebtors(true)}
           className="w-full glass-card rounded-xl p-4 text-right hover:border-red-400/40 transition-all"
         >
@@ -271,6 +306,13 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
           currency={settings.currency}
           onClose={() => setShowDebtors(false)}
           onReceiptsChange={onReceiptsChange}
+        />
+      )}
+
+      {showOrderReceipt && (
+        <OrderReceiptPage
+          categories={categories}
+          onClose={() => setShowOrderReceipt(false)}
         />
       )}
 
