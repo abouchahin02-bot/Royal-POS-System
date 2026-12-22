@@ -38,7 +38,7 @@ function getAudioContext(): AudioContext | null {
       if (!Ctx) return null;
       sharedAudioCtx = new Ctx();
     }
-    if (sharedAudioCtx.state === "suspended") {
+    if (sharedAudioCtx.state !== "running") {
       void sharedAudioCtx.resume();
     }
     return sharedAudioCtx;
@@ -47,13 +47,27 @@ function getAudioContext(): AudioContext | null {
   }
 }
 
+function unlockAudio() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
+  } catch {
+    // ignore
+  }
+}
+
 function playTone(
   ctx: AudioContext,
   freq: number,
   startOffset: number,
   duration: number,
-  type: OscillatorType = "sine",
-  volume = 0.2,
+  type: OscillatorType = "square",
+  volume = 0.45,
 ) {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
@@ -63,31 +77,42 @@ function playTone(
   osc.frequency.setValueAtTime(freq, start);
 
   gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(volume, start + 0.012);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume), start + 0.015);
   gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
   osc.connect(gain);
   gain.connect(ctx.destination);
   osc.start(start);
-  osc.stop(start + duration + 0.03);
+  osc.stop(start + duration + 0.05);
 }
 
 /**
- * found = مادة مسجلة (نغمة عالية قصيرة)
- * new   = مادة جديدة (نغمتان منخفضتان)
+ * found = مادة مسجلة (صفير حاد قوي واحد)
+ * new   = مادة جديدة (نغمتان منخفضتان متتاليتان)
  */
 function playScanFeedbackSound(kind: "found" | "new") {
+  try {
+    if (typeof navigator.vibrate === "function") {
+      navigator.vibrate(kind === "found" ? [25] : [40, 70, 40]);
+    }
+  } catch {
+    // ignore vibration errors
+  }
+
   const ctx = getAudioContext();
   if (!ctx) return;
   try {
     if (kind === "found") {
-      playTone(ctx, 1180, 0, 0.11, "sine", 0.22);
+      playTone(ctx, 2000, 0, 0.12, "square", 0.45);
+      playTone(ctx, 2000, 0, 0.12, "triangle", 0.8);
     } else {
-      playTone(ctx, 520, 0, 0.14, "triangle", 0.22);
-      playTone(ctx, 340, 0.17, 0.2, "triangle", 0.22);
+      playTone(ctx, 1000, 0, 0.16, "square", 0.45);
+      playTone(ctx, 1000, 0, 0.16, "triangle", 0.8);
+      playTone(ctx, 700, 0.2, 0.2, "square", 0.45);
+      playTone(ctx, 700, 0.2, 0.2, "triangle", 0.8);
     }
   } catch {
-    // تجاهل أخطاء الصوت
+    // ignore audio errors
   }
 }
 /* =============================================================== */
@@ -256,19 +281,34 @@ export default function SalesView({
     target: "cart" | "scan";
   } | null>(null);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
+  const quickAddTimerRef = useRef<number | null>(null);
 
   // فتح/تنشيط محرك الصوت عند أول لمسة للمستخدم (مطلوب في WebView)
   useEffect(() => {
-    const unlock = () => {
-      const ctx = getAudioContext();
-      if (ctx && ctx.state === "suspended") void ctx.resume();
-    };
+    const unlock = () => unlockAudio();
     window.addEventListener("pointerdown", unlock, { passive: true });
     window.addEventListener("touchstart", unlock, { passive: true });
+    window.addEventListener("click", unlock, { passive: true });
+    window.addEventListener("keydown", unlock);
     return () => {
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("touchstart", unlock);
+      window.removeEventListener("click", unlock);
+      window.removeEventListener("keydown", unlock);
+      if (quickAddTimerRef.current !== null) {
+        window.clearTimeout(quickAddTimerRef.current);
+      }
     };
+  }, []);
+
+  const scheduleQuickAdd = useCallback((barcode: string) => {
+    if (quickAddTimerRef.current !== null) {
+      window.clearTimeout(quickAddTimerRef.current);
+    }
+    quickAddTimerRef.current = window.setTimeout(() => {
+      quickAddTimerRef.current = null;
+      setQuickAddBarcode(barcode);
+    }, 450);
   }, []);
 
   const allProducts = useMemo(
@@ -396,10 +436,18 @@ export default function SalesView({
     (barcode: string) => {
       const normalizedBarcode = normalizeDigits(barcode);
       if (!normalizedBarcode) return;
+
+      setSearchTerm("");
+      setShowSearchDropdown(false);
+      setInlineScannerActive(false);
+
       const match = matchFromBarcode(categories, normalizedBarcode);
       if (match) {
         playScanFeedbackSound("found");
-        if (!canSellStock(match.stock, match.item.name)) return;
+        if (!canSellStock(match.stock, match.item.name)) {
+          onExternalScannerClose?.();
+          return;
+        }
         if (match.item.isWeighted) {
           setWeightedModal({
             product: {
@@ -418,14 +466,11 @@ export default function SalesView({
         onExternalScannerClose?.();
       } else {
         playScanFeedbackSound("new");
-        setQuickAddBarcode(normalizedBarcode);
         onExternalScannerClose?.();
+        scheduleQuickAdd(normalizedBarcode);
       }
-      setSearchTerm("");
-      setShowSearchDropdown(false);
-      setInlineScannerActive(false);
     },
-    [categories, addItem, onExternalScannerClose, canSellStock]
+    [categories, addItem, onExternalScannerClose, canSellStock, scheduleQuickAdd]
   );
 
   const handleSelectSuggestion = useCallback(
@@ -470,11 +515,13 @@ export default function SalesView({
       const match = matchFromBarcode(categories, normalized);
       if (!match) {
         playScanFeedbackSound("new");
-        setQuickAddBarcode(normalized);
         onExternalScannerClose?.();
+        scheduleQuickAdd(normalized);
         return;
       }
+
       playScanFeedbackSound("found");
+
       if (match.stock <= 0 && !allowZeroStock) {
         setScanSessionFeedback(`${match.item.name} — المخزون صفر (غير مسموح)`);
         return;
@@ -507,7 +554,7 @@ export default function SalesView({
       });
       setScanSessionFeedback(`${match.item.name} — تمت إضافته`);
     },
-    [categories, onExternalScannerClose, allowZeroStock]
+    [categories, onExternalScannerClose, allowZeroStock, scheduleQuickAdd]
   );
 
   const scanSessionCount = useMemo(
@@ -1275,7 +1322,7 @@ export default function SalesView({
             Boolean(matchFromBarcode(categories, barcode))
           }
           onAddUnknownBarcode={(barcode) => {
-            setQuickAddBarcode(barcode);
+            scheduleQuickAdd(barcode);
           }}
           label="مسح منتج"
           continuous
