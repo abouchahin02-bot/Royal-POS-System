@@ -12,11 +12,13 @@ import {
   HandCoins,
   X,
   Zap,
+  ChevronDown,
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
 import type { CatalogCategory, Product, CartItem, PaymentMethod } from "../types";
 import { UNCATEGORIZED_ID, getCartItemTotal } from "../types";
+import { getActiveBranchId, getReceipts } from "../services/localDB";
 import QuickAddModal from "./QuickAddModal";
 import CartItemStrip from "./CartItemStrip";
 import CameraScanner from "./CameraScanner";
@@ -1469,6 +1471,28 @@ function PaymentModal({
   const [paidInput, setPaidInput] = useState("");
   const [debtorName, setDebtorName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  const [showDebtorSuggestions, setShowDebtorSuggestions] = useState(false);
+
+  const savedDebtorNames = useMemo(() => {
+    const names = new Set<string>();
+    const branchId = getActiveBranchId();
+    const allReceipts = branchId ? getReceipts(branchId) : [];
+    for (const receipt of allReceipts) {
+      const debtor = receipt.debtorName?.trim();
+      if (debtor) names.add(debtor);
+      const customer = receipt.customerName?.trim();
+      if (customer) names.add(customer);
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b, "ar"));
+  }, []);
+
+  const filteredDebtorNames = useMemo(() => {
+    const query = debtorName.trim().toLowerCase();
+    if (!query) return savedDebtorNames;
+    return savedDebtorNames.filter((name) =>
+      name.toLowerCase().includes(query)
+    );
+  }, [savedDebtorNames, debtorName]);
 
   const paidAmount =
     method === "cash"
@@ -1565,18 +1589,71 @@ function PaymentModal({
                 dir="ltr"
               />
             </div>
+
             <div>
               <label className="text-xs text-muted-foreground mb-1 block">
                 اسم الزبون المدين
               </label>
-              <input
-                type="text"
-                value={debtorName}
-                onChange={(event) => setDebtorName(event.target.value)}
-                placeholder="اكتب اسم الزبون"
-                className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 text-sm text-ivory focus:outline-none focus:border-gold/50"
-              />
+              <div className="relative z-[120]">
+                <input
+                  type="text"
+                  value={debtorName}
+                  onChange={(event) => {
+                    setDebtorName(event.target.value);
+                    setShowDebtorSuggestions(true);
+                  }}
+                  onFocus={() => setShowDebtorSuggestions(true)}
+                  placeholder="اكتب اسم الزبون أو اختر من القائمة"
+                  className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 pl-10 text-sm text-ivory focus:outline-none focus:border-gold/50"
+                />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowDebtorSuggestions((prev) => !prev);
+                  }}
+                  aria-label="عرض الزبائن المحفوظين"
+                  className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 text-gold hover:text-ivory transition-colors"
+                >
+                  <ChevronDown
+                    size={18}
+                    className={`transition-transform ${showDebtorSuggestions ? "rotate-180" : ""}`}
+                  />
+                </button>
+
+                {showDebtorSuggestions && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-[110]"
+                      onClick={() => setShowDebtorSuggestions(false)}
+                    />
+                    <div className="absolute right-0 left-0 top-full mt-1 z-[120] max-h-44 overflow-y-auto rounded-xl border border-gold/30 bg-[#14130f] shadow-2xl">
+                      {filteredDebtorNames.length === 0 ? (
+                        <p className="px-3 py-2.5 text-xs text-muted-foreground">
+                          لا يوجد زبائن محفوظون سابقاً
+                        </p>
+                      ) : (
+                        filteredDebtorNames.map((name) => (
+                          <button
+                            key={name}
+                            type="button"
+                            onClick={() => {
+                              setDebtorName(name);
+                              setShowDebtorSuggestions(false);
+                            }}
+                            className="w-full px-3 py-2.5 text-right text-xs text-ivory hover:bg-gold/15 border-b border-white/5 last:border-b-0 flex items-center justify-between transition-colors"
+                          >
+                            <span>{name}</span>
+                            <span className="text-[10px] text-gold/70">اختيار</span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
+
             <div className="flex items-center justify-between rounded-xl bg-red-500/10 border border-red-500/20 px-3 py-2">
               <span className="text-xs text-muted-foreground">المتبقي على الزبون</span>
               <span className="text-sm font-bold text-red-300 numeric">
