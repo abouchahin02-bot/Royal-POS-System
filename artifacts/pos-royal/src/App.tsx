@@ -497,6 +497,7 @@ function BranchWorkspace({
             onCompleteSale={handleCompleteSale}
             externalScannerOpen={salesScannerOpen}
             onExternalScannerClose={() => setSalesScannerOpen(false)}
+            onOpenProducts={() => setActiveView("products")}
           />
         )}
         {activeView === "products" && (
