@@ -13,6 +13,7 @@ import {
   X,
   Zap,
   ChevronDown,
+  Undo2,
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
@@ -86,10 +87,6 @@ function playTone(
   osc.stop(start + duration + 0.05);
 }
 
-/**
- * found = مادة مسجلة (صفير حاد قوي واحد)
- * new   = مادة جديدة (نغمتان منخفضتان متتاليتان)
- */
 function playScanFeedbackSound(kind: "found" | "new") {
   try {
     if (typeof navigator.vibrate === "function") {
@@ -135,6 +132,23 @@ interface SearchCandidate {
   barcode?: string;
   isWeighted: boolean;
   score: number;
+}
+
+interface ScanUndoEntry {
+  key: string;
+  productId: string;
+  variantId?: string;
+  name: string;
+  prevQty: number;
+  prevTotalOverride?: number;
+}
+
+interface CartUndoEntry {
+  productId: string;
+  variantId?: string;
+  name: string;
+  prevQty: number;
+  prevTotalOverride?: number;
 }
 
 function normalizeDigits(value: string): string {
@@ -260,7 +274,16 @@ export default function SalesView({
   onExternalScannerClose,
   onOpenProducts,
 }: SalesViewProps) {
-  const { items, addItem, clearCart, total, totalProfit, itemCount } = useCart();
+  const {
+    items,
+    addItem,
+    removeItem,
+    updateItem,
+    clearCart,
+    total,
+    totalProfit,
+    itemCount,
+  } = useCart();
   const { settings } = useSettings();
   const allowZeroStock = Boolean(settings.allowZeroStockSale);
 
@@ -280,10 +303,17 @@ export default function SalesView({
     product: WeightedTargetProduct;
     target: "cart" | "scan";
   } | null>(null);
+  const [scanUndoStack, setScanUndoStack] = useState<ScanUndoEntry[]>([]);
+  const [lastCartUndo, setLastCartUndo] = useState<CartUndoEntry | null>(null);
+
   const barcodeInputRef = useRef<HTMLInputElement>(null);
   const quickAddTimerRef = useRef<number | null>(null);
 
-  // فتح/تنشيط محرك الصوت عند أول لمسة للمستخدم (مطلوب في WebView)
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const scanSessionItemsRef = useRef(scanSessionItems);
+  scanSessionItemsRef.current = scanSessionItems;
+
   useEffect(() => {
     const unlock = () => unlockAudio();
     window.addEventListener("pointerdown", unlock, { passive: true });
@@ -310,6 +340,53 @@ export default function SalesView({
       setQuickAddBarcode(barcode);
     }, 450);
   }, []);
+
+  const handleUndoScan = useCallback(() => {
+    setScanUndoStack((prevStack) => {
+      if (prevStack.length === 0) return prevStack;
+      const last = prevStack[prevStack.length - 1];
+      setScanSessionItems((prevItems) => {
+        if (last.prevQty <= 0) {
+          return prevItems.filter(
+            (item) => (item.variantId || item.productId) !== last.key
+          );
+        }
+        return prevItems.map((item) =>
+          (item.variantId || item.productId) === last.key
+            ? {
+                ...item,
+                qty: last.prevQty,
+                totalOverride: last.prevTotalOverride,
+              }
+            : item
+        );
+      });
+      setScanSessionFeedback(`تم التراجع عن مسح: ${last.name}`);
+      try {
+        if (typeof navigator.vibrate === "function") navigator.vibrate(20);
+      } catch {
+        // ignore
+      }
+      return prevStack.slice(0, -1);
+    });
+  }, []);
+
+  const handleUndoCartScan = useCallback(() => {
+    if (!lastCartUndo) return;
+    if (lastCartUndo.prevQty <= 0) {
+      removeItem(lastCartUndo.productId, lastCartUndo.variantId);
+    } else {
+      updateItem(
+        lastCartUndo.productId,
+        {
+          qty: lastCartUndo.prevQty,
+          totalOverride: lastCartUndo.prevTotalOverride,
+        },
+        lastCartUndo.variantId
+      );
+    }
+    setLastCartUndo(null);
+  }, [lastCartUndo, removeItem, updateItem]);
 
   const allProducts = useMemo(
     () => categories.flatMap((cat) => cat.items),
@@ -461,6 +538,17 @@ export default function SalesView({
             target: "cart",
           });
         } else {
+          const key = match.item.variantId || match.item.productId;
+          const existing = itemsRef.current.find(
+            (i) => (i.variantId || i.productId) === key
+          );
+          setLastCartUndo({
+            productId: match.item.productId,
+            variantId: match.item.variantId,
+            name: match.item.name,
+            prevQty: existing?.qty ?? 0,
+            prevTotalOverride: existing?.totalOverride,
+          });
           addItem(match.item);
         }
         onExternalScannerClose?.();
@@ -541,13 +629,32 @@ export default function SalesView({
         return;
       }
 
+      const key = match.item.variantId || match.item.productId;
+      const existing = scanSessionItemsRef.current.find(
+        (item) => (item.variantId || item.productId) === key
+      );
+      setScanUndoStack((prev) => [
+        ...prev,
+        {
+          key,
+          productId: match.item.productId,
+          variantId: match.item.variantId,
+          name: match.item.name,
+          prevQty: existing?.qty ?? 0,
+          prevTotalOverride: existing?.totalOverride,
+        },
+      ]);
+
       setScanSessionItems((previous) => {
-        const key = match.item.variantId || match.item.productId;
-        const existing = previous.find((item) => (item.variantId || item.productId) === key);
-        const others = previous.filter((item) => (item.variantId || item.productId) !== key);
+        const existingItem = previous.find(
+          (item) => (item.variantId || item.productId) === key
+        );
+        const others = previous.filter(
+          (item) => (item.variantId || item.productId) !== key
+        );
         return [
-          existing
-            ? { ...existing, qty: existing.qty + 1, isWeighted: false }
+          existingItem
+            ? { ...existingItem, qty: existingItem.qty + 1, isWeighted: false }
             : match.item,
           ...others,
         ];
@@ -597,6 +704,7 @@ export default function SalesView({
       addItem({ ...item, isWeighted: Boolean(item.isWeighted) })
     );
     setScanSessionItems([]);
+    setScanUndoStack([]);
     setScanSessionFeedback("");
     setLastScannedBarcode("");
     onExternalScannerClose?.();
@@ -736,22 +844,42 @@ export default function SalesView({
     };
 
     if (target === "scan") {
-      setScanSessionItems((previous) => {
-        const key = newItem.variantId || newItem.productId;
-        const existing = previous.find((item) => (item.variantId || item.productId) === key);
-        const others = previous.filter((item) => (item.variantId || item.productId) !== key);
-        if (!existing) return [newItem, ...others];
+      const key = newItem.variantId || newItem.productId;
+      const existing = scanSessionItemsRef.current.find(
+        (item) => (item.variantId || item.productId) === key
+      );
+      setScanUndoStack((prev) => [
+        ...prev,
+        {
+          key,
+          productId: newItem.productId,
+          variantId: newItem.variantId,
+          name: newItem.name,
+          prevQty: existing?.qty ?? 0,
+          prevTotalOverride: existing?.totalOverride,
+        },
+      ]);
 
-        const existingTotal = getCartItemTotal(existing);
+      setScanSessionItems((previous) => {
+        const existingItem = previous.find(
+          (item) => (item.variantId || item.productId) === key
+        );
+        const others = previous.filter(
+          (item) => (item.variantId || item.productId) !== key
+        );
+        if (!existingItem) return [newItem, ...others];
+
+        const existingTotal = getCartItemTotal(existingItem);
         const addedTotal = getCartItemTotal(newItem);
         const hasOverride =
-          existing.totalOverride !== undefined || newItem.totalOverride !== undefined;
+          existingItem.totalOverride !== undefined ||
+          newItem.totalOverride !== undefined;
 
         return [
           {
-            ...existing,
+            ...existingItem,
             price: newItem.price,
-            qty: roundQty(existing.qty + newItem.qty),
+            qty: roundQty(existingItem.qty + newItem.qty),
             totalOverride: hasOverride
               ? roundMoney(existingTotal + addedTotal)
               : undefined,
@@ -761,6 +889,17 @@ export default function SalesView({
       });
       setScanSessionFeedback(`${newItem.name} — تمت إضافة ${roundQty(newItem.qty)} كغ`);
     } else {
+      const key = newItem.variantId || newItem.productId;
+      const existing = itemsRef.current.find(
+        (i) => (i.variantId || i.productId) === key
+      );
+      setLastCartUndo({
+        productId: newItem.productId,
+        variantId: newItem.variantId,
+        name: newItem.name,
+        prevQty: existing?.qty ?? 0,
+        prevTotalOverride: existing?.totalOverride,
+      });
       addItem(newItem);
     }
 
@@ -813,6 +952,7 @@ export default function SalesView({
     setPaymentModalOpen(false);
     clearCart();
     setDiscount(0);
+    setLastCartUndo(null);
   };
 
   const scanSessionPanel = useMemo(
@@ -825,12 +965,25 @@ export default function SalesView({
               انقر لزيادة الكمية · اضغط مطولاً لإنقاصها
             </p>
           </div>
-          <span
-            className="rounded-full border border-gold/20 bg-gold/10 px-2.5 py-1 text-[10px] font-semibold text-gold tabular-nums"
-            data-testid="text-scan-session-count"
-          >
-            {scanSessionItems.length} عنصر
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            {scanUndoStack.length > 0 && (
+              <button
+                type="button"
+                onClick={handleUndoScan}
+                aria-label="التراجع عن آخر مسح"
+                className="rounded-full border border-red-400/40 bg-red-500/15 px-2.5 py-1 text-[10px] font-bold text-red-200 flex items-center gap-1 active:scale-95 transition-transform"
+              >
+                <Undo2 size={12} />
+                تراجع
+              </button>
+            )}
+            <span
+              className="rounded-full border border-gold/20 bg-gold/10 px-2.5 py-1 text-[10px] font-semibold text-gold tabular-nums"
+              data-testid="text-scan-session-count"
+            >
+              {scanSessionItems.length} عنصر
+            </span>
+          </div>
         </div>
 
         {lastScannedBarcode && (
@@ -879,7 +1032,14 @@ export default function SalesView({
         )}
       </div>
     ),
-    [lastScannedBarcode, scanSessionCount, scanSessionFeedback, scanSessionItems]
+    [
+      lastScannedBarcode,
+      scanSessionCount,
+      scanSessionFeedback,
+      scanSessionItems,
+      scanUndoStack.length,
+      handleUndoScan,
+    ]
   );
 
   const scanSessionAction = (
@@ -1218,6 +1378,22 @@ export default function SalesView({
       </div>
 
       <div className="glass-card-strong flex min-h-0 flex-1 flex-col border-t border-gold/20 px-4 py-3">
+        {lastCartUndo && !externalScannerOpen && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-red-400/30 bg-red-500/10 px-3 py-1.5 shrink-0">
+            <span className="text-[11px] text-ivory truncate">
+              تم مسح: <span className="font-bold text-gold">{lastCartUndo.name}</span>
+            </span>
+            <button
+              type="button"
+              onClick={handleUndoCartScan}
+              className="shrink-0 rounded-lg border border-red-400/40 bg-red-500/20 px-2.5 py-1 text-[10px] font-bold text-red-200 flex items-center gap-1 active:scale-95 transition-transform"
+            >
+              <Undo2 size={12} />
+              تراجع
+            </button>
+          </div>
+        )}
+
         {items.length > 0 && (
           <div
             className="min-h-0 flex-1 overflow-y-auto mb-3 space-y-1"
@@ -1361,6 +1537,7 @@ export default function SalesView({
           onConfirm={() => {
             clearCart();
             setDiscount(0);
+            setLastCartUndo(null);
             setConfirmClearCartOpen(false);
           }}
           onCancel={() => setConfirmClearCartOpen(false)}
