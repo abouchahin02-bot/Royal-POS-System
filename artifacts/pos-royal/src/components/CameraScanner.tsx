@@ -91,12 +91,13 @@ export default function CameraScanner({
     try {
       await scanner.stop();
     } catch {
-      // ignore
+      // A scanner that is still waiting for permission or already stopped has
+      // no active camera track to stop; clear() below still releases its DOM.
     }
     try {
       scanner.clear();
     } catch {
-      // ignore
+      // The element may already have been cleared by a concurrent cleanup.
     }
   };
 
@@ -121,7 +122,7 @@ export default function CameraScanner({
         try {
           await startAttempt.promise;
         } catch {
-          // ignore
+          // Failed startup is still safe to dispose after its promise settles.
         }
       }
       await disposeScanner(scanner);
@@ -164,7 +165,7 @@ export default function CameraScanner({
       try {
         if (typeof navigator.vibrate === "function") navigator.vibrate(35);
       } catch {
-        // ignore
+        // Vibration is an optional device capability.
       }
     } else if (!continuous) {
       detectedRef.current = true;
@@ -179,19 +180,20 @@ export default function CameraScanner({
 
   const configureVideoTrack = async (video: HTMLVideoElement | null, generation: number) => {
     if (video) {
+      // Ensure inline playback inside Android WebView / Capacitor.
       video.setAttribute("playsinline", "true");
       video.setAttribute("webkit-playsinline", "true");
       video.muted = true;
-      try {
-        await video.play();
-      } catch {
-        // ignore
-      }
     }
     const track = (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
     if (!track) return;
 
-    let capabilities: { torch?: boolean; zoom?: { min?: number; max?: number } } | undefined;
+    let capabilities:
+      | {
+          torch?: boolean;
+          zoom?: { min?: number; max?: number; step?: number };
+        }
+      | undefined;
     try {
       capabilities = track.getCapabilities?.() as unknown as typeof capabilities;
     } catch {
@@ -200,9 +202,10 @@ export default function CameraScanner({
 
     setTorchAvailable(Boolean(capabilities?.torch));
 
-    const applyFocusAndZoom = async () => {
+    const applyAutoFocusAndZoom = async () => {
       if (!mountedRef.current || generation !== generationRef.current) return;
 
+      // 1) Continuous autofocus (best effort).
       try {
         await track.applyConstraints({
           advanced: [
@@ -210,9 +213,16 @@ export default function CameraScanner({
           ],
         });
       } catch {
-        // ignore
+        try {
+          await track.applyConstraints({
+            focusMode: "continuous",
+          } as unknown as MediaTrackConstraints);
+        } catch {
+          // Device doesn't support continuous focus
+        }
       }
 
+      // 2) Automatic zoom-in when the camera exposes zoom capability.
       try {
         const zoomCaps = capabilities?.zoom;
         if (
@@ -228,14 +238,20 @@ export default function CameraScanner({
           });
         }
       } catch {
-        // ignore
+        // Device doesn't support programmatic zoom
       }
     };
 
-    await applyFocusAndZoom();
+    await applyAutoFocusAndZoom();
 
-    const retry1 = window.setTimeout(() => void applyFocusAndZoom(), 350);
-    const retry2 = window.setTimeout(() => void applyFocusAndZoom(), 900);
+    // Some Android WebViews only accept focus constraints after the stream is
+    // fully active; retry a couple of times shortly after startup.
+    const retry1 = window.setTimeout(() => {
+      void applyAutoFocusAndZoom();
+    }, 350);
+    const retry2 = window.setTimeout(() => {
+      void applyAutoFocusAndZoom();
+    }, 900);
     focusRetryTimersRef.current.push(retry1, retry2);
   };
 
@@ -270,6 +286,8 @@ export default function CameraScanner({
             throw cause;
           },
         );
+        // html5-qrcode does not await/catch video.play(); observe its promise so
+        // teardown cannot produce the runtime overlay for an expected abort.
         void trackedRequest.catch(() => undefined);
         cameraPlayRequests.push(trackedRequest);
       }
@@ -284,12 +302,12 @@ export default function CameraScanner({
 
     let startPromise: Promise<null>;
     try {
-      // ✅ استخدام الشكل البسيط الذي يتوقعه html5-qrcode
+      // Keep the simple constraint that is known to work reliably on Android.
       startPromise = scanner.start(
         { facingMode: requestedFacing },
         {
           fps: 20,
-          qrbox: { width: 250, height: 132 },
+          qrbox: { width: 240, height: 120 },
           disableFlip: true,
         },
         (code) => {
@@ -431,7 +449,7 @@ export default function CameraScanner({
       try {
         await imageScanner.clear();
       } catch {
-        // ignore
+        // Already cleared after a successful scan or during unmount.
       }
       if (mountedRef.current) {
         setProcessingImage(false);
