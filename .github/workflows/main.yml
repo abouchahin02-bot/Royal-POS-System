@@ -176,6 +176,12 @@ jobs:
           EOF
           cat "$MAIN"
 
+      - name: Cache Android debug keystore
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.android/debug.keystore
+          key: royal-pos-android-debug-keystore-v1
+
       - name: Build Android APK (with retry on 429)
         working-directory: artifacts/pos-royal/android
         shell: bash
