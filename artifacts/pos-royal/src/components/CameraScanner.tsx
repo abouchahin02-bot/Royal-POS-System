@@ -20,7 +20,7 @@ type DecodeSource = "camera" | "manual" | "image";
 type ScannerStartAttempt = { scanner: Html5Qrcode; promise: Promise<unknown> };
 
 const SCANNER_ID = "royal-pos-scanner";
-const DUPLICATE_COOLDOWN_MS = 800;
+const DUPLICATE_COOLDOWN_MS = 1500;
 
 export default function CameraScanner({
   onDetected,
@@ -154,6 +154,40 @@ export default function CameraScanner({
     return "accepted";
   };
 
+  const configureVideoTrack = async (video: HTMLVideoElement | null) => {
+    if (video) {
+      // Ensure inline playback inside Android WebView / Capacitor.
+      video.setAttribute("playsinline", "true");
+      video.setAttribute("webkit-playsinline", "true");
+      video.muted = true;
+    }
+    const track = (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
+    if (!track) return;
+
+    let capabilities: { torch?: boolean; focusMode?: string[] } | undefined;
+    try {
+      capabilities = track.getCapabilities?.() as unknown as
+        | { torch?: boolean; focusMode?: string[] }
+        | undefined;
+    } catch {
+      capabilities = undefined;
+    }
+
+    setTorchAvailable(Boolean(capabilities?.torch));
+
+    // Enable continuous autofocus when the device supports it; ignore otherwise.
+    try {
+      const focusModes = capabilities?.focusMode;
+      if (Array.isArray(focusModes) && focusModes.includes("continuous")) {
+        await track.applyConstraints({
+          advanced: [{ focusMode: "continuous" } as unknown as MediaTrackConstraintSet],
+        });
+      }
+    } catch {
+      // Unsupported focus constraint is expected on some devices.
+    }
+  };
+
   const startScanner = async (requestedFacing: FacingMode = facingMode) => {
     const requestId = ++startRequestRef.current;
     setError(null);
@@ -167,8 +201,14 @@ export default function CameraScanner({
     const generation = ++generationRef.current;
     detectedRef.current = false;
     setUnknownBarcode(null);
-    const scanner = new Html5Qrcode(SCANNER_ID, { verbose: false });
+
+    // Use the native BarcodeDetector when available (fast on Android).
+    const scanner = new Html5Qrcode(SCANNER_ID, {
+      verbose: false,
+      experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+    });
     scannerRef.current = scanner;
+
     const originalPlay = HTMLMediaElement.prototype.play;
     const cameraPlayRequests: Promise<void>[] = [];
     const monitoredPlay: typeof originalPlay = function (this: HTMLMediaElement) {
@@ -198,7 +238,11 @@ export default function CameraScanner({
     try {
       startPromise = scanner.start(
         { facingMode: requestedFacing },
-        { fps: 15, qrbox: { width: 240, height: 120 } },
+        {
+          fps: 20,
+          qrbox: { width: 240, height: 120 },
+          disableFlip: true,
+        },
         (code) => {
           if (generation === generationRef.current) handleDecodedCode(code, "camera");
         },
@@ -240,9 +284,7 @@ export default function CameraScanner({
       }
       setScanning(true);
       const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
-      const track = (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
-      const capabilities = track?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
-      setTorchAvailable(Boolean(capabilities?.torch));
+      await configureVideoTrack(video);
     } catch (cause: unknown) {
       if (scannerRef.current === scanner) scannerRef.current = null;
       if (!mountedRef.current || generation !== generationRef.current) return;
@@ -319,7 +361,10 @@ export default function CameraScanner({
     await stopScanner();
     if (!mountedRef.current) return;
     const generation = ++generationRef.current;
-    const imageScanner = new Html5Qrcode(SCANNER_ID, { verbose: false });
+    const imageScanner = new Html5Qrcode(SCANNER_ID, {
+      verbose: false,
+      experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+    });
     scannerRef.current = imageScanner;
     setProcessingImage(true);
     showStatus("جارٍ قراءة الباركود من الصورة...");
@@ -400,7 +445,7 @@ export default function CameraScanner({
             <button
               type="button"
               onClick={() => void toggleTorch()}
-              disabled={ !scanning || Boolean(unknownBarcode)}
+              disabled={!scanning || Boolean(unknownBarcode)}
               aria-label={torchEnabled ? "إطفاء الفلاش" : "تشغيل الفلاش"}
               title={torchAvailable ? "الفلاش" : "الفلاش غير مدعوم"}
               data-testid="button-toggle-torch"
