@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { X, Check, Edit2 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
@@ -44,6 +44,26 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
     item.totalOverride !== undefined ? "total" : "qty"
   );
   const [permanent, setPermanent] = useState(false);
+
+  // ===== حالة الضغط المطول للحذف المباشر =====
+  const [pressing, setPressing] = useState(false);
+  const longPressTimerRef = useRef<number | null>(null);
+  const suppressClickRef = useRef(false);
+  const pointerOriginRef = useRef<{ x: number; y: number } | null>(null);
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  useEffect(
+    () => () => {
+      clearLongPressTimer();
+    },
+    []
+  );
 
   const openEditor = () => {
     const itemTotal = getCartItemTotal(item);
@@ -267,8 +287,68 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
   return (
     <button
       type="button"
-      onClick={openEditor}
-      className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 bg-white/3 hover:bg-white/5 transition-colors group text-right"
+      onClick={() => {
+        if (suppressClickRef.current) {
+          suppressClickRef.current = false;
+          return;
+        }
+        openEditor();
+      }}
+      title="اضغط للتعديل · اضغط مطولاً للحذف المباشر"
+      aria-label={`${item.name}. اضغط للتعديل أو اضغط مطولاً للحذف المباشر`}
+      style={{ touchAction: "manipulation", userSelect: "none" }}
+      onPointerDown={(event) => {
+        if (!event.isPrimary || event.button !== 0) return;
+        pointerOriginRef.current = { x: event.clientX, y: event.clientY };
+        suppressClickRef.current = false;
+        clearLongPressTimer();
+        setPressing(true);
+        longPressTimerRef.current = window.setTimeout(() => {
+          longPressTimerRef.current = null;
+          suppressClickRef.current = true;
+          setPressing(false);
+          try {
+            if (typeof navigator.vibrate === "function") {
+              navigator.vibrate([15, 25, 15]);
+            }
+          } catch {
+            // ignore vibration errors
+          }
+          removeItem(item.productId, item.variantId);
+        }, 500);
+      }}
+      onPointerMove={(event) => {
+        const origin = pointerOriginRef.current;
+        if (
+          origin &&
+          (Math.abs(event.clientX - origin.x) > 12 ||
+            Math.abs(event.clientY - origin.y) > 12)
+        ) {
+          clearLongPressTimer();
+          setPressing(false);
+        }
+      }}
+      onPointerUp={() => {
+        clearLongPressTimer();
+        setPressing(false);
+        pointerOriginRef.current = null;
+      }}
+      onPointerCancel={() => {
+        clearLongPressTimer();
+        setPressing(false);
+        pointerOriginRef.current = null;
+      }}
+      onPointerLeave={() => {
+        clearLongPressTimer();
+        setPressing(false);
+        pointerOriginRef.current = null;
+      }}
+      onContextMenu={(event) => event.preventDefault()}
+      className={`w-full flex items-center gap-2 rounded-lg px-2.5 py-2 transition-colors group text-right ${
+        pressing
+          ? "bg-red-500/15 ring-1 ring-red-500/40"
+          : "bg-white/3 hover:bg-white/5"
+      }`}
     >
       <div className="flex-1 min-w-0 flex items-center gap-1.5">
         <span className="text-xs text-ivory truncate">{item.name}</span>
