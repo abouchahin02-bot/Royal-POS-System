@@ -75,9 +75,6 @@
     "zod": "catalog:"
   },
   "dependencies": {
-    "@capacitor/core": "^6.0.0",
-    "@capacitor-mlkit/barcode-scanning": "^6.0.0",
-    "@capawesome/capacitor-torch": "^6.0.0",
     "@clerk/react": "^6.13.1",
     "@clerk/themes": "^2.4.57",
     "html5-qrcode": "^2.3.8",
