@@ -3,6 +3,14 @@ import { Capacitor } from "@capacitor/core";
 import { Torch } from "@capawesome/capacitor-torch";
 import { CameraOff, Image, ScanBarcode, SwitchCamera, X, Zap } from "lucide-react";
 import { Html5Qrcode } from "html5-qrcode";
+import {
+  BarcodeFormat,
+  BinaryBitmap,
+  DecodeHintType,
+  HybridBinarizer,
+  LuminanceSource,
+  MultiFormatReader,
+} from "@zxing/library";
 import UnknownBarcodeDialog from "./UnknownBarcodeDialog";
 
 export interface ScanFlyoutData {
@@ -34,6 +42,132 @@ type ScannerStartAttempt = { scanner: Html5Qrcode; promise: Promise<unknown> };
 
 const SCANNER_ID = "royal-pos-scanner";
 const DUPLICATE_COOLDOWN_MS = 1500;
+
+/* ===================== محرك القراءة بالتدوير (ZXing) ===================== */
+class GrayLuminanceSource extends LuminanceSource {
+  private readonly luminances: Uint8ClampedArray;
+
+  constructor(luminances: Uint8ClampedArray, width: number, height: number) {
+    super(width, height);
+    this.luminances = luminances;
+  }
+
+  getRow(y: number, row?: Uint8ClampedArray): Uint8ClampedArray {
+    const width = this.getWidth();
+    if (!row || row.length < width) {
+      row = new Uint8ClampedArray(width);
+    }
+    const offset = y * width;
+    row.set(this.luminances.subarray(offset, offset + width));
+    return row;
+  }
+
+  getMatrix(): Uint8ClampedArray {
+    return this.luminances;
+  }
+}
+
+let zxingReader: MultiFormatReader | null = null;
+let zxingHints: Map<DecodeHintType, unknown> | null = null;
+
+function getZxingHints(): Map<DecodeHintType, unknown> {
+  if (!zxingHints) {
+    zxingHints = new Map<DecodeHintType, unknown>();
+    zxingHints.set(DecodeHintType.TRY_HARDER, true);
+    zxingHints.set(DecodeHintType.POSSIBLE_FORMATS, [
+      BarcodeFormat.QR_CODE,
+      BarcodeFormat.DATA_MATRIX,
+      BarcodeFormat.EAN_13,
+      BarcodeFormat.EAN_8,
+      BarcodeFormat.UPC_A,
+      BarcodeFormat.UPC_E,
+      BarcodeFormat.CODE_128,
+      BarcodeFormat.CODE_39,
+      BarcodeFormat.ITF,
+      BarcodeFormat.CODABAR,
+    ]);
+  }
+  return zxingHints;
+}
+
+function getZxingReader(): MultiFormatReader {
+  if (!zxingReader) zxingReader = new MultiFormatReader();
+  return zxingReader;
+}
+
+let rotationCanvas: HTMLCanvasElement | null = null;
+let rotationAngleIndex = 0;
+// نبدأ بالزوايا الأكثر فشلاً في القراءة الأفقية ثم نعود إلى 0
+const ROTATION_ANGLES = [90, 270, 45, 315, 0];
+
+function decodeCanvasWithZxing(canvas: HTMLCanvasElement): string | null {
+  try {
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    const { width, height } = canvas;
+    if (width < 20 || height < 20) return null;
+
+    const imageData = ctx.getImageData(0, 0, width, height);
+    const src = imageData.data;
+    const gray = new Uint8ClampedArray(width * height);
+    for (let i = 0, j = 0; i < src.length; i += 4, j++) {
+      gray[j] = (src[i] * 0.299 + src[i + 1] * 0.587 + src[i + 2] * 0.114) | 0;
+    }
+
+    const source = new GrayLuminanceSource(gray, width, height);
+    const bitmap = new BinaryBitmap(new HybridBinarizer(source));
+    const reader = getZxingReader();
+    const result = reader.decode(bitmap, getZxingHints());
+    const text = result?.getText?.();
+    return text ? text.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function tryRotatedFrameDecode(video: HTMLVideoElement): string | null {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (!vw || !vh) return null;
+
+  // اقتصاص منتصف الصورة (~66%) ليشمل الباركود المائل
+  const cropW = Math.round(vw * 0.66);
+  const cropH = Math.round(vh * 0.66);
+  const sx = Math.round((vw - cropW) / 2);
+  const sy = Math.round((vh - cropH) / 2);
+
+  // تصغير الصورة لتناسب الهواتف الضعيفة
+  const maxSide = 380;
+  const scale = Math.min(1, maxSide / Math.max(cropW, cropH));
+  const baseW = Math.max(1, Math.round(cropW * scale));
+  const baseH = Math.max(1, Math.round(cropH * scale));
+
+  const deg = ROTATION_ANGLES[rotationAngleIndex % ROTATION_ANGLES.length];
+  rotationAngleIndex++;
+
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  const outW = Math.max(1, Math.ceil(baseW * cos + baseH * sin));
+  const outH = Math.max(1, Math.ceil(baseW * sin + baseH * cos));
+
+  if (!rotationCanvas) rotationCanvas = document.createElement("canvas");
+  rotationCanvas.width = outW;
+  rotationCanvas.height = outH;
+  const ctx = rotationCanvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return null;
+
+  ctx.save();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, outW, outH);
+  ctx.translate(outW / 2, outH / 2);
+  ctx.rotate(rad);
+  ctx.drawImage(video, sx, sy, cropW, cropH, -baseW / 2, -baseH / 2, baseW, baseH);
+  ctx.restore();
+
+  return decodeCanvasWithZxing(rotationCanvas);
+}
+/* ======================================================================== */
 
 export default function CameraScanner({
   onDetected,
@@ -69,7 +203,13 @@ export default function CameraScanner({
   const lastAcceptedAtRef = useRef(new Map<string, number>());
   const messageTimeoutRef = useRef<number | null>(null);
   const focusRetryTimersRef = useRef<number[]>([]);
+  const rotationTimerRef = useRef<number | null>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const unknownBarcodeRef = useRef<string | null>(null);
+  const processingImageRef = useRef(false);
+  unknownBarcodeRef.current = unknownBarcode;
+  processingImageRef.current = processingImage;
+
   const callbacksRef = useRef({
     onDetected,
     onPreview,
@@ -96,6 +236,13 @@ export default function CameraScanner({
       window.clearTimeout(timer);
     }
     focusRetryTimersRef.current = [];
+  };
+
+  const stopRotationFallback = () => {
+    if (rotationTimerRef.current !== null) {
+      window.clearInterval(rotationTimerRef.current);
+      rotationTimerRef.current = null;
+    }
   };
 
   const showStatus = (message: string) => {
@@ -129,6 +276,7 @@ export default function CameraScanner({
   const stopScanner = async () => {
     generationRef.current += 1;
     clearFocusRetryTimers();
+    stopRotationFallback();
     if (mountedRef.current) {
       setScanning(false);
       setTorchEnabled(false);
@@ -202,6 +350,29 @@ export default function CameraScanner({
     callbacksRef.current.onDetected(normalizedCode);
     showStatus(continuous ? "تمت الإضافة إلى قائمة المسح" : "تم التقاط الباركود");
     return "accepted";
+  };
+
+  const startRotationFallback = (generation: number) => {
+    stopRotationFallback();
+    let busy = false;
+    rotationTimerRef.current = window.setInterval(() => {
+      if (busy) return;
+      if (!mountedRef.current || generation !== generationRef.current) return;
+      if (unknownBarcodeRef.current || processingImageRef.current) return;
+
+      const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
+      if (!video || video.readyState < 2 || !video.videoWidth || video.paused) return;
+
+      busy = true;
+      try {
+        const code = tryRotatedFrameDecode(video);
+        if (code && mountedRef.current && generation === generationRef.current && !unknownBarcodeRef.current) {
+          handleDecodedCode(code, "camera");
+        }
+      } finally {
+        busy = false;
+      }
+    }, 360);
   };
 
   const configureVideoTrack = async (video: HTMLVideoElement | null, generation: number) => {
@@ -324,7 +495,7 @@ export default function CameraScanner({
         {
           fps: 20,
           qrbox: { width: 240, height: 120 },
-          disableFlip: true,
+          disableFlip: false,
         },
         (code) => {
           if (generation === generationRef.current) handleDecodedCode(code, "camera");
@@ -364,6 +535,7 @@ export default function CameraScanner({
       setScanning(true);
       const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
       await configureVideoTrack(video, generation);
+      startRotationFallback(generation);
     } catch (cause: unknown) {
       if (scannerRef.current === scanner) scannerRef.current = null;
       if (!mountedRef.current || generation !== generationRef.current) return;
@@ -395,6 +567,7 @@ export default function CameraScanner({
       mountedRef.current = false;
       startRequestRef.current += 1;
       clearFocusRetryTimers();
+      stopRotationFallback();
       if (messageTimeoutRef.current !== null) window.clearTimeout(messageTimeoutRef.current);
       disableNativeTorchSilently();
       void stopScanner();
@@ -611,7 +784,7 @@ export default function CameraScanner({
                 <div className="scanner-laser-line absolute inset-x-3 h-[2px] bg-gold/90 shadow-[0_0_14px_rgba(222,184,70,0.95)]" />
               </div>
               <p className="absolute bottom-3 text-center text-[11px] text-gold/70">
-                وجّه الكاميرا نحو الباركود
+                وجّه الكاميرا نحو الباركود (أفقي أو مائل)
               </p>
             </div>
           )}
@@ -662,7 +835,6 @@ export default function CameraScanner({
           )}
         </div>
 
-        {/* البطاقة الطائرة التي تخرج من الكاميرا وتهبط إلى قائمة المنتجات */}
         {scanFlyout && (
           <div
             key={scanFlyout.nonce}
