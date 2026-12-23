@@ -32,6 +32,7 @@ export interface CatalogCategory {
   id: string;
   name: string;
   icon?: string;
+  isFavorite?: boolean;
   items: Product[];
 }
 
