@@ -501,7 +501,11 @@ function BranchWorkspace({
           />
         )}
         {activeView === "products" && (
-          <SellProductsPage categories={categories} onOpenSales={() => setActiveView("sales")} />
+          <SellProductsPage
+            categories={categories}
+            onCategoriesChange={handleCategoriesChange}
+            onOpenSales={() => setActiveView("sales")}
+          />
         )}
         {activeView === "receipts" && (
           <ReceiptsPage
