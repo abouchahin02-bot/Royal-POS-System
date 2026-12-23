@@ -12,6 +12,9 @@ import {
   Download,
   X,
   Clock,
+  Star,
+  FolderPlus,
+  Check,
 } from "lucide-react";
 import type { CatalogCategory, Product } from "../types";
 import { generateId } from "../services/localDB";
@@ -38,6 +41,14 @@ function isDateExpired(date?: string): boolean {
   const end = new Date(`${date}T23:59:59`).getTime();
   if (Number.isNaN(end)) return false;
   return end < Date.now();
+}
+
+function sortCategories(categories: CatalogCategory[]): CatalogCategory[] {
+  return [...categories].sort((a, b) => {
+    const favA = a.isFavorite ? 1 : 0;
+    const favB = b.isFavorite ? 1 : 0;
+    return favB - favA;
+  });
 }
 
 export interface OrderSlipItem {
@@ -148,11 +159,12 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
   const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [showAddCat, setShowAddCat] = useState(false);
-  const [newCatName, setNewCatName] = useState("");
+  const [showCategoriesModal, setShowCategoriesModal] = useState(false);
   const [showOrderReceipt, setShowOrderReceipt] = useState(false);
 
   const allowZeroStock = Boolean(settings.allowZeroStockSale);
+
+  const sortedCategories = useMemo(() => sortCategories(categories), [categories]);
 
   const orderSlipCount = useMemo(
     () => buildOrderSlipItems(categories, allowZeroStock).length,
@@ -204,26 +216,50 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
     setShowAddModal(false);
   };
 
-  const handleAddCategory = () => {
-    if (!newCatName.trim()) return;
+  const handleToggleFavorite = (catId: string) => {
+    onCategoriesChange(
+      categories.map((c) =>
+        c.id === catId ? { ...c, isFavorite: !c.isFavorite } : c,
+      ),
+    );
+  };
+
+  const handleRenameCategory = (catId: string, newName: string, isFavorite: boolean) => {
+    const trimmed = newName.trim();
+    if (!trimmed) return;
+    onCategoriesChange(
+      categories.map((c) =>
+        c.id === catId ? { ...c, name: trimmed, isFavorite } : c,
+      ),
+    );
+  };
+
+  const handleAddCategory = (name: string, isFavorite: boolean) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
     onCategoriesChange([
       ...categories,
-      { id: generateId(), name: newCatName.trim(), items: [] },
+      { id: generateId(), name: trimmed, isFavorite, items: [] },
     ]);
-    setNewCatName("");
-    setShowAddCat(false);
+  };
+
+  const handleDeleteCategory = (catId: string) => {
+    onCategoriesChange(categories.filter((c) => c.id !== catId));
+    if (selectedCatId === catId) {
+      setSelectedCatId(null);
+    }
   };
 
   return (
     <div className="flex flex-col h-full pb-16" dir="rtl">
       <div className="glass-card-strong border-b border-gold/20 px-4 py-3">
-        <div className="flex items-center justify-between mb-3">
-          <h1 className="text-lg font-bold gold-text">المواد</h1>
-          <div className="flex gap-2">
+        <div className="flex items-center justify-between mb-3 gap-2">
+          <h1 className="text-lg font-bold gold-text shrink-0">المواد</h1>
+          <div className="flex gap-1.5 flex-wrap justify-end">
             <button
               type="button"
               onClick={() => setShowOrderReceipt(true)}
-              className="px-3 py-1.5 rounded-lg bg-gold/10 border border-gold/30 text-xs font-bold text-gold flex items-center gap-1 relative"
+              className="px-2.5 py-1.5 rounded-lg bg-gold/10 border border-gold/30 text-xs font-bold text-gold flex items-center gap-1 relative"
             >
               <ClipboardList size={14} />
               وصل الطلب
@@ -235,10 +271,11 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
             </button>
             <button
               type="button"
-              onClick={() => setShowAddCat(true)}
-              className="px-3 py-1.5 rounded-lg bg-white/5 border border-gold/20 text-xs text-gold"
+              onClick={() => setShowCategoriesModal(true)}
+              className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-gold/20 text-xs text-gold flex items-center gap-1"
             >
-              + فئة
+              <FolderPlus size={14} />
+              الفئات
             </button>
             <button
               type="button"
@@ -246,7 +283,7 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
                 setEditingProduct(null);
                 setShowAddModal(true);
               }}
-              className="px-3 py-1.5 rounded-lg gold-gradient text-black text-xs font-bold flex items-center gap-1"
+              className="px-2.5 py-1.5 rounded-lg gold-gradient text-black text-xs font-bold flex items-center gap-1"
             >
               <Plus size={14} /> مادة
             </button>
@@ -280,18 +317,27 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
         >
           الكل ({toLatinDigits(String(allProducts.length))})
         </button>
-        {categories.map((c) => (
+        {sortedCategories.map((c) => (
           <button
             key={c.id}
             type="button"
             onClick={() => setSelectedCatId(c.id)}
-            className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+            className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1 ${
               selectedCatId === c.id
                 ? "gold-gradient text-black"
                 : "bg-white/5 text-muted-foreground border border-white/10"
             }`}
           >
-            {c.icon} {c.name} ({toLatinDigits(String(c.items.length))})
+            {c.isFavorite && (
+              <Star
+                size={11}
+                className={selectedCatId === c.id ? "fill-black text-black" : "fill-gold text-gold"}
+              />
+            )}
+            <span>
+              {c.icon ? `${c.icon} ` : ""}
+              {c.name} ({toLatinDigits(String(c.items.length))})
+            </span>
           </button>
         ))}
       </div>
@@ -397,7 +443,7 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
       {(showAddModal || editingProduct) && (
         <ProductFormModal
           product={editingProduct}
-          categories={categories}
+          categories={sortedCategories}
           onSave={handleSaveProduct}
           onDelete={handleDeleteProduct}
           onClose={() => {
@@ -408,33 +454,266 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
         />
       )}
 
+      {showCategoriesModal && (
+        <CategoriesManagerModal
+          categories={sortedCategories}
+          onAdd={handleAddCategory}
+          onRename={handleRenameCategory}
+          onToggleFavorite={handleToggleFavorite}
+          onDelete={handleDeleteCategory}
+          onClose={() => setShowCategoriesModal(false)}
+        />
+      )}
+
       {showOrderReceipt && (
         <OrderReceiptPage
           categories={categories}
           onClose={() => setShowOrderReceipt(false)}
         />
       )}
+    </div>
+  );
+}
 
-      {showAddCat && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 animate-fade-in">
-          <div className="absolute inset-0 bg-black/70" onClick={() => setShowAddCat(false)} />
-          <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 animate-slide-up">
-            <h3 className="text-base font-bold gold-text mb-4">إضافة فئة</h3>
+function CategoriesManagerModal({
+  categories,
+  onAdd,
+  onRename,
+  onToggleFavorite,
+  onDelete,
+  onClose,
+}: {
+  categories: CatalogCategory[];
+  onAdd: (name: string, isFavorite: boolean) => void;
+  onRename: (catId: string, newName: string, isFavorite: boolean) => void;
+  onToggleFavorite: (catId: string) => void;
+  onDelete: (catId: string) => void;
+  onClose: () => void;
+}) {
+  const [newName, setNewName] = useState("");
+  const [newFavorite, setNewFavorite] = useState(false);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editFavorite, setEditFavorite] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<CatalogCategory | null>(null);
+
+  const handleCreate = () => {
+    if (!newName.trim()) return;
+    onAdd(newName, newFavorite);
+    setNewName("");
+    setNewFavorite(false);
+  };
+
+  const startEditing = (cat: CatalogCategory) => {
+    setEditingId(cat.id);
+    setEditName(cat.name);
+    setEditFavorite(Boolean(cat.isFavorite));
+  };
+
+  const saveEditing = () => {
+    if (!editingId || !editName.trim()) return;
+    onRename(editingId, editName, editFavorite);
+    setEditingId(null);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[90] flex items-start justify-center p-4 pt-6 overflow-y-auto"
+      dir="rtl"
+    >
+      <div className="absolute inset-0 bg-black/80" onClick={onClose} />
+      <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-5 animate-slide-up border border-gold/30">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="text-base font-bold gold-text">إدارة الفئات</h3>
+            <p className="text-[10px] text-muted-foreground">
+              إضافة، إعادة تسمية، تمييز كمفضلة ⭐، أو حذف الفئات
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-2 rounded-lg hover:bg-white/5 text-muted-foreground"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="rounded-xl border border-gold/20 bg-white/[0.03] p-3 mb-4">
+          <p className="text-xs font-semibold text-gold mb-2">إضافة فئة جديدة</p>
+          <div className="flex gap-2">
             <input
               type="text"
-              value={newCatName}
-              onChange={(e) => setNewCatName(e.target.value)}
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
               placeholder="اسم الفئة"
-              className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory focus:outline-none focus:border-gold/50 mb-4"
-              autoFocus
+              className="min-w-0 flex-1 bg-white/5 border border-gold/20 rounded-lg px-3 py-2 text-sm text-ivory focus:outline-none focus:border-gold/50"
             />
             <button
               type="button"
-              onClick={handleAddCategory}
-              className="w-full py-2.5 rounded-xl gold-gradient text-black font-bold text-sm"
+              onClick={() => setNewFavorite((v) => !v)}
+              aria-label="مفضلة"
+              className={`shrink-0 px-3 rounded-lg border flex items-center justify-center ${
+                newFavorite
+                  ? "border-gold bg-gold/15 text-gold"
+                  : "border-white/10 bg-white/5 text-muted-foreground"
+              }`}
+            >
+              <Star size={16} className={newFavorite ? "fill-gold text-gold" : ""} />
+            </button>
+            <button
+              type="button"
+              onClick={handleCreate}
+              disabled={!newName.trim()}
+              className="shrink-0 rounded-lg gold-gradient px-4 py-2 text-xs font-bold text-black disabled:opacity-40"
             >
               إضافة
             </button>
+          </div>
+        </div>
+
+        <div className="space-y-2 max-h-[48vh] overflow-y-auto">
+          {categories.length === 0 ? (
+            <p className="text-xs text-muted-foreground text-center py-6">
+              لا توجد فئات بعد
+            </p>
+          ) : (
+            categories.map((cat) => {
+              const isEditing = editingId === cat.id;
+              return (
+                <div
+                  key={cat.id}
+                  className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5"
+                >
+                  {isEditing ? (
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        autoFocus
+                        className="min-w-0 flex-1 bg-white/5 border border-gold/40 rounded-lg px-2.5 py-1.5 text-xs text-ivory focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setEditFavorite((v) => !v)}
+                        className={`shrink-0 p-1.5 rounded-lg border ${
+                          editFavorite
+                            ? "border-gold bg-gold/15 text-gold"
+                            : "border-white/10 text-muted-foreground"
+                        }`}
+                      >
+                        <Star size={14} className={editFavorite ? "fill-gold text-gold" : ""} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={saveEditing}
+                        className="shrink-0 p-1.5 rounded-lg gold-gradient text-black"
+                      >
+                        <Check size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="shrink-0 p-1.5 rounded-lg bg-white/5 text-muted-foreground"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onToggleFavorite(cat.id)}
+                        className="flex items-center gap-2 min-w-0 text-right flex-1"
+                      >
+                        <Star
+                          size={16}
+                          className={
+                            cat.isFavorite
+                              ? "shrink-0 fill-gold text-gold"
+                              : "shrink-0 text-muted-foreground"
+                          }
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-ivory truncate">
+                            {cat.icon ? `${cat.icon} ` : ""}
+                            {cat.name}
+                          </p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {cat.items.length} مادة {cat.isFavorite ? "· مفضلة" : ""}
+                          </p>
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => startEditing(cat)}
+                          aria-label="تعديل اسم الفئة"
+                          className="p-1.5 rounded-lg bg-white/5 border border-white/10 text-gold"
+                        >
+                          <Edit2 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(cat)}
+                          aria-label="حذف الفئة"
+                          className="p-1.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-300"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full mt-4 py-2.5 rounded-xl gold-gradient text-black font-bold text-sm"
+        >
+          تم
+        </button>
+      </div>
+
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4" dir="rtl">
+          <div className="absolute inset-0 bg-black/80" onClick={() => setDeleteTarget(null)} />
+          <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 border border-red-500/30 text-center">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-red-500/15 border border-red-500/30 text-red-400">
+              <Trash2 size={22} />
+            </div>
+            <h3 className="text-base font-bold text-ivory">حذف الفئة "{deleteTarget.name}"</h3>
+            <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+              {deleteTarget.items.length > 0
+                ? `تحتوي هذه الفئة على ${deleteTarget.items.length} مادة. سيتم حذف الفئة وجميع موادها نهائياً.`
+                : "هل أنت متأكد من حذف هذه الفئة؟"}
+            </p>
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="py-2.5 rounded-xl bg-white/5 border border-white/10 text-ivory text-xs font-bold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDelete(deleteTarget.id);
+                  setDeleteTarget(null);
+                }}
+                className="py-2.5 rounded-xl bg-red-600 text-white text-xs font-bold"
+              >
+                تأكيد الحذف
+              </button>
+            </div>
           </div>
         </div>
       )}
