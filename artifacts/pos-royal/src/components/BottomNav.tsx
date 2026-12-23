@@ -96,8 +96,9 @@ export default function BottomNav({
           );
         })}
 
+        {/* ── Center Gold Scanner Button / Expanded Pill ── */}
         <div
-          className="relative flex flex-col items-center justify-center flex-1 z-30 transition-[margin] duration-300"
+          className="relative flex items-center justify-center flex-1 min-w-0 h-14 z-30 transition-[margin] duration-300"
           style={{ marginTop: scannerOpen ? "0px" : "-20px" }}
         >
           <button
@@ -105,29 +106,29 @@ export default function BottomNav({
             onClick={handleCenterPress}
             data-testid="button-open-scanner"
             aria-label={scannerOpen ? "العودة إلى السلة" : "فتح ماسح الباركود"}
-            className="pointer-events-auto relative flex items-center justify-center overflow-hidden rounded-full border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95"
+            className="pointer-events-auto absolute top-0 left-1/2 -translate-x-1/2 flex items-center justify-center overflow-hidden rounded-full border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95"
             style={{
               width: scannerOpen ? "calc(66.6667vw + 56px)" : "56px",
               maxWidth: "calc(100vw - 16px)",
               height: "56px",
-              borderColor: "rgba(255, 236, 170, 0.65)",
+              borderColor: "rgba(255, 236, 170, 0.6)",
               background:
-                "linear-gradient(135deg, rgba(248,227,154,0.96) 0%, rgba(230,199,86,0.94) 34%, rgba(212,175,55,0.95) 65%, rgba(181,143,31,0.96) 100%)",
-              backdropFilter: "blur(10px)",
-              WebkitBackdropFilter: "blur(10px)",
+                "linear-gradient(135deg, #f3d86b 0%, #e0be46 45%, #c79a24 100%)",
+              backdropFilter: "blur(8px)",
+              WebkitBackdropFilter: "blur(8px)",
               boxShadow: scannerOpen
-                ? "0 0 26px rgba(212,175,55,0.55), inset 0 1px 0 rgba(255,255,255,0.65)"
-                : "0 0 18px rgba(212,175,55,0.45), inset 0 1px 0 rgba(255,255,255,0.6)",
+                ? "0 0 22px rgba(212,175,55,0.45), inset 0 1px 0 rgba(255,255,255,0.55)"
+                : "0 0 16px rgba(212,175,55,0.38), inset 0 1px 0 rgba(255,255,255,0.5)",
             }}
           >
+            {/* لمسة زجاجية خفيفة لا تُبهت اللون الذهبي */}
             <span
               className="pointer-events-none absolute inset-0 rounded-full"
               style={{
                 background:
-                  "linear-gradient(180deg, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.1) 38%, rgba(255,255,255,0.2) 100%)",
+                  "linear-gradient(180deg, rgba(255,255,255,0.26) 0%, rgba(255,255,255,0.05) 42%, rgba(0,0,0,0.06) 100%)",
               }}
             />
-            <span className="pointer-events-none absolute inset-x-2 top-0.5 h-[36%] rounded-full bg-white/40 blur-[2px]" />
 
             <ScanBarcode
               size={24}
@@ -161,7 +162,9 @@ export default function BottomNav({
           </button>
 
           {!scannerOpen && (
-            <span className="text-[10px] font-medium mt-1 text-gold">مسح</span>
+            <span className="absolute top-[60px] text-[10px] font-medium text-gold whitespace-nowrap">
+              مسح
+            </span>
           )}
         </div>
 
