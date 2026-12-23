@@ -96,7 +96,7 @@ export default function BottomNav({
           );
         })}
 
-        {/* ── Center Gold Scanner Button / Expanded Pill ── */}
+        {/* ── زر المسح الذهبي / الشريط الموسّع ── */}
         <div
           className="relative flex items-center justify-center flex-1 min-w-0 h-14 z-30 transition-[margin] duration-300"
           style={{ marginTop: scannerOpen ? "0px" : "-20px" }}
@@ -106,34 +106,17 @@ export default function BottomNav({
             onClick={handleCenterPress}
             data-testid="button-open-scanner"
             aria-label={scannerOpen ? "العودة إلى السلة" : "فتح ماسح الباركود"}
-            className="pointer-events-auto absolute top-0 left-1/2 -translate-x-1/2 flex items-center justify-center overflow-hidden rounded-full border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95"
+            className="gold-gradient pointer-events-auto absolute top-0 left-1/2 -translate-x-1/2 flex items-center justify-center overflow-hidden rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95"
             style={{
               width: scannerOpen ? "calc(66.6667vw + 56px)" : "56px",
               maxWidth: "calc(100vw - 16px)",
               height: "56px",
-              borderColor: "rgba(255, 236, 170, 0.6)",
-              background:
-                "linear-gradient(135deg, #f3d86b 0%, #e0be46 45%, #c79a24 100%)",
-              backdropFilter: "blur(8px)",
-              WebkitBackdropFilter: "blur(8px)",
-              boxShadow: scannerOpen
-                ? "0 0 22px rgba(212,175,55,0.45), inset 0 1px 0 rgba(255,255,255,0.55)"
-                : "0 0 16px rgba(212,175,55,0.38), inset 0 1px 0 rgba(255,255,255,0.5)",
             }}
           >
-            {/* لمسة زجاجية خفيفة لا تُبهت اللون الذهبي */}
-            <span
-              className="pointer-events-none absolute inset-0 rounded-full"
-              style={{
-                background:
-                  "linear-gradient(180deg, rgba(255,255,255,0.26) 0%, rgba(255,255,255,0.05) 42%, rgba(0,0,0,0.06) 100%)",
-              }}
-            />
-
             <ScanBarcode
               size={24}
               strokeWidth={2.2}
-              className={`absolute text-black drop-shadow-[0_1px_0_rgba(255,255,255,0.35)] transition-all duration-200 ${
+              className={`absolute text-black transition-all duration-200 ${
                 scannerOpen ? "opacity-0 scale-50" : "opacity-100 scale-100"
               }`}
             />
