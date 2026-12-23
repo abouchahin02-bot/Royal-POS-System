@@ -34,6 +34,7 @@ interface CameraScannerProps {
   onAddUnknownBarcode?: (barcode: string) => void;
   onPlayFeedbackSound?: (kind: "found" | "new") => void;
   scanFlyout?: ScanFlyoutData | null;
+  reserveBottomSpace?: boolean;
 }
 
 type FacingMode = "environment" | "user";
@@ -97,7 +98,6 @@ function getZxingReader(): MultiFormatReader {
 
 let rotationCanvas: HTMLCanvasElement | null = null;
 let rotationAngleIndex = 0;
-// نبدأ بالزوايا الأكثر فشلاً في القراءة الأفقية ثم نعود إلى 0
 const ROTATION_ANGLES = [90, 270, 45, 315, 0];
 
 function decodeCanvasWithZxing(canvas: HTMLCanvasElement): string | null {
@@ -130,13 +130,11 @@ function tryRotatedFrameDecode(video: HTMLVideoElement): string | null {
   const vh = video.videoHeight;
   if (!vw || !vh) return null;
 
-  // اقتصاص منتصف الصورة (~66%) ليشمل الباركود المائل
   const cropW = Math.round(vw * 0.66);
   const cropH = Math.round(vh * 0.66);
   const sx = Math.round((vw - cropW) / 2);
   const sy = Math.round((vh - cropH) / 2);
 
-  // تصغير الصورة لتناسب الهواتف الضعيفة
   const maxSide = 380;
   const scale = Math.min(1, maxSide / Math.max(cropW, cropH));
   const baseW = Math.max(1, Math.round(cropW * scale));
@@ -181,6 +179,7 @@ export default function CameraScanner({
   onAddUnknownBarcode,
   onPlayFeedbackSound,
   scanFlyout,
+  reserveBottomSpace = false,
 }: CameraScannerProps) {
   const [error, setError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -366,7 +365,12 @@ export default function CameraScanner({
       busy = true;
       try {
         const code = tryRotatedFrameDecode(video);
-        if (code && mountedRef.current && generation === generationRef.current && !unknownBarcodeRef.current) {
+        if (
+          code &&
+          mountedRef.current &&
+          generation === generationRef.current &&
+          !unknownBarcodeRef.current
+        ) {
           handleDecodedCode(code, "camera");
         }
       } finally {
@@ -687,7 +691,12 @@ export default function CameraScanner({
   return (
     <div
       className="fixed inset-0 z-[90] flex flex-col overflow-hidden bg-black"
-      style={{ direction: "rtl", paddingBottom: "env(safe-area-inset-bottom)" }}
+      style={{
+        direction: "rtl",
+        paddingBottom: reserveBottomSpace
+          ? "calc(env(safe-area-inset-bottom, 0px) + 76px)"
+          : "env(safe-area-inset-bottom, 0px)",
+      }}
       data-testid="overlay-camera-scanner"
     >
       <header className="flex shrink-0 items-center justify-between border-b border-gold/20 bg-[#0b0b09] px-4 py-3">
