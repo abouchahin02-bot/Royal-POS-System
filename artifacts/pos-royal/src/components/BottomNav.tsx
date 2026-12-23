@@ -96,7 +96,6 @@ export default function BottomNav({
           );
         })}
 
-        {/* ── Crystal Scanner Button / Expanded Gold Pill ── */}
         <div
           className="relative flex flex-col items-center justify-center flex-1 z-30 transition-[margin] duration-300"
           style={{ marginTop: scannerOpen ? "0px" : "-20px" }}
@@ -121,7 +120,6 @@ export default function BottomNav({
                 : "0 0 18px rgba(212,175,55,0.45), inset 0 1px 0 rgba(255,255,255,0.6)",
             }}
           >
-            {/* لمعة زجاجية */}
             <span
               className="pointer-events-none absolute inset-0 rounded-full"
               style={{
@@ -131,7 +129,6 @@ export default function BottomNav({
             />
             <span className="pointer-events-none absolute inset-x-2 top-0.5 h-[36%] rounded-full bg-white/40 blur-[2px]" />
 
-            {/* أيقونة الدائرة المطوية */}
             <ScanBarcode
               size={24}
               strokeWidth={2.2}
@@ -140,7 +137,6 @@ export default function BottomNav({
               }`}
             />
 
-            {/* محتوى الكبسولة الممتدة */}
             <div
               className={`absolute inset-0 z-10 flex items-center justify-between gap-2 px-4 transition-opacity duration-200 ${
                 scannerOpen ? "opacity-100" : "opacity-0 pointer-events-none"
