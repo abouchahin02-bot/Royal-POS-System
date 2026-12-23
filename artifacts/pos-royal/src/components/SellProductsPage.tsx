@@ -1,11 +1,25 @@
-import { Fragment, useMemo, useState } from "react";
-import { ChevronDown, Layers, Minus, Plus, Search, ShoppingBag, Star, X } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ChevronDown,
+  Layers,
+  Minus,
+  Plus,
+  Search,
+  ShoppingBag,
+  Star,
+  TrendingUp,
+  X,
+} from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
+import { getActiveBranchId, getReceipts } from "../services/localDB";
 import type { CatalogCategory, Product, ProductVariant } from "../types";
+
+const BEST_SELLERS = "__virtual_best_sellers__";
 
 interface SellProductsPageProps {
   categories: CatalogCategory[];
+  onCategoriesChange: (cats: CatalogCategory[]) => void;
   onOpenSales: () => void;
 }
 
@@ -51,14 +65,6 @@ function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-function sortCategories(categories: CatalogCategory[]): CatalogCategory[] {
-  return [...categories].sort((a, b) => {
-    const favA = a.isFavorite ? 1 : 0;
-    const favB = b.isFavorite ? 1 : 0;
-    return favB - favA;
-  });
-}
-
 interface WeightedTarget {
   productId: string;
   variantId?: string;
@@ -68,7 +74,11 @@ interface WeightedTarget {
   barcode?: string;
 }
 
-export default function SellProductsPage({ categories, onOpenSales }: SellProductsPageProps) {
+export default function SellProductsPage({
+  categories,
+  onCategoriesChange,
+  onOpenSales,
+}: SellProductsPageProps) {
   const { items, addItem, updateItemQty, removeItem, total, itemCount } = useCart();
   const { settings } = useSettings();
   const allowZeroStock = Boolean(settings.allowZeroStockSale);
@@ -78,7 +88,129 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [weightedTarget, setWeightedTarget] = useState<WeightedTarget | null>(null);
 
-  const sortedCategories = useMemo(() => sortCategories(categories), [categories]);
+  // ===== الأكثر مبيعاً =====
+  const [salesCounts, setSalesCounts] = useState<Map<string, number>>(new Map());
+  useEffect(() => {
+    const branchId = getActiveBranchId();
+    if (!branchId) {
+      setSalesCounts(new Map());
+      return;
+    }
+    const receipts = getReceipts(branchId);
+    const counts = new Map<string, number>();
+    for (const r of receipts) {
+      for (const item of r.items) {
+        const key = item.variantId ? `${item.productId}:${item.variantId}` : item.productId;
+        counts.set(key, (counts.get(key) || 0) + item.qty);
+      }
+    }
+    setSalesCounts(counts);
+  }, []);
+
+  // ===== إعادة ترتيب الفئات بالسحب =====
+  const [draggingCatId, setDraggingCatId] = useState<string | null>(null);
+  const tabRefsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const dragRef = useRef<{
+    catId: string;
+    startX: number;
+    startY: number;
+    active: boolean;
+    timer: number | null;
+    lastSwapTarget: string | null;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+  const categoriesRef = useRef(categories);
+  categoriesRef.current = categories;
+
+  const handleCategoryPointerDown = (
+    catId: string,
+    e: React.PointerEvent<HTMLButtonElement>,
+  ) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+
+    const timer = window.setTimeout(() => {
+      if (!dragRef.current || dragRef.current.catId !== catId) return;
+      dragRef.current.active = true;
+      setDraggingCatId(catId);
+      suppressClickRef.current = true;
+      try {
+        if (typeof navigator.vibrate === "function") navigator.vibrate(20);
+      } catch {
+        // ignore
+      }
+    }, 450);
+
+    dragRef.current = {
+      catId,
+      startX,
+      startY,
+      active: false,
+      timer,
+      lastSwapTarget: null,
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      const state = dragRef.current;
+      if (!state || state.catId !== catId) return;
+
+      if (!state.active) {
+        const dx = Math.abs(ev.clientX - startX);
+        const dy = Math.abs(ev.clientY - startY);
+        if (dx > 10 || dy > 10) {
+          if (state.timer !== null) {
+            window.clearTimeout(state.timer);
+            state.timer = null;
+          }
+        }
+        return;
+      }
+
+      // البحث عن الفئة الأخرى الواقعة تحت المؤشر
+      let targetId: string | null = null;
+      tabRefsRef.current.forEach((el, id) => {
+        if (id === catId) return;
+        if (!el) return;
+        const rect = el.getBoundingClientRect();
+        if (ev.clientX >= rect.left && ev.clientX < rect.right) {
+          targetId = id;
+        }
+      });
+
+      if (targetId && targetId !== state.lastSwapTarget) {
+        const current = categoriesRef.current;
+        const fromIdx = current.findIndex((c) => c.id === catId);
+        const toIdx = current.findIndex((c) => c.id === targetId);
+        if (fromIdx !== -1 && toIdx !== -1 && fromIdx !== toIdx) {
+          const next = [...current];
+          const [moved] = next.splice(fromIdx, 1);
+          next.splice(toIdx, 0, moved);
+          onCategoriesChange(next);
+          state.lastSwapTarget = targetId;
+        }
+      }
+    };
+
+    const onUp = () => {
+      const state = dragRef.current;
+      if (state?.timer != null) {
+        window.clearTimeout(state.timer);
+      }
+      dragRef.current = null;
+      setDraggingCatId(null);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 250);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
 
   const cartQty = useMemo(() => {
     const map = new Map<string, number>();
@@ -88,23 +220,46 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
     return map;
   }, [items]);
 
+  const productSoldCount = (p: Product): number => {
+    let total = salesCounts.get(p.id) || 0;
+    for (const v of p.variants ?? []) {
+      total += salesCounts.get(`${p.id}:${v.id}`) || 0;
+    }
+    return total;
+  };
+
   const products = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    const matchTerm = (product: Product): boolean => {
+      if (!term) return true;
+      return (
+        product.name.toLowerCase().includes(term) ||
+        Boolean(product.barcode?.includes(term)) ||
+        (product.variants ?? []).some(
+          (variant) =>
+            variant.name.toLowerCase().includes(term) ||
+            Boolean(variant.barcode?.includes(term)),
+        )
+      );
+    };
+
+    if (selectedCatId === BEST_SELLERS) {
+      const list = categories.flatMap((cat) => cat.items).filter(matchTerm);
+      return [...list].sort((a, b) => {
+        const diff = productSoldCount(b) - productSoldCount(a);
+        if (diff !== 0) return diff;
+        return a.name.localeCompare(b.name, "ar");
+      });
+    }
+
     let list: Product[] = selectedCatId
       ? categories.find((cat) => cat.id === selectedCatId)?.items || []
       : categories.flatMap((cat) => cat.items);
-    const term = searchTerm.trim().toLowerCase();
     if (term) {
-      list = list.filter(
-        (product) =>
-          product.name.toLowerCase().includes(term) ||
-          product.barcode?.includes(term) ||
-          (product.variants ?? []).some(
-            (variant) => variant.name.toLowerCase().includes(term) || variant.barcode?.includes(term),
-          ),
-      );
+      list = list.filter(matchTerm);
     }
     return list;
-  }, [categories, selectedCatId, searchTerm]);
+  }, [categories, selectedCatId, searchTerm, salesCounts]);
 
   const canSellProduct = (product: Product): boolean => {
     if (product.stock > 0 || allowZeroStock) return true;
@@ -185,45 +340,89 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
         </div>
       </div>
 
-      <div className="flex gap-2 overflow-x-auto px-4 py-2" style={{ scrollbarWidth: "none" }}>
+      <div
+        className="flex gap-2 overflow-x-auto px-4 py-2"
+        style={{ scrollbarWidth: "none" }}
+      >
+        {/* الأكثر مبيعاً - دائماً الأول */}
+        <button
+          type="button"
+          onClick={() => setSelectedCatId(BEST_SELLERS)}
+          className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all flex items-center gap-1 ${
+            selectedCatId === BEST_SELLERS
+              ? "gold-gradient text-black"
+              : "border border-gold/25 bg-gold/10 text-gold"
+          }`}
+        >
+          <TrendingUp size={12} />
+          الأكثر مبيعاً
+        </button>
+
+        {/* الفئات القابلة للسحب */}
+        {categories.map((cat) => {
+          const isDragging = draggingCatId === cat.id;
+          return (
+            <button
+              key={cat.id}
+              ref={(el) => {
+                if (el) tabRefsRef.current.set(cat.id, el);
+                else tabRefsRef.current.delete(cat.id);
+              }}
+              type="button"
+              onClick={(e) => {
+                if (suppressClickRef.current) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  return;
+                }
+                setSelectedCatId(cat.id);
+              }}
+              onPointerDown={(e) => handleCategoryPointerDown(cat.id, e)}
+              style={{ touchAction: isDragging ? "none" : "manipulation" }}
+              className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all flex items-center gap-1 select-none ${
+                selectedCatId === cat.id
+                  ? "gold-gradient text-black"
+                  : "border border-white/10 bg-white/5 text-muted-foreground"
+              } ${
+                isDragging
+                  ? "ring-2 ring-gold shadow-[0_0_14px_rgba(212,175,55,0.55)] scale-110 z-10 relative opacity-80"
+                  : ""
+              }`}
+            >
+              {cat.isFavorite && (
+                <Star
+                  size={11}
+                  className={selectedCatId === cat.id ? "fill-black text-black" : "fill-gold text-gold"}
+                />
+              )}
+              <span>
+                {cat.icon} {cat.name}
+              </span>
+            </button>
+          );
+        })}
+
+        {/* الكل - دائماً الأخير */}
         <button
           type="button"
           onClick={() => setSelectedCatId(null)}
           className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
-            !selectedCatId ? "gold-gradient text-black" : "border border-white/10 bg-white/5 text-muted-foreground"
+            selectedCatId === null
+              ? "gold-gradient text-black"
+              : "border border-white/10 bg-white/5 text-muted-foreground"
           }`}
         >
           الكل
         </button>
-        {sortedCategories.map((cat) => (
-          <button
-            key={cat.id}
-            type="button"
-            onClick={() => setSelectedCatId(cat.id)}
-            className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all flex items-center gap-1 ${
-              selectedCatId === cat.id
-                ? "gold-gradient text-black"
-                : "border border-white/10 bg-white/5 text-muted-foreground"
-            }`}
-          >
-            {cat.isFavorite && (
-              <Star
-                size={11}
-                className={selectedCatId === cat.id ? "fill-black text-black" : "fill-gold text-gold"}
-              />
-            )}
-            <span>
-              {cat.icon} {cat.name}
-            </span>
-          </button>
-        ))}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
         {products.length === 0 ? (
           <div className="flex h-40 flex-col items-center justify-center text-muted-foreground">
             <Layers size={32} className="mb-2 opacity-30" />
-            <p className="text-sm">لا توجد منتجات</p>
+            <p className="text-sm">
+              {selectedCatId === BEST_SELLERS ? "لا توجد مبيعات مسجلة بعد" : "لا توجد منتجات"}
+            </p>
           </div>
         ) : (
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
@@ -233,15 +432,22 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
               const productIsWeighted = Boolean(
                 product.isWeighted || variants.some((v) => v.isWeighted),
               );
-              const stock = hasVariants ? variants.reduce((sum, v) => sum + v.stock, 0) : product.stock;
-              const isOutOfStock = hasVariants ? variants.every((v) => v.stock === 0) : product.stock === 0;
+              const stock = hasVariants
+                ? variants.reduce((sum, v) => sum + v.stock, 0)
+                : product.stock;
+              const isOutOfStock = hasVariants
+                ? variants.every((v) => v.stock === 0)
+                : product.stock === 0;
               const disabledByStock = isOutOfStock && !allowZeroStock;
               const isLowStock = !isOutOfStock && stock <= product.stockAlert;
               const expiry = expiryInfo(product.expiryDate);
               const expanded = hasVariants && expandedId === product.id;
               const inCart = hasVariants
-                ? variants.reduce((sum, v) => sum + (cartQty.get(`${product.id}:${v.id}`) ?? 0), 0)
-                : (cartQty.get(`${product.id}:`) ?? 0);
+                ? variants.reduce(
+                    (sum, v) => sum + (cartQty.get(`${product.id}:${v.id}`) ?? 0),
+                    0,
+                  )
+                : cartQty.get(`${product.id}:`) ?? 0;
               const prices = variants.map((v) => v.price);
               const minPrice = hasVariants ? Math.min(...prices) : product.price;
               const maxPrice = hasVariants ? Math.max(...prices) : product.price;
@@ -280,7 +486,9 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
                     {isLowStock && (
                       <span className="absolute left-1.5 top-1.5 h-2 w-2 animate-pulse rounded-full bg-amber-400" />
                     )}
-                    {isOutOfStock && <span className="absolute left-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500" />}
+                    {isOutOfStock && (
+                      <span className="absolute left-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500" />
+                    )}
                     {inCart > 0 && (
                       <span className="numeric absolute right-1.5 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-bold text-black">
                         {roundQty(inCart)}
@@ -288,10 +496,16 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
                     )}
                     {product.imageUrl && (
                       <div className="mb-1 aspect-square w-full overflow-hidden rounded-lg">
-                        <img src={product.imageUrl} alt={product.name} className="h-full w-full object-cover" />
+                        <img
+                          src={product.imageUrl}
+                          alt={product.name}
+                          className="h-full w-full object-cover"
+                        />
                       </div>
                     )}
-                    <p className="line-clamp-2 text-xs font-semibold leading-tight text-ivory">{product.name}</p>
+                    <p className="line-clamp-2 text-xs font-semibold leading-tight text-ivory">
+                      {product.name}
+                    </p>
                     {!hasVariants && product.isWeighted && (
                       <span className="w-fit rounded bg-gold/15 px-1.5 py-0.5 text-[9px] font-semibold text-gold">
                         ميزان
@@ -304,15 +518,23 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
                     )}
                     <p className="numeric text-base font-bold leading-none text-gold">
                       {minPrice !== maxPrice ? `من ${minPrice.toFixed(2)}` : minPrice.toFixed(2)}
-                      <span className="mr-0.5 text-[9px] font-normal text-gold/70">{settings.currency}</span>
+                      <span className="mr-0.5 text-[9px] font-normal text-gold/70">
+                        {settings.currency}
+                      </span>
                     </p>
                     <div className="flex items-center justify-between">
                       <span
                         className={`numeric text-[9px] font-medium ${
-                          isOutOfStock ? "text-red-400" : isLowStock ? "text-amber-400" : "text-muted-foreground"
+                          isOutOfStock
+                            ? "text-red-400"
+                            : isLowStock
+                              ? "text-amber-400"
+                              : "text-muted-foreground"
                         }`}
                       >
-                        {isOutOfStock ? "نفذ" : `${productIsWeighted ? roundQty(stock) : stock}`}
+                        {isOutOfStock
+                          ? "نفذ"
+                          : `${productIsWeighted ? roundQty(stock) : stock}`}
                       </span>
                       {hasVariants && (
                         <span className="flex items-center gap-0.5 text-[9px] text-gold">
@@ -321,7 +543,11 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
                         </span>
                       )}
                     </div>
-                    {expiry && <span className={`text-[9px] ${EXPIRY_CLASS[expiry.tone]}`}>{expiry.label}</span>}
+                    {expiry && (
+                      <span className={`text-[9px] ${EXPIRY_CLASS[expiry.tone]}`}>
+                        {expiry.label}
+                      </span>
+                    )}
                   </button>
 
                   {expanded && (
@@ -330,9 +556,13 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
                         const qty = cartQty.get(`${product.id}:${variant.id}`) ?? 0;
                         const variantOut = variant.stock === 0;
                         const variantDisabled = variantOut && !allowZeroStock;
-                        const variantLow = !variantOut && variant.stock <= (variant.stockAlert ?? product.stockAlert);
+                        const variantLow =
+                          !variantOut &&
+                          variant.stock <= (variant.stockAlert ?? product.stockAlert);
                         const variantExpiry = expiryInfo(variant.expiryDate);
-                        const variantIsWeighted = Boolean(variant.isWeighted ?? product.isWeighted);
+                        const variantIsWeighted = Boolean(
+                          variant.isWeighted ?? product.isWeighted,
+                        );
                         return (
                           <div
                             key={variant.id}
@@ -371,10 +601,14 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
                                 >
                                   {variantOut
                                     ? "نفذ"
-                                    : `المخزون: ${variantIsWeighted ? roundQty(variant.stock) : variant.stock}`}
+                                    : `المخزون: ${
+                                        variantIsWeighted ? roundQty(variant.stock) : variant.stock
+                                      }`}
                                 </span>
                                 {variantExpiry && (
-                                  <span className={EXPIRY_CLASS[variantExpiry.tone]}>{variantExpiry.label}</span>
+                                  <span className={EXPIRY_CLASS[variantExpiry.tone]}>
+                                    {variantExpiry.label}
+                                  </span>
                                 )}
                               </div>
                             </div>
