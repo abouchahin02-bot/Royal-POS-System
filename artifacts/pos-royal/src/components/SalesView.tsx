@@ -26,6 +26,7 @@ import { getActiveBranchId, getReceipts } from "../services/localDB";
 import QuickAddModal from "./QuickAddModal";
 import CartItemStrip from "./CartItemStrip";
 import CameraScanner, { type ScanFlyoutData } from "./CameraScanner";
+import { publishScanStats, registerScanCommit } from "../services/scanSessionBridge";
 
 const NO_BARCODE_LABEL = "بدون باركود";
 const FOUND_SOUND_STORAGE_KEY = "royal_pos_scan_found_sound_v1";
@@ -515,6 +516,17 @@ export default function SalesView({
     onExternalScannerClose?.();
   };
 
+  useEffect(() => {
+    publishScanStats({
+      count: scanSessionItems.length,
+      total: scanSessionTotal,
+    });
+  }, [scanSessionItems.length, scanSessionTotal]);
+
+  useEffect(() => {
+    registerScanCommit(() => commitScanSession());
+  });
+
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && searchTerm.trim()) handleBarcode(searchTerm.trim());
   };
@@ -698,6 +710,7 @@ export default function SalesView({
       <ShoppingBag size={19} className="shrink-0" />
     </button>
   );
+  void scanSessionAction;
 
   return (
     <div className="flex flex-col h-full pb-16" style={{ direction: "rtl" }}>
@@ -817,7 +830,7 @@ export default function SalesView({
           label="مسح منتج"
           continuous
           bottomPanel={scanSessionPanel}
-          bottomAction={scanSessionAction}
+          reserveBottomSpace
           scanFlyout={scanFlyout}
         />
       )}
