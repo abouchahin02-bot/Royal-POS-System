@@ -53,7 +53,7 @@ jobs:
           BASE_PATH: './'
         run: |
           pnpm install --no-frozen-lockfile
-          pnpm add @capacitor/core @capawesome/capacitor-torch @capacitor-mlkit/barcode-scanning
+          pnpm add @capacitor/core @capawesome/capacitor-torch
           pnpm run build
 
       - name: Inject native print support into web build
@@ -78,35 +78,6 @@ jobs:
             pnpm exec cap add android
           fi
           pnpm exec cap sync android
-
-      - name: Patch ML Kit and Capacitor Gradle proguard files for AGP/Gradle 10
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          roots = [
-              Path("artifacts/pos-royal/node_modules"),
-              Path("node_modules"),
-          ]
-          patched = 0
-          for root in roots:
-              if not root.exists():
-                  continue
-              for gradle_file in root.rglob("build.gradle"):
-                  if "/build/" in str(gradle_file) or "\\build\\" in str(gradle_file):
-                      continue
-                  if "capacitor" not in str(gradle_file).lower():
-                      continue
-                  text = gradle_file.read_text(encoding="utf-8")
-                  if "proguard-android.txt" in text:
-                      gradle_file.write_text(
-                          text.replace("proguard-android.txt", "proguard-android-optimize.txt"),
-                          encoding="utf-8",
-                      )
-                      print(f"Patched: {gradle_file}")
-                      patched += 1
-          print(f"Total patched: {patched}")
-          PY
 
       - name: Cache Gradle packages and wrapper
         uses: actions/cache@v4
@@ -147,7 +118,7 @@ jobs:
                   print(line)
           PY
 
-      - name: Add native Android print and torch bridge
+      - name: Add native Android print bridge
         run: |
           MAIN=$(find artifacts/pos-royal/android/app/src/main/java -name MainActivity.java | head -n 1)
           PKG=$(grep -m1 '^package ' "$MAIN" | sed 's/package \(.*\);/\1/')
@@ -156,9 +127,6 @@ jobs:
 
           import android.Manifest;
           import android.content.pm.PackageManager;
-          import android.graphics.Color;
-          import android.hardware.camera2.CameraCharacteristics;
-          import android.hardware.camera2.CameraManager;
           import android.os.Build;
           import android.os.Bundle;
           import android.print.PrintAttributes;
@@ -173,7 +141,6 @@ jobs:
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   WebView webView = getBridge().getWebView();
-                  webView.setBackgroundColor(Color.TRANSPARENT);
                   webView.addJavascriptInterface(new PrintBridge(), "AndroidPrint");
 
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -184,27 +151,6 @@ jobs:
               }
 
               public class PrintBridge {
-                  @JavascriptInterface
-                  public String setTorch(boolean enabled) {
-                      try {
-                          CameraManager cm = (CameraManager) getSystemService(CAMERA_SERVICE);
-                          for (String id : cm.getCameraIdList()) {
-                              CameraCharacteristics chars = cm.getCameraCharacteristics(id);
-                              Integer facing = chars.get(CameraCharacteristics.LENS_FACING);
-                              Boolean hasFlash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
-                              if (facing != null
-                                      && facing == CameraCharacteristics.LENS_FACING_BACK
-                                      && Boolean.TRUE.equals(hasFlash)) {
-                                  cm.setTorchMode(id, enabled);
-                                  return "ok";
-                              }
-                          }
-                          return "ERR: no flash";
-                      } catch (Exception e) {
-                          return "ERR: " + e.getMessage();
-                      }
-                  }
-
                   @JavascriptInterface
                   public String sendRaw(String host, int port, String dataBase64) {
                       try {

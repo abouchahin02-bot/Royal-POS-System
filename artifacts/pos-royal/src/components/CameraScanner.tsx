@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Capacitor } from "@capacitor/core";
+import { Torch } from "@capawesome/capacitor-torch";
 import { CameraOff, Image, ScanBarcode, SwitchCamera, X, Zap } from "lucide-react";
-import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
+import { Html5Qrcode } from "html5-qrcode";
 import UnknownBarcodeDialog from "./UnknownBarcodeDialog";
 
 interface CameraScannerProps {
@@ -13,30 +15,15 @@ interface CameraScannerProps {
   onPreview?: (barcode: string) => void;
   isBarcodeKnown?: (barcode: string) => boolean;
   onAddUnknownBarcode?: (barcode: string) => void;
+  onPlayFeedbackSound?: (kind: "found" | "new") => void;
 }
 
 type FacingMode = "environment" | "user";
 type DecodeSource = "camera" | "manual" | "image";
 type ScannerStartAttempt = { scanner: Html5Qrcode; promise: Promise<unknown> };
-type ZoomRange = { min: number; max: number; step: number };
 
 const SCANNER_ID = "royal-pos-scanner";
 const DUPLICATE_COOLDOWN_MS = 1500;
-const ZOOM_KEY = "royal-pos-scanner-zoom";
-
-// تحديد أنواع الباركود المطلوبة فقط يسرّع القراءة
-const BARCODE_FORMATS = [
-  Html5QrcodeSupportedFormats.EAN_13,
-  Html5QrcodeSupportedFormats.EAN_8,
-  Html5QrcodeSupportedFormats.UPC_A,
-  Html5QrcodeSupportedFormats.UPC_E,
-  Html5QrcodeSupportedFormats.CODE_128,
-  Html5QrcodeSupportedFormats.CODE_39,
-  Html5QrcodeSupportedFormats.CODE_93,
-  Html5QrcodeSupportedFormats.CODABAR,
-  Html5QrcodeSupportedFormats.ITF,
-  Html5QrcodeSupportedFormats.QR_CODE,
-];
 
 export default function CameraScanner({
   onDetected,
@@ -48,6 +35,7 @@ export default function CameraScanner({
   onPreview,
   isBarcodeKnown,
   onAddUnknownBarcode,
+  onPlayFeedbackSound,
 }: CameraScannerProps) {
   const [error, setError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -58,8 +46,6 @@ export default function CameraScanner({
   const [torchEnabled, setTorchEnabled] = useState(false);
   const [processingImage, setProcessingImage] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
-  const [zoomRange, setZoomRange] = useState<ZoomRange | null>(null);
-  const [zoom, setZoom] = useState(1);
 
   const detectedRef = useRef(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
@@ -70,10 +56,29 @@ export default function CameraScanner({
   const mountedRef = useRef(false);
   const lastAcceptedAtRef = useRef(new Map<string, number>());
   const messageTimeoutRef = useRef<number | null>(null);
+  const focusRetryTimersRef = useRef<number[]>([]);
   const imageInputRef = useRef<HTMLInputElement>(null);
-  const videoTrackRef = useRef<MediaStreamTrack | null>(null);
-  const callbacksRef = useRef({ onDetected, onPreview, isBarcodeKnown, onAddUnknownBarcode });
-  callbacksRef.current = { onDetected, onPreview, isBarcodeKnown, onAddUnknownBarcode };
+  const callbacksRef = useRef({
+    onDetected,
+    onPreview,
+    isBarcodeKnown,
+    onAddUnknownBarcode,
+    onPlayFeedbackSound,
+  });
+  callbacksRef.current = {
+    onDetected,
+    onPreview,
+    isBarcodeKnown,
+    onAddUnknownBarcode,
+    onPlayFeedbackSound,
+  };
+
+  const clearFocusRetryTimers = () => {
+    for (const timer of focusRetryTimersRef.current) {
+      window.clearTimeout(timer);
+    }
+    focusRetryTimersRef.current = [];
+  };
 
   const showStatus = (message: string) => {
     setStatusMessage(message);
@@ -82,6 +87,14 @@ export default function CameraScanner({
       messageTimeoutRef.current = null;
       setStatusMessage("");
     }, 1800);
+  };
+
+  const disableNativeTorchSilently = () => {
+    if (Capacitor.isNativePlatform()) {
+      void Torch.disable().catch(() => {
+        // ignore
+      });
+    }
   };
 
   const disposeScanner = async (scanner: Html5Qrcode) => {
@@ -100,12 +113,12 @@ export default function CameraScanner({
 
   const stopScanner = async () => {
     generationRef.current += 1;
-    videoTrackRef.current = null;
+    clearFocusRetryTimers();
     if (mountedRef.current) {
       setScanning(false);
       setTorchEnabled(false);
-      setZoomRange(null);
     }
+    disableNativeTorchSilently();
     if (stopPromiseRef.current) {
       await stopPromiseRef.current;
       return;
@@ -116,9 +129,6 @@ export default function CameraScanner({
 
     const startAttempt = scannerStartRef.current;
     const stopping = (async () => {
-      // html5-qrcode creates and plays its video asynchronously. Clearing its
-      // container before start() settles can reject video.play() as an
-      // unhandled browser error, so let the pending startup finish first.
       if (startAttempt?.scanner === scanner) {
         try {
           await startAttempt.promise;
@@ -136,7 +146,10 @@ export default function CameraScanner({
     }
   };
 
-  const handleDecodedCode = (code: string, source: DecodeSource): "accepted" | "unknown" | "duplicate" => {
+  const handleDecodedCode = (
+    code: string,
+    source: DecodeSource,
+  ): "accepted" | "unknown" | "duplicate" => {
     const normalizedCode = code.trim();
     if (!normalizedCode) return "duplicate";
     if (!continuous && detectedRef.current) return "duplicate";
@@ -144,6 +157,7 @@ export default function CameraScanner({
     const known = callbacksRef.current.isBarcodeKnown?.(normalizedCode);
     if (known === false) {
       detectedRef.current = true;
+      callbacksRef.current.onPlayFeedbackSound?.("new");
       callbacksRef.current.onPreview?.(normalizedCode);
       setUnknownBarcode(normalizedCode);
       void stopScanner();
@@ -175,27 +189,7 @@ export default function CameraScanner({
     return "accepted";
   };
 
-  const applyZoom = async (value: number) => {
-    try {
-      await videoTrackRef.current?.applyConstraints({
-        advanced: [{ zoom: value } as unknown as MediaTrackConstraintSet],
-      });
-    } catch {
-      // Zoom is an optional device capability.
-    }
-  };
-
-  const changeZoom = (value: number) => {
-    setZoom(value);
-    void applyZoom(value);
-    try {
-      localStorage.setItem(ZOOM_KEY, String(value));
-    } catch {
-      // Storage may be unavailable.
-    }
-  };
-
-  const configureVideoTrack = async (video: HTMLVideoElement | null) => {
+  const configureVideoTrack = async (video: HTMLVideoElement | null, generation: number) => {
     if (video) {
       // Ensure inline playback inside Android WebView / Capacitor.
       video.setAttribute("playsinline", "true");
@@ -204,42 +198,84 @@ export default function CameraScanner({
     }
     const track = (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
     if (!track) return;
-    videoTrackRef.current = track;
 
-    type Capabilities = { torch?: boolean; focusMode?: string[]; zoom?: ZoomRange };
-    let capabilities: Capabilities | undefined;
+    let capabilities:
+      | {
+          torch?: boolean;
+          zoom?: { min?: number; max?: number; step?: number };
+        }
+      | undefined;
     try {
-      capabilities = track.getCapabilities?.() as unknown as Capabilities | undefined;
+      capabilities = track.getCapabilities?.() as unknown as typeof capabilities;
     } catch {
       capabilities = undefined;
     }
 
-    setTorchAvailable(Boolean(capabilities?.torch));
-
-    // Enable continuous autofocus when the device supports it; ignore otherwise.
-    try {
-      const focusModes = capabilities?.focusMode;
-      if (Array.isArray(focusModes) && focusModes.includes("continuous")) {
-        await track.applyConstraints({
-          advanced: [{ focusMode: "continuous" } as unknown as MediaTrackConstraintSet],
-        });
+    // torchAvailable: نعتبره متاحاً إذا إما أعلنت الكاميرا ذلك أو كان التطبيق أصلياً (عبر Torch plugin)
+    let nativeTorchSupported = false;
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const check = await Torch.isAvailable();
+        nativeTorchSupported = Boolean(
+          (check as unknown as { available?: boolean })?.available ?? check,
+        );
+      } catch {
+        nativeTorchSupported = true; // نحاول على أي حال عند الضغط
       }
-    } catch {
-      // Unsupported focus constraint is expected on some devices.
     }
+    setTorchAvailable(Boolean(capabilities?.torch) || nativeTorchSupported);
 
-    const caps = capabilities?.zoom;
-    if (!caps || videoTrackRef.current !== track) return;
-    let saved = 1;
-    try {
-      saved = Number(localStorage.getItem(ZOOM_KEY)) || 1;
-    } catch {
-      // Storage may be unavailable.
-    }
-    const value = Math.min(caps.max, Math.max(caps.min, saved));
-    setZoomRange({ min: caps.min, max: caps.max, step: caps.step || 0.1 });
-    setZoom(value);
-    await applyZoom(value);
+    const applyAutoFocusAndZoom = async () => {
+      if (!mountedRef.current || generation !== generationRef.current) return;
+
+      // 1) Continuous autofocus (best effort).
+      try {
+        await track.applyConstraints({
+          advanced: [
+            { focusMode: "continuous" } as unknown as MediaTrackConstraintSet,
+          ],
+        });
+      } catch {
+        try {
+          await track.applyConstraints({
+            focusMode: "continuous",
+          } as unknown as MediaTrackConstraints);
+        } catch {
+          // Device doesn't support continuous focus
+        }
+      }
+
+      // 2) Automatic zoom-in when the camera exposes zoom capability.
+      try {
+        const zoomCaps = capabilities?.zoom;
+        if (
+          zoomCaps &&
+          typeof zoomCaps.min === "number" &&
+          typeof zoomCaps.max === "number" &&
+          zoomCaps.max > zoomCaps.min
+        ) {
+          const minZoom = Math.max(1, zoomCaps.min);
+          const autoZoom = Math.min(zoomCaps.max, Math.max(minZoom, 1.5));
+          await track.applyConstraints({
+            advanced: [{ zoom: autoZoom } as unknown as MediaTrackConstraintSet],
+          });
+        }
+      } catch {
+        // Device doesn't support programmatic zoom
+      }
+    };
+
+    await applyAutoFocusAndZoom();
+
+    // Some Android WebViews only accept focus constraints after the stream is
+    // fully active; retry a couple of times shortly after startup.
+    const retry1 = window.setTimeout(() => {
+      void applyAutoFocusAndZoom();
+    }, 350);
+    const retry2 = window.setTimeout(() => {
+      void applyAutoFocusAndZoom();
+    }, 900);
+    focusRetryTimersRef.current.push(retry1, retry2);
   };
 
   const startScanner = async (requestedFacing: FacingMode = facingMode) => {
@@ -256,10 +292,8 @@ export default function CameraScanner({
     detectedRef.current = false;
     setUnknownBarcode(null);
 
-    // Use the native BarcodeDetector when available (fast on Android).
     const scanner = new Html5Qrcode(SCANNER_ID, {
       verbose: false,
-      formatsToSupport: BARCODE_FORMATS,
       experimentalFeatures: { useBarCodeDetectorIfSupported: true },
     });
     scannerRef.current = scanner;
@@ -275,8 +309,6 @@ export default function CameraScanner({
             throw cause;
           },
         );
-        // html5-qrcode does not await/catch video.play(); observe its promise so
-        // teardown cannot produce the runtime overlay for an expected abort.
         void trackedRequest.catch(() => undefined);
         cameraPlayRequests.push(trackedRequest);
       }
@@ -297,12 +329,6 @@ export default function CameraScanner({
           fps: 20,
           qrbox: { width: 240, height: 120 },
           disableFlip: true,
-          // دقة أعلى تساعد على قراءة الباركود الصغير
-          videoConstraints: {
-            facingMode: requestedFacing,
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
         },
         (code) => {
           if (generation === generationRef.current) handleDecodedCode(code, "camera");
@@ -322,8 +348,6 @@ export default function CameraScanner({
     const readyPromise = startPromise
       .then(
         async () => {
-          // The library's start() resolves before its unawaited play() request
-          // necessarily settles. Wait for the actual request before clearing.
           await Promise.all(cameraPlayRequests);
         },
         async (cause: unknown) => {
@@ -339,19 +363,21 @@ export default function CameraScanner({
       await readyPromise;
       if (!mountedRef.current || generation !== generationRef.current) {
         if (scannerRef.current === scanner) scannerRef.current = null;
-        // stopScanner owns cleanup for a cancelled startup and waits for this
-        // promise before clearing the scanner's DOM.
         return;
       }
       setScanning(true);
       const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
-      await configureVideoTrack(video);
+      await configureVideoTrack(video, generation);
     } catch (cause: unknown) {
       if (scannerRef.current === scanner) scannerRef.current = null;
       if (!mountedRef.current || generation !== generationRef.current) return;
       await disposeScanner(scanner);
       const message = cause instanceof Error ? cause.message.toLowerCase() : "";
-      if (message.includes("permission") || message.includes("allowed") || message.includes("denied")) {
+      if (
+        message.includes("permission") ||
+        message.includes("allowed") ||
+        message.includes("denied")
+      ) {
         setError("يرجى السماح بالوصول إلى الكاميرا من إعدادات المتصفح.");
       } else if (message.includes("device") || message.includes("found")) {
         setError("لا توجد كاميرا متاحة على هذا الجهاز.");
@@ -365,9 +391,6 @@ export default function CameraScanner({
 
   useEffect(() => {
     mountedRef.current = true;
-    // StrictMode runs an extra setup/cleanup cycle in development. Deferring
-    // startup one task lets that test cleanup cancel itself before requesting
-    // camera access, preventing two html5-qrcode instances from sharing a DOM id.
     const startupTimer = window.setTimeout(() => {
       void startScanner("environment");
     }, 0);
@@ -375,13 +398,16 @@ export default function CameraScanner({
       window.clearTimeout(startupTimer);
       mountedRef.current = false;
       startRequestRef.current += 1;
+      clearFocusRetryTimers();
       if (messageTimeoutRef.current !== null) window.clearTimeout(messageTimeoutRef.current);
+      disableNativeTorchSilently();
       void stopScanner();
     };
   }, []);
 
   const handleClose = async () => {
     startRequestRef.current += 1;
+    disableNativeTorchSilently();
     await stopScanner();
     onClose();
   };
@@ -394,12 +420,44 @@ export default function CameraScanner({
   };
 
   const toggleTorch = async () => {
+    const next = !torchEnabled;
+
+    // 1) محاولة الفلاش الأصلي عبر @capawesome/capacitor-torch (أندرويد)
+    if (Capacitor.isNativePlatform()) {
+      try {
+        if (next) await Torch.enable();
+        else await Torch.disable();
+        setTorchEnabled(next);
+        setTorchAvailable(true);
+        return;
+      } catch {
+        // نكمل إلى المحاولة عبر مسار الفيديو
+      }
+    }
+
     const scanner = scannerRef.current;
     if (!scanner || !scanning) {
       showStatus("الفلاش غير متاح في هذه الكاميرا.");
       return;
     }
-    const next = !torchEnabled;
+
+    // 2) محاولة عبر مسار الفيديو
+    const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
+    const track = (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
+    if (track) {
+      try {
+        await track.applyConstraints({
+          advanced: [{ torch: next } as unknown as MediaTrackConstraintSet],
+        });
+        setTorchEnabled(next);
+        setTorchAvailable(true);
+        return;
+      } catch {
+        // نكمل
+      }
+    }
+
+    // 3) محاولة عبر html5-qrcode
     try {
       await scanner.applyVideoConstraints({
         advanced: [{ torch: next } as unknown as MediaTrackConstraintSet],
@@ -408,7 +466,7 @@ export default function CameraScanner({
     } catch {
       setTorchAvailable(false);
       setTorchEnabled(false);
-      showStatus("لا يدعم هذا الجهاز تشغيل الفلاش من المتصفح.");
+      showStatus("لا يدعم هذا الجهاز تشغيل الفلاش.");
     }
   };
 
@@ -424,7 +482,6 @@ export default function CameraScanner({
     const generation = ++generationRef.current;
     const imageScanner = new Html5Qrcode(SCANNER_ID, {
       verbose: false,
-      formatsToSupport: BARCODE_FORMATS,
       experimentalFeatures: { useBarCodeDetectorIfSupported: true },
     });
     scannerRef.current = imageScanner;
@@ -450,7 +507,7 @@ export default function CameraScanner({
       try {
         await imageScanner.clear();
       } catch {
-        // Already cleared after a successful scan or during unmount.
+        // ignore
       }
       if (mountedRef.current) {
         setProcessingImage(false);
@@ -460,7 +517,6 @@ export default function CameraScanner({
   };
 
   const hasBottomPanel = Boolean(bottomPanel);
-  const showZoom = Boolean(zoomRange) && scanning && !unknownBarcode && !processingImage;
 
   return (
     <div
@@ -498,7 +554,11 @@ export default function CameraScanner({
               type="button"
               onClick={() => void switchCamera()}
               disabled={!scanning || Boolean(unknownBarcode)}
-              aria-label={facingMode === "environment" ? "تبديل إلى الكاميرا الأمامية" : "تبديل إلى الكاميرا الخلفية"}
+              aria-label={
+                facingMode === "environment"
+                  ? "تبديل إلى الكاميرا الأمامية"
+                  : "تبديل إلى الكاميرا الخلفية"
+              }
               title="تبديل الكاميرا"
               data-testid="button-switch-camera"
               className="flex h-10 w-10 items-center justify-center rounded-xl border border-gold/20 bg-black/65 text-gold transition hover:bg-gold/10 disabled:opacity-40"
@@ -513,7 +573,9 @@ export default function CameraScanner({
               title={torchAvailable ? "الفلاش" : "الفلاش غير مدعوم"}
               data-testid="button-toggle-torch"
               className={`flex h-10 w-10 items-center justify-center rounded-xl border transition disabled:opacity-40 ${
-                torchEnabled ? "border-gold bg-gold text-black" : "border-gold/20 bg-black/65 text-gold hover:bg-gold/10"
+                torchEnabled
+                  ? "border-gold bg-gold text-black"
+                  : "border-gold/20 bg-black/65 text-gold hover:bg-gold/10"
               }`}
             >
               <Zap size={18} />
@@ -547,47 +609,16 @@ export default function CameraScanner({
 
         {scanning && !unknownBarcode && !processingImage && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-            <div className="relative h-[132px] w-[250px]">
+            <div className="relative h-[132px] w-[250px] overflow-hidden">
               <span className="absolute right-0 top-0 h-8 w-8 rounded-tr-xl border-r-[3px] border-t-[3px] border-gold" />
               <span className="absolute left-0 top-0 h-8 w-8 rounded-tl-xl border-l-[3px] border-t-[3px] border-gold" />
               <span className="absolute bottom-0 right-0 h-8 w-8 rounded-br-xl border-b-[3px] border-r-[3px] border-gold" />
               <span className="absolute bottom-0 left-0 h-8 w-8 rounded-bl-xl border-b-[3px] border-l-[3px] border-gold" />
-              <div className="absolute inset-x-3 top-1/2 h-px -translate-y-1/2 bg-gold/80 shadow-[0_0_14px_rgba(222,184,70,0.9)]" />
+              <div className="scanner-laser-line absolute inset-x-3 h-[2px] bg-gold/90 shadow-[0_0_14px_rgba(222,184,70,0.95)]" />
             </div>
-            {!showZoom && (
-              <p className="absolute bottom-3 text-center text-[11px] text-gold/70">
-                وجّه الكاميرا نحو الباركود
-              </p>
-            )}
-          </div>
-        )}
-
-        {showZoom && zoomRange && (
-          <div className="absolute inset-x-3 bottom-1.5 z-30 flex items-center gap-2 rounded-xl bg-black/65 px-2 py-1" dir="ltr">
-            {[1, 2, 3]
-              .filter((level) => level >= zoomRange.min && level <= zoomRange.max)
-              .map((level) => (
-                <button
-                  key={level}
-                  type="button"
-                  onClick={() => changeZoom(level)}
-                  className={`h-8 w-8 shrink-0 rounded-full text-[11px] font-bold ${
-                    Math.abs(zoom - level) < 0.05 ? "bg-gold text-black" : "bg-white/10 text-gold"
-                  }`}
-                >
-                  {level}x
-                </button>
-              ))}
-            <input
-              type="range"
-              min={zoomRange.min}
-              max={zoomRange.max}
-              step={zoomRange.step}
-              value={zoom}
-              onChange={(event) => changeZoom(Number(event.target.value))}
-              aria-label="التقريب"
-              className="min-w-0 flex-1 accent-yellow-500"
-            />
+            <p className="absolute bottom-3 text-center text-[11px] text-gold/70">
+              وجّه الكاميرا نحو الباركود
+            </p>
           </div>
         )}
 
@@ -595,13 +626,15 @@ export default function CameraScanner({
           <p
             role="status"
             data-testid="status-scanner-feedback"
-            className="absolute bottom-12 left-3 right-3 z-30 mx-auto w-fit max-w-[90%] rounded-full border border-gold/20 bg-black/75 px-3 py-1.5 text-center text-[11px] text-gold"
+            className="absolute bottom-9 left-3 right-3 z-30 mx-auto w-fit max-w-[90%] rounded-full border border-gold/20 bg-black/75 px-3 py-1.5 text-center text-[11px] text-gold"
           >
             {statusMessage}
           </p>
         )}
 
-        {(error || processingImage || (!scanning && !unknownBarcode && !error && !processingImage)) && (
+        {(error ||
+          processingImage ||
+          (!scanning && !unknownBarcode && !error && !processingImage)) && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/85 px-8 text-center">
             {error ? (
               <>
@@ -642,7 +675,10 @@ export default function CameraScanner({
         }}
         data-testid="form-manual-barcode"
       >
-        <label htmlFor="scanner-manual-code" className="mb-1.5 block text-[10px] text-muted-foreground">
+        <label
+          htmlFor="scanner-manual-code"
+          className="mb-1.5 block text-[10px] text-muted-foreground"
+        >
           أو أدخل الباركود يدوياً
         </label>
         <div className="flex gap-2">
@@ -693,9 +729,24 @@ export default function CameraScanner({
 
       <style>{`
         #${SCANNER_ID} { width: 100% !important; height: 100% !important; }
-        #${SCANNER_ID} video { width: 100% !important; height: 100% !important; object-fit: cover; border-radius: 0 !important; }
+        #${SCANNER_ID} video {
+          width: 100% !important;
+          height: 100% !important;
+          object-fit: cover;
+          border-radius: 0 !important;
+          transform: scale(1.05);
+          transform-origin: center center;
+        }
         #${SCANNER_ID} img { display: none !important; }
         #${SCANNER_ID} > div:last-child { display: none !important; }
+        @keyframes royalScannerLaser {
+          0% { top: 8%; opacity: 0.35; }
+          50% { top: 90%; opacity: 1; }
+          100% { top: 8%; opacity: 0.35; }
+        }
+        .scanner-laser-line {
+          animation: royalScannerLaser 1.7s ease-in-out infinite;
+        }
       `}</style>
     </div>
   );
