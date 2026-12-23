@@ -137,7 +137,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   storeName: "Royal POS",
   storePhone: "",
   currency: "ج.م",
-  allowZeroStockSale: false,
+  allowZeroStockSale: true,
   printer: {
     name: "طابعة الفواتير",
     paperWidth: "58mm",
