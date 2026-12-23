@@ -152,38 +152,15 @@ export default function PrinterManagement() {
         <span className="text-sm font-semibold">إدارة الطابعات داخل التطبيق</span>
       </div>
 
-      <div className="rounded-xl border border-gold/20 bg-gold/5 p-3 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-ivory font-semibold">الطابعة الافتراضية</span>
-          <span className="text-[10px] text-green-300 flex items-center gap-1">
-            <Check size={12} /> محلية
-          </span>
-        </div>
-        <select
-          value={printerSettings.defaultPrinterId}
-          onChange={(event) => {
-            const target = printerSettings.printers.find((printer) => printer.id === event.target.value);
-            updatePrinter({ defaultPrinterId: event.target.value, name: target?.name || printerSettings.name });
-          }}
-          className="w-full bg-black/30 border border-gold/20 rounded-lg px-3 py-2 text-sm text-ivory focus:outline-none focus:border-gold/50"
-          dir="rtl"
-        >
-          {printerSettings.printers.map((printer) => (
-            <option key={printer.id} value={printer.id} className="bg-charcoal">
-              {printer.name} — {typeLabels[printer.type]}
-            </option>
-          ))}
-        </select>
-        <label className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/5 px-3 py-2.5 cursor-pointer">
-          <span className="text-xs text-ivory">الإرسال تلقائياً بعد إتمام البيع</span>
-          <input
-            type="checkbox"
-            checked={printerSettings.autoPrint}
-            onChange={(event) => updatePrinter({ autoPrint: event.target.checked })}
-            className="accent-gold h-4 w-4"
-          />
-        </label>
-      </div>
+      <label className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/5 px-3 py-2.5 cursor-pointer">
+        <span className="text-xs text-ivory">الإرسال تلقائياً بعد إتمام البيع</span>
+        <input
+          type="checkbox"
+          checked={printerSettings.autoPrint}
+          onChange={(event) => updatePrinter({ autoPrint: event.target.checked })}
+          className="accent-gold h-4 w-4"
+        />
+      </label>
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
