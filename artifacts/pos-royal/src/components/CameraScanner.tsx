@@ -56,6 +56,7 @@ export default function CameraScanner({
 }: CameraScannerProps) {
   const [error, setError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [nativeOverlayActive, setNativeOverlayActive] = useState(false);
   const [manualCode, setManualCode] = useState("");
   const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null);
   const [facingMode, setFacingMode] = useState<FacingMode>("environment");
@@ -67,7 +68,11 @@ export default function CameraScanner({
   const isNative = Capacitor.isNativePlatform();
   const nativeActiveRef = useRef(false);
   const nativeListenerRef = useRef<{ remove: () => Promise<void> } | null>(null);
-  const previousBodyBgRef = useRef<string>("");
+  const savedStylesRef = useRef<{
+    htmlBg: string;
+    bodyBg: string;
+    rootBg: string;
+  } | null>(null);
 
   const detectedRef = useRef(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
@@ -114,15 +119,31 @@ export default function CameraScanner({
 
   const setWebViewTransparentForNativeScan = (enable: boolean) => {
     if (!isNative) return;
+    const root = document.getElementById("root") as HTMLElement | null;
     if (enable) {
-      if (!previousBodyBgRef.current) {
-        previousBodyBgRef.current = document.body.style.background || "";
+      if (!savedStylesRef.current) {
+        savedStylesRef.current = {
+          htmlBg: document.documentElement.style.backgroundColor,
+          bodyBg: document.body.style.backgroundColor,
+          rootBg: root?.style.backgroundColor ?? "",
+        };
       }
-      document.body.style.background = "transparent";
-      document.documentElement.style.background = "transparent";
+      document.documentElement.classList.add("mlkit-barcode-scanning-active");
+      document.body.classList.add("mlkit-barcode-scanning-active");
+      document.documentElement.style.backgroundColor = "transparent";
+      document.body.style.backgroundColor = "transparent";
+      if (root) root.style.backgroundColor = "transparent";
+      setNativeOverlayActive(true);
     } else {
-      document.body.style.background = previousBodyBgRef.current;
-      document.documentElement.style.background = "";
+      document.documentElement.classList.remove("mlkit-barcode-scanning-active");
+      document.body.classList.remove("mlkit-barcode-scanning-active");
+      if (savedStylesRef.current) {
+        document.documentElement.style.backgroundColor = savedStylesRef.current.htmlBg;
+        document.body.style.backgroundColor = savedStylesRef.current.bodyBg;
+        if (root) root.style.backgroundColor = savedStylesRef.current.rootBg;
+        savedStylesRef.current = null;
+      }
+      setNativeOverlayActive(false);
     }
   };
 
@@ -313,92 +334,7 @@ export default function CameraScanner({
     focusRetryTimersRef.current.push(retry1, retry2);
   };
 
-  const startNativeMlKitScanner = async (
-    requestedFacing: FacingMode,
-    generation: number,
-  ) => {
-    try {
-      const perm = await BarcodeScanner.requestPermissions();
-      if (perm.camera !== "granted" && perm.camera !== "limited") {
-        setError("يرجى السماح بالوصول إلى الكاميرا من إعدادات التطبيق.");
-        return;
-      }
-
-      // التحقق من توفر Google Barcode Scanner Module على أجهزة أندرويد
-      try {
-        const availability = await BarcodeScanner.isGoogleBarcodeScannerModuleAvailable();
-        if (!availability.available) {
-          showStatus("جارٍ تجهيز محرك المسح السريع...");
-          await BarcodeScanner.installGoogleBarcodeScannerModule();
-        }
-      } catch {
-        // بعض الأجهزة لا تحتاج تثبيتاً منفصلاً أو لا تدعم الفحص
-      }
-
-      if (!mountedRef.current || generation !== generationRef.current) return;
-
-      try {
-        const torchCheck = await Torch.isAvailable();
-        setTorchAvailable(
-          Boolean((torchCheck as unknown as { available?: boolean })?.available ?? torchCheck),
-        );
-      } catch {
-        setTorchAvailable(true);
-      }
-
-      setWebViewTransparentForNativeScan(true);
-      nativeActiveRef.current = true;
-      setScanning(true);
-
-      const listener = await BarcodeScanner.addListener("barcodesScanned", (event) => {
-        if (!mountedRef.current || generation !== generationRef.current) return;
-        const barcodes: Barcode[] = event.barcodes ?? [];
-        for (const item of barcodes) {
-          const raw = item.rawValue || item.displayValue;
-          if (!raw) continue;
-          const res = handleDecodedCode(raw, "camera");
-          if (res === "unknown" || (!continuous && res === "accepted")) {
-            break;
-          }
-        }
-      });
-      nativeListenerRef.current = listener;
-
-      await BarcodeScanner.startScan({
-        formats: RETAIL_BARCODE_FORMATS,
-        lensFacing: requestedFacing === "user" ? LensFacing.Front : LensFacing.Back,
-      });
-    } catch (cause) {
-      await stopNativeScanner();
-      if (mountedRef.current && generation === generationRef.current) {
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "تعذّر تشغيل الماسح الأصلي للكاميرا.",
-        );
-      }
-    }
-  };
-
-  const startScanner = async (requestedFacing: FacingMode = facingMode) => {
-    const requestId = ++startRequestRef.current;
-    setError(null);
-    setScanning(false);
-    setTorchEnabled(false);
-    setProcessingImage(false);
-
-    await stopScanner();
-    if (!mountedRef.current || requestId !== startRequestRef.current) return;
-
-    const generation = ++generationRef.current;
-    detectedRef.current = false;
-    setUnknownBarcode(null);
-
-    if (isNative) {
-      await startNativeMlKitScanner(requestedFacing, generation);
-      return;
-    }
-
+  const startWebScanner = async (requestedFacing: FacingMode, generation: number) => {
     const scanner = new Html5Qrcode(SCANNER_ID, {
       verbose: false,
       experimentalFeatures: { useBarCodeDetectorIfSupported: true },
@@ -485,7 +421,7 @@ export default function CameraScanner({
         message.includes("allowed") ||
         message.includes("denied")
       ) {
-        setError("يرجى السماح بالوصول إلى الكاميرا من إعدادات المتصفح.");
+        setError("يرجى السماح بالوصول إلى الكاميرا من إعدادات الجهاز.");
       } else if (message.includes("device") || message.includes("found")) {
         setError("لا توجد كاميرا متاحة على هذا الجهاز.");
       } else {
@@ -494,6 +430,103 @@ export default function CameraScanner({
     } finally {
       if (scannerStartRef.current === startAttempt) scannerStartRef.current = null;
     }
+  };
+
+  const startNativeMlKitScanner = async (
+    requestedFacing: FacingMode,
+    generation: number,
+  ) => {
+    try {
+      const supported = await BarcodeScanner.isSupported();
+      if (!supported.supported) {
+        await startWebScanner(requestedFacing, generation);
+        return;
+      }
+
+      const perm = await BarcodeScanner.requestPermissions();
+      if (perm.camera !== "granted" && perm.camera !== "limited") {
+        setError("يرجى السماح بالوصول إلى الكاميرا من إعدادات التطبيق.");
+        return;
+      }
+
+      try {
+        const availability = await BarcodeScanner.isGoogleBarcodeScannerModuleAvailable();
+        if (!availability.available) {
+          showStatus("جارٍ تجهيز محرك المسح السريع...");
+          await BarcodeScanner.installGoogleBarcodeScannerModule();
+        }
+      } catch {
+        // ignore
+      }
+
+      if (!mountedRef.current || generation !== generationRef.current) return;
+
+      try {
+        const torchCheck = await Torch.isAvailable();
+        setTorchAvailable(
+          Boolean((torchCheck as unknown as { available?: boolean })?.available ?? torchCheck),
+        );
+      } catch {
+        setTorchAvailable(true);
+      }
+
+      const listener = await BarcodeScanner.addListener("barcodesScanned", (event) => {
+        if (!mountedRef.current || generation !== generationRef.current) return;
+        const barcodes: Barcode[] = event.barcodes ?? [];
+        for (const item of barcodes) {
+          const raw = item.rawValue || item.displayValue;
+          if (!raw) continue;
+          const res = handleDecodedCode(raw, "camera");
+          if (res === "unknown" || (!continuous && res === "accepted")) {
+            break;
+          }
+        }
+      });
+      nativeListenerRef.current = listener;
+
+      setWebViewTransparentForNativeScan(true);
+      nativeActiveRef.current = true;
+
+      await BarcodeScanner.startScan({
+        formats: RETAIL_BARCODE_FORMATS,
+        lensFacing: requestedFacing === "user" ? LensFacing.Front : LensFacing.Back,
+      });
+
+      if (mountedRef.current && generation === generationRef.current) {
+        setScanning(true);
+      }
+    } catch (cause) {
+      await stopNativeScanner();
+      if (!mountedRef.current || generation !== generationRef.current) return;
+      // Fallback to WebView camera if native ML Kit fails to open preview
+      await startWebScanner(requestedFacing, generation);
+      if (!scannerRef.current && cause instanceof Error) {
+        setError(cause.message || "تعذّر تشغيل الماسح الأصلي للكاميرا.");
+      }
+    }
+  };
+
+  const startScanner = async (requestedFacing: FacingMode = facingMode) => {
+    const requestId = ++startRequestRef.current;
+    setError(null);
+    setScanning(false);
+    setNativeOverlayActive(false);
+    setTorchEnabled(false);
+    setProcessingImage(false);
+
+    await stopScanner();
+    if (!mountedRef.current || requestId !== startRequestRef.current) return;
+
+    const generation = ++generationRef.current;
+    detectedRef.current = false;
+    setUnknownBarcode(null);
+
+    if (isNative) {
+      await startNativeMlKitScanner(requestedFacing, generation);
+      return;
+    }
+
+    await startWebScanner(requestedFacing, generation);
   };
 
   useEffect(() => {
@@ -618,12 +651,14 @@ export default function CameraScanner({
   };
 
   const hasBottomPanel = Boolean(bottomPanel);
+  const showTransparentCamera = nativeOverlayActive && scanning && !error && !processingImage;
 
   return (
     <div
       className={`fixed inset-0 z-[90] flex flex-col overflow-hidden ${
-        isNative && scanning && !error && !processingImage ? "bg-transparent" : "bg-black"
+        showTransparentCamera ? "bg-transparent" : "bg-black"
       }`}
+      data-native-scanning={showTransparentCamera ? "true" : "false"}
       style={{ direction: "rtl", paddingBottom: "env(safe-area-inset-bottom)" }}
       data-testid="overlay-camera-scanner"
     >
@@ -645,13 +680,13 @@ export default function CameraScanner({
 
       <section
         className={`relative min-h-0 flex-1 shrink-0 overflow-hidden ${
-          isNative && scanning && !error && !processingImage ? "bg-transparent" : "bg-black"
+          showTransparentCamera ? "bg-transparent" : "bg-black"
         }`}
         style={hasBottomPanel ? { height: "28%", flex: "none" } : undefined}
         aria-label="منطقة الكاميرا"
         data-testid="region-scanner-camera"
       >
-        <div id={SCANNER_ID} className="h-full w-full" />
+        <div id={SCANNER_ID} className="h-full w-full bg-transparent" />
 
         <div className="absolute inset-x-3 top-3 z-30 flex items-center justify-between">
           <div className="flex gap-2">
@@ -833,6 +868,17 @@ export default function CameraScanner({
       )}
 
       <style>{`
+        html.mlkit-barcode-scanning-active,
+        body.mlkit-barcode-scanning-active,
+        body.mlkit-barcode-scanning-active #root {
+          background: transparent !important;
+          background-color: transparent !important;
+        }
+        [data-native-scanning="true"],
+        [data-native-scanning="true"] [data-testid="region-scanner-camera"] {
+          background: transparent !important;
+          background-color: transparent !important;
+        }
         #${SCANNER_ID} { width: 100% !important; height: 100% !important; }
         #${SCANNER_ID} video {
           width: 100% !important;
