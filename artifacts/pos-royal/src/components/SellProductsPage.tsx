@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from "react";
-import { ChevronDown, Layers, Minus, Plus, Search, ShoppingBag, X } from "lucide-react";
+import { ChevronDown, Layers, Minus, Plus, Search, ShoppingBag, Star, X } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
 import type { CatalogCategory, Product, ProductVariant } from "../types";
@@ -51,6 +51,14 @@ function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+function sortCategories(categories: CatalogCategory[]): CatalogCategory[] {
+  return [...categories].sort((a, b) => {
+    const favA = a.isFavorite ? 1 : 0;
+    const favB = b.isFavorite ? 1 : 0;
+    return favB - favA;
+  });
+}
+
 interface WeightedTarget {
   productId: string;
   variantId?: string;
@@ -69,6 +77,8 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
   const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [weightedTarget, setWeightedTarget] = useState<WeightedTarget | null>(null);
+
+  const sortedCategories = useMemo(() => sortCategories(categories), [categories]);
 
   const cartQty = useMemo(() => {
     const map = new Map<string, number>();
@@ -185,18 +195,26 @@ export default function SellProductsPage({ categories, onOpenSales }: SellProduc
         >
           الكل
         </button>
-        {categories.map((cat) => (
+        {sortedCategories.map((cat) => (
           <button
             key={cat.id}
             type="button"
             onClick={() => setSelectedCatId(cat.id)}
-            className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all ${
+            className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all flex items-center gap-1 ${
               selectedCatId === cat.id
                 ? "gold-gradient text-black"
                 : "border border-white/10 bg-white/5 text-muted-foreground"
             }`}
           >
-            {cat.icon} {cat.name}
+            {cat.isFavorite && (
+              <Star
+                size={11}
+                className={selectedCatId === cat.id ? "fill-black text-black" : "fill-gold text-gold"}
+              />
+            )}
+            <span>
+              {cat.icon} {cat.name}
+            </span>
           </button>
         ))}
       </div>
