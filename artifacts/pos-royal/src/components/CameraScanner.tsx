@@ -20,6 +20,7 @@ interface CameraScannerProps {
 
 type FacingMode = "environment" | "user";
 type DecodeSource = "camera" | "manual" | "image";
+type ScannerStartAttempt = { scanner: Html5Qrcode; promise: Promise<unknown> };
 
 const SCANNER_ID = "royal-pos-scanner";
 const DUPLICATE_COOLDOWN_MS = 1500;
@@ -46,14 +47,17 @@ export default function CameraScanner({
   const [processingImage, setProcessingImage] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
 
-  const scannerRef = useRef<Html5Qrcode | null>(null);
   const detectedRef = useRef(false);
+  const scannerRef = useRef<Html5Qrcode | null>(null);
+  const scannerStartRef = useRef<ScannerStartAttempt | null>(null);
+  const stopPromiseRef = useRef<Promise<void> | null>(null);
+  const generationRef = useRef(0);
+  const startRequestRef = useRef(0);
+  const mountedRef = useRef(false);
   const lastAcceptedAtRef = useRef(new Map<string, number>());
   const messageTimeoutRef = useRef<number | null>(null);
+  const focusRetryTimersRef = useRef<number[]>([]);
   const imageInputRef = useRef<HTMLInputElement>(null);
-  const mountedRef = useRef(true);
-  const generationRef = useRef(0);
-
   const callbacksRef = useRef({
     onDetected,
     onPreview,
@@ -69,49 +73,76 @@ export default function CameraScanner({
     onPlayFeedbackSound,
   };
 
+  const clearFocusRetryTimers = () => {
+    for (const timer of focusRetryTimersRef.current) {
+      window.clearTimeout(timer);
+    }
+    focusRetryTimersRef.current = [];
+  };
+
   const showStatus = (message: string) => {
     setStatusMessage(message);
-    if (messageTimeoutRef.current !== null) {
-      window.clearTimeout(messageTimeoutRef.current);
-    }
+    if (messageTimeoutRef.current !== null) window.clearTimeout(messageTimeoutRef.current);
     messageTimeoutRef.current = window.setTimeout(() => {
       messageTimeoutRef.current = null;
       setStatusMessage("");
     }, 1800);
   };
 
-  const getVideoTrack = () => {
-    const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
-    return (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
-  };
-
   const disableNativeTorchSilently = () => {
     if (Capacitor.isNativePlatform()) {
-      void Torch.disable().catch(() => {});
+      void Torch.disable().catch(() => {
+        // ignore
+      });
+    }
+  };
+
+  const disposeScanner = async (scanner: Html5Qrcode) => {
+    try {
+      await scanner.stop();
+    } catch {
+      // A scanner that is still waiting for permission or already stopped has
+      // no active camera track to stop; clear() below still releases its DOM.
+    }
+    try {
+      scanner.clear();
+    } catch {
+      // The element may already have been cleared by a concurrent cleanup.
     }
   };
 
   const stopScanner = async () => {
     generationRef.current += 1;
+    clearFocusRetryTimers();
     if (mountedRef.current) {
       setScanning(false);
       setTorchEnabled(false);
     }
     disableNativeTorchSilently();
-
+    if (stopPromiseRef.current) {
+      await stopPromiseRef.current;
+      return;
+    }
     const scanner = scannerRef.current;
     scannerRef.current = null;
     if (!scanner) return;
 
+    const startAttempt = scannerStartRef.current;
+    const stopping = (async () => {
+      if (startAttempt?.scanner === scanner) {
+        try {
+          await startAttempt.promise;
+        } catch {
+          // Failed startup is still safe to dispose after its promise settles.
+        }
+      }
+      await disposeScanner(scanner);
+    })();
+    stopPromiseRef.current = stopping;
     try {
-      await scanner.stop();
-    } catch {
-      // already stopped / still starting
-    }
-    try {
-      scanner.clear();
-    } catch {
-      // ignore
+      await stopping;
+    } finally {
+      if (stopPromiseRef.current === stopping) stopPromiseRef.current = null;
     }
   };
 
@@ -119,25 +150,25 @@ export default function CameraScanner({
     code: string,
     source: DecodeSource,
   ): "accepted" | "unknown" | "duplicate" => {
-    const normalized = code.trim();
-    if (!normalized) return "duplicate";
+    const normalizedCode = code.trim();
+    if (!normalizedCode) return "duplicate";
     if (!continuous && detectedRef.current) return "duplicate";
 
-    const known = callbacksRef.current.isBarcodeKnown?.(normalized);
+    const known = callbacksRef.current.isBarcodeKnown?.(normalizedCode);
     if (known === false) {
       detectedRef.current = true;
       callbacksRef.current.onPlayFeedbackSound?.("new");
-      callbacksRef.current.onPreview?.(normalized);
-      setUnknownBarcode(normalized);
+      callbacksRef.current.onPreview?.(normalizedCode);
+      setUnknownBarcode(normalizedCode);
       void stopScanner();
       return "unknown";
     }
 
     if (continuous && source === "camera") {
       const now = Date.now();
-      const last = lastAcceptedAtRef.current.get(normalized) ?? 0;
-      if (now - last < DUPLICATE_COOLDOWN_MS) return "duplicate";
-      lastAcceptedAtRef.current.set(normalized, now);
+      const lastAcceptedAt = lastAcceptedAtRef.current.get(normalizedCode) ?? 0;
+      if (now - lastAcceptedAt < DUPLICATE_COOLDOWN_MS) return "duplicate";
+      lastAcceptedAtRef.current.set(normalizedCode, now);
       if (lastAcceptedAtRef.current.size > 80) {
         const oldest = lastAcceptedAtRef.current.keys().next().value;
         if (oldest) lastAcceptedAtRef.current.delete(oldest);
@@ -145,22 +176,22 @@ export default function CameraScanner({
       try {
         if (typeof navigator.vibrate === "function") navigator.vibrate(35);
       } catch {
-        // ignore
+        // Vibration is an optional device capability.
       }
     } else if (!continuous) {
       detectedRef.current = true;
       void stopScanner();
     }
 
-    callbacksRef.current.onPreview?.(normalized);
-    callbacksRef.current.onDetected(normalized);
+    callbacksRef.current.onPreview?.(normalizedCode);
+    callbacksRef.current.onDetected(normalizedCode);
     showStatus(continuous ? "تمت الإضافة إلى قائمة المسح" : "تم التقاط الباركود");
     return "accepted";
   };
 
-  const configureVideoTrack = async () => {
-    const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
+  const configureVideoTrack = async (video: HTMLVideoElement | null, generation: number) => {
     if (video) {
+      // Ensure inline playback inside Android WebView / Capacitor.
       video.setAttribute("playsinline", "true");
       video.setAttribute("webkit-playsinline", "true");
       video.muted = true;
@@ -193,33 +224,66 @@ export default function CameraScanner({
     }
     setTorchAvailable(Boolean(capabilities?.torch) || nativeTorchSupported);
 
-    const advanced: Record<string, unknown>[] = [{ focusMode: "continuous" }];
-    const zoomCaps = capabilities?.zoom;
-    if (
-      zoomCaps &&
-      typeof zoomCaps.min === "number" &&
-      typeof zoomCaps.max === "number" &&
-      zoomCaps.max > zoomCaps.min
-    ) {
-      advanced.push({ zoom: Math.min(zoomCaps.max, Math.max(1.5, zoomCaps.min)) });
-    }
-    try {
-      await track.applyConstraints({
-        advanced: advanced as unknown as MediaTrackConstraintSet[],
-      });
-    } catch {
-      // unsupported constraint — expected on some devices
-    }
+    const applyAutoFocusAndZoom = async () => {
+      if (!mountedRef.current || generation !== generationRef.current) return;
+
+      // 1) Continuous autofocus (best effort).
+      try {
+        await track.applyConstraints({
+          advanced: [
+            { focusMode: "continuous" } as unknown as MediaTrackConstraintSet,
+          ],
+        });
+      } catch {
+        try {
+          await track.applyConstraints({
+            focusMode: "continuous",
+          } as unknown as MediaTrackConstraints);
+        } catch {
+          // Device doesn't support continuous focus
+        }
+      }
+
+      // 2) Automatic zoom-in when the camera exposes zoom capability.
+      try {
+        const zoomCaps = capabilities?.zoom;
+        if (
+          zoomCaps &&
+          typeof zoomCaps.min === "number" &&
+          typeof zoomCaps.max === "number" &&
+          zoomCaps.max > zoomCaps.min
+        ) {
+          const minZoom = Math.max(1, zoomCaps.min);
+          const autoZoom = Math.min(zoomCaps.max, Math.max(minZoom, 1.5));
+          await track.applyConstraints({
+            advanced: [{ zoom: autoZoom } as unknown as MediaTrackConstraintSet],
+          });
+        }
+      } catch {
+        // Device doesn't support programmatic zoom
+      }
+    };
+
+    await applyAutoFocusAndZoom();
+
+    const retry1 = window.setTimeout(() => {
+      void applyAutoFocusAndZoom();
+    }, 350);
+    const retry2 = window.setTimeout(() => {
+      void applyAutoFocusAndZoom();
+    }, 900);
+    focusRetryTimersRef.current.push(retry1, retry2);
   };
 
   const startScanner = async (requestedFacing: FacingMode = facingMode) => {
+    const requestId = ++startRequestRef.current;
     setError(null);
     setScanning(false);
     setTorchEnabled(false);
     setProcessingImage(false);
 
     await stopScanner();
-    if (!mountedRef.current) return;
+    if (!mountedRef.current || requestId !== startRequestRef.current) return;
 
     const generation = ++generationRef.current;
     detectedRef.current = false;
@@ -231,8 +295,32 @@ export default function CameraScanner({
     });
     scannerRef.current = scanner;
 
+    const originalPlay = HTMLMediaElement.prototype.play;
+    const cameraPlayRequests: Promise<void>[] = [];
+    const monitoredPlay: typeof originalPlay = function (this: HTMLMediaElement) {
+      const playRequest = originalPlay.call(this);
+      if (this instanceof HTMLVideoElement && this.closest(`#${SCANNER_ID}`)) {
+        const trackedRequest = playRequest.then(
+          () => undefined,
+          (cause: unknown) => {
+            throw cause;
+          },
+        );
+        void trackedRequest.catch(() => undefined);
+        cameraPlayRequests.push(trackedRequest);
+      }
+      return playRequest;
+    };
+    HTMLMediaElement.prototype.play = monitoredPlay;
+    const restorePlayMethod = () => {
+      if (HTMLMediaElement.prototype.play === monitoredPlay) {
+        HTMLMediaElement.prototype.play = originalPlay;
+      }
+    };
+
+    let startPromise: Promise<null>;
     try {
-      await scanner.start(
+      startPromise = scanner.start(
         { facingMode: requestedFacing },
         {
           fps: 20,
@@ -244,21 +332,43 @@ export default function CameraScanner({
         },
         () => {},
       );
-
-      if (!mountedRef.current || generation !== generationRef.current) return;
-
-      setScanning(true);
-      await configureVideoTrack();
     } catch (cause) {
+      restorePlayMethod();
+      scannerRef.current = null;
+      await disposeScanner(scanner);
+      if (mountedRef.current && generation === generationRef.current) {
+        setError(cause instanceof Error ? cause.message : "تعذّر تشغيل الكاميرا.");
+      }
+      return;
+    }
+
+    const readyPromise = startPromise
+      .then(
+        async () => {
+          await Promise.all(cameraPlayRequests);
+        },
+        async (cause: unknown) => {
+          await Promise.allSettled(cameraPlayRequests);
+          throw cause;
+        },
+      )
+      .finally(restorePlayMethod);
+    const startAttempt = { scanner, promise: readyPromise };
+    scannerStartRef.current = startAttempt;
+
+    try {
+      await readyPromise;
+      if (!mountedRef.current || generation !== generationRef.current) {
+        if (scannerRef.current === scanner) scannerRef.current = null;
+        return;
+      }
+      setScanning(true);
+      const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
+      await configureVideoTrack(video, generation);
+    } catch (cause: unknown) {
       if (scannerRef.current === scanner) scannerRef.current = null;
       if (!mountedRef.current || generation !== generationRef.current) return;
-
-      try {
-        await scanner.clear();
-      } catch {
-        // ignore
-      }
-
+      await disposeScanner(scanner);
       const message = cause instanceof Error ? cause.message.toLowerCase() : "";
       if (
         message.includes("permission") ||
@@ -271,25 +381,29 @@ export default function CameraScanner({
       } else {
         setError("تعذّر تشغيل الكاميرا. تحقق من الإذن ثم أعد المحاولة.");
       }
+    } finally {
+      if (scannerStartRef.current === startAttempt) scannerStartRef.current = null;
     }
   };
 
   useEffect(() => {
     mountedRef.current = true;
-    const t = window.setTimeout(() => void startScanner("environment"), 0);
+    const startupTimer = window.setTimeout(() => {
+      void startScanner("environment");
+    }, 0);
     return () => {
-      window.clearTimeout(t);
+      window.clearTimeout(startupTimer);
       mountedRef.current = false;
-      if (messageTimeoutRef.current !== null) {
-        window.clearTimeout(messageTimeoutRef.current);
-      }
+      startRequestRef.current += 1;
+      clearFocusRetryTimers();
+      if (messageTimeoutRef.current !== null) window.clearTimeout(messageTimeoutRef.current);
       disableNativeTorchSilently();
       void stopScanner();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleClose = async () => {
+    startRequestRef.current += 1;
     disableNativeTorchSilently();
     await stopScanner();
     onClose();
@@ -305,7 +419,6 @@ export default function CameraScanner({
   const toggleTorch = async () => {
     const next = !torchEnabled;
 
-    // 1) مسار الفلاش الأصلي (Capacitor)
     if (Capacitor.isNativePlatform()) {
       try {
         if (next) await Torch.enable();
@@ -314,12 +427,18 @@ export default function CameraScanner({
         setTorchAvailable(true);
         return;
       } catch {
-        // نجرب مسار الفيديو
+        // fallback below
       }
     }
 
-    // 2) مسار الفيديو
-    const track = getVideoTrack();
+    const scanner = scannerRef.current;
+    if (!scanner || !scanning) {
+      showStatus("الفلاش غير متاح في هذه الكاميرا.");
+      return;
+    }
+
+    const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
+    const track = (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
     if (track) {
       try {
         await track.applyConstraints({
@@ -329,13 +448,20 @@ export default function CameraScanner({
         setTorchAvailable(true);
         return;
       } catch {
-        // ignore
+        // fallback below
       }
     }
 
-    setTorchAvailable(false);
-    setTorchEnabled(false);
-    showStatus("لا يدعم هذا الجهاز تشغيل الفلاش.");
+    try {
+      await scanner.applyVideoConstraints({
+        advanced: [{ torch: next } as unknown as MediaTrackConstraintSet],
+      });
+      setTorchEnabled(next);
+    } catch {
+      setTorchAvailable(false);
+      setTorchEnabled(false);
+      showStatus("لا يدعم هذا الجهاز تشغيل الفلاش.");
+    }
   };
 
   const switchCamera = async () => {
@@ -379,9 +505,7 @@ export default function CameraScanner({
       }
       if (mountedRef.current) {
         setProcessingImage(false);
-        if (resumeCamera && generation === generationRef.current) {
-          void startScanner(facingMode);
-        }
+        if (resumeCamera && generation === generationRef.current) void startScanner(facingMode);
       }
     }
   };
