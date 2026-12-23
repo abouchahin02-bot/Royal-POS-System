@@ -533,7 +533,9 @@ function BranchWorkspace({
       <BottomNav
         activeView={activeView}
         onNavigate={setActiveView}
-        onOpenScanner={() => setSalesScannerOpen(true)}
+       onOpenScanner={() => setSalesScannerOpen(true)}
+       onCloseScanner={() => setSalesScannerOpen(false)}
+        scannerOpen={salesScannerOpen}
       />
     </div>
   );
