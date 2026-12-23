@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Capacitor } from "@capacitor/core";
 import { Torch } from "@capawesome/capacitor-torch";
+import {
+  BarcodeFormat,
+  BarcodeScanner,
+  LensFacing,
+  type Barcode,
+} from "@capacitor-mlkit/barcode-scanning";
 import { CameraOff, Image, ScanBarcode, SwitchCamera, X, Zap } from "lucide-react";
 import { Html5Qrcode } from "html5-qrcode";
 import UnknownBarcodeDialog from "./UnknownBarcodeDialog";
@@ -25,6 +31,17 @@ type ScannerStartAttempt = { scanner: Html5Qrcode; promise: Promise<unknown> };
 const SCANNER_ID = "royal-pos-scanner";
 const DUPLICATE_COOLDOWN_MS = 1500;
 
+const RETAIL_BARCODE_FORMATS: BarcodeFormat[] = [
+  BarcodeFormat.Ean13,
+  BarcodeFormat.Ean8,
+  BarcodeFormat.UpcA,
+  BarcodeFormat.UpcE,
+  BarcodeFormat.Code128,
+  BarcodeFormat.Code39,
+  BarcodeFormat.Codabar,
+  BarcodeFormat.Itf,
+];
+
 export default function CameraScanner({
   onDetected,
   onClose,
@@ -47,6 +64,11 @@ export default function CameraScanner({
   const [processingImage, setProcessingImage] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
 
+  const isNative = Capacitor.isNativePlatform();
+  const nativeActiveRef = useRef(false);
+  const nativeListenerRef = useRef<{ remove: () => Promise<void> } | null>(null);
+  const previousBodyBgRef = useRef<string>("");
+
   const detectedRef = useRef(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const scannerStartRef = useRef<ScannerStartAttempt | null>(null);
@@ -58,6 +80,7 @@ export default function CameraScanner({
   const messageTimeoutRef = useRef<number | null>(null);
   const focusRetryTimersRef = useRef<number[]>([]);
   const imageInputRef = useRef<HTMLInputElement>(null);
+
   const callbacksRef = useRef({
     onDetected,
     onPreview,
@@ -89,25 +112,59 @@ export default function CameraScanner({
     }, 1800);
   };
 
-  const disableNativeTorchSilently = () => {
-    if (Capacitor.isNativePlatform()) {
-      void Torch.disable().catch(() => {
-        // ignore
-      });
+  const setWebViewTransparentForNativeScan = (enable: boolean) => {
+    if (!isNative) return;
+    if (enable) {
+      if (!previousBodyBgRef.current) {
+        previousBodyBgRef.current = document.body.style.background || "";
+      }
+      document.body.style.background = "transparent";
+      document.documentElement.style.background = "transparent";
+    } else {
+      document.body.style.background = previousBodyBgRef.current;
+      document.documentElement.style.background = "";
     }
+  };
+
+  const disableNativeTorchSilently = () => {
+    if (isNative) {
+      void Torch.disable().catch(() => {});
+    }
+  };
+
+  const stopNativeScanner = async () => {
+    nativeActiveRef.current = false;
+    if (nativeListenerRef.current) {
+      try {
+        await nativeListenerRef.current.remove();
+      } catch {
+        // ignore
+      }
+      nativeListenerRef.current = null;
+    }
+    try {
+      await BarcodeScanner.removeAllListeners();
+    } catch {
+      // ignore
+    }
+    try {
+      await BarcodeScanner.stopScan();
+    } catch {
+      // ignore
+    }
+    setWebViewTransparentForNativeScan(false);
   };
 
   const disposeScanner = async (scanner: Html5Qrcode) => {
     try {
       await scanner.stop();
     } catch {
-      // A scanner that is still waiting for permission or already stopped has
-      // no active camera track to stop; clear() below still releases its DOM.
+      // ignore
     }
     try {
       scanner.clear();
     } catch {
-      // The element may already have been cleared by a concurrent cleanup.
+      // ignore
     }
   };
 
@@ -119,6 +176,12 @@ export default function CameraScanner({
       setTorchEnabled(false);
     }
     disableNativeTorchSilently();
+
+    if (isNative) {
+      await stopNativeScanner();
+      return;
+    }
+
     if (stopPromiseRef.current) {
       await stopPromiseRef.current;
       return;
@@ -133,7 +196,7 @@ export default function CameraScanner({
         try {
           await startAttempt.promise;
         } catch {
-          // Failed startup is still safe to dispose after its promise settles.
+          // ignore
         }
       }
       await disposeScanner(scanner);
@@ -176,7 +239,7 @@ export default function CameraScanner({
       try {
         if (typeof navigator.vibrate === "function") navigator.vibrate(35);
       } catch {
-        // Vibration is an optional device capability.
+        // ignore
       }
     } else if (!continuous) {
       detectedRef.current = true;
@@ -191,7 +254,6 @@ export default function CameraScanner({
 
   const configureVideoTrack = async (video: HTMLVideoElement | null, generation: number) => {
     if (video) {
-      // Ensure inline playback inside Android WebView / Capacitor.
       video.setAttribute("playsinline", "true");
       video.setAttribute("webkit-playsinline", "true");
       video.muted = true;
@@ -200,10 +262,7 @@ export default function CameraScanner({
     if (!track) return;
 
     let capabilities:
-      | {
-          torch?: boolean;
-          zoom?: { min?: number; max?: number; step?: number };
-        }
+      | { torch?: boolean; zoom?: { min?: number; max?: number; step?: number } }
       | undefined;
     try {
       capabilities = track.getCapabilities?.() as unknown as typeof capabilities;
@@ -211,29 +270,13 @@ export default function CameraScanner({
       capabilities = undefined;
     }
 
-    // torchAvailable: نعتبره متاحاً إذا إما أعلنت الكاميرا ذلك أو كان التطبيق أصلياً (عبر Torch plugin)
-    let nativeTorchSupported = false;
-    if (Capacitor.isNativePlatform()) {
-      try {
-        const check = await Torch.isAvailable();
-        nativeTorchSupported = Boolean(
-          (check as unknown as { available?: boolean })?.available ?? check,
-        );
-      } catch {
-        nativeTorchSupported = true; // نحاول على أي حال عند الضغط
-      }
-    }
-    setTorchAvailable(Boolean(capabilities?.torch) || nativeTorchSupported);
+    setTorchAvailable(Boolean(capabilities?.torch));
 
     const applyAutoFocusAndZoom = async () => {
       if (!mountedRef.current || generation !== generationRef.current) return;
-
-      // 1) Continuous autofocus (best effort).
       try {
         await track.applyConstraints({
-          advanced: [
-            { focusMode: "continuous" } as unknown as MediaTrackConstraintSet,
-          ],
+          advanced: [{ focusMode: "continuous" } as unknown as MediaTrackConstraintSet],
         });
       } catch {
         try {
@@ -241,11 +284,10 @@ export default function CameraScanner({
             focusMode: "continuous",
           } as unknown as MediaTrackConstraints);
         } catch {
-          // Device doesn't support continuous focus
+          // ignore
         }
       }
 
-      // 2) Automatic zoom-in when the camera exposes zoom capability.
       try {
         const zoomCaps = capabilities?.zoom;
         if (
@@ -261,21 +303,81 @@ export default function CameraScanner({
           });
         }
       } catch {
-        // Device doesn't support programmatic zoom
+        // ignore
       }
     };
 
     await applyAutoFocusAndZoom();
-
-    // Some Android WebViews only accept focus constraints after the stream is
-    // fully active; retry a couple of times shortly after startup.
-    const retry1 = window.setTimeout(() => {
-      void applyAutoFocusAndZoom();
-    }, 350);
-    const retry2 = window.setTimeout(() => {
-      void applyAutoFocusAndZoom();
-    }, 900);
+    const retry1 = window.setTimeout(() => void applyAutoFocusAndZoom(), 350);
+    const retry2 = window.setTimeout(() => void applyAutoFocusAndZoom(), 900);
     focusRetryTimersRef.current.push(retry1, retry2);
+  };
+
+  const startNativeMlKitScanner = async (
+    requestedFacing: FacingMode,
+    generation: number,
+  ) => {
+    try {
+      const perm = await BarcodeScanner.requestPermissions();
+      if (perm.camera !== "granted" && perm.camera !== "limited") {
+        setError("يرجى السماح بالوصول إلى الكاميرا من إعدادات التطبيق.");
+        return;
+      }
+
+      // التحقق من توفر Google Barcode Scanner Module على أجهزة أندرويد
+      try {
+        const availability = await BarcodeScanner.isGoogleBarcodeScannerModuleAvailable();
+        if (!availability.available) {
+          showStatus("جارٍ تجهيز محرك المسح السريع...");
+          await BarcodeScanner.installGoogleBarcodeScannerModule();
+        }
+      } catch {
+        // بعض الأجهزة لا تحتاج تثبيتاً منفصلاً أو لا تدعم الفحص
+      }
+
+      if (!mountedRef.current || generation !== generationRef.current) return;
+
+      try {
+        const torchCheck = await Torch.isAvailable();
+        setTorchAvailable(
+          Boolean((torchCheck as unknown as { available?: boolean })?.available ?? torchCheck),
+        );
+      } catch {
+        setTorchAvailable(true);
+      }
+
+      setWebViewTransparentForNativeScan(true);
+      nativeActiveRef.current = true;
+      setScanning(true);
+
+      const listener = await BarcodeScanner.addListener("barcodesScanned", (event) => {
+        if (!mountedRef.current || generation !== generationRef.current) return;
+        const barcodes: Barcode[] = event.barcodes ?? [];
+        for (const item of barcodes) {
+          const raw = item.rawValue || item.displayValue;
+          if (!raw) continue;
+          const res = handleDecodedCode(raw, "camera");
+          if (res === "unknown" || (!continuous && res === "accepted")) {
+            break;
+          }
+        }
+      });
+      nativeListenerRef.current = listener;
+
+      await BarcodeScanner.startScan({
+        formats: RETAIL_BARCODE_FORMATS,
+        lensFacing: requestedFacing === "user" ? LensFacing.Front : LensFacing.Back,
+      });
+    } catch (cause) {
+      await stopNativeScanner();
+      if (mountedRef.current && generation === generationRef.current) {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "تعذّر تشغيل الماسح الأصلي للكاميرا.",
+        );
+      }
+    }
   };
 
   const startScanner = async (requestedFacing: FacingMode = facingMode) => {
@@ -291,6 +393,11 @@ export default function CameraScanner({
     const generation = ++generationRef.current;
     detectedRef.current = false;
     setUnknownBarcode(null);
+
+    if (isNative) {
+      await startNativeMlKitScanner(requestedFacing, generation);
+      return;
+    }
 
     const scanner = new Html5Qrcode(SCANNER_ID, {
       verbose: false,
@@ -326,8 +433,8 @@ export default function CameraScanner({
       startPromise = scanner.start(
         { facingMode: requestedFacing },
         {
-          fps: 20,
-          qrbox: { width: 240, height: 120 },
+          fps: 24,
+          qrbox: { width: 260, height: 120 },
           disableFlip: true,
         },
         (code) => {
@@ -422,8 +529,7 @@ export default function CameraScanner({
   const toggleTorch = async () => {
     const next = !torchEnabled;
 
-    // 1) محاولة الفلاش الأصلي عبر @capawesome/capacitor-torch (أندرويد)
-    if (Capacitor.isNativePlatform()) {
+    if (isNative) {
       try {
         if (next) await Torch.enable();
         else await Torch.disable();
@@ -431,7 +537,8 @@ export default function CameraScanner({
         setTorchAvailable(true);
         return;
       } catch {
-        // نكمل إلى المحاولة عبر مسار الفيديو
+        showStatus("لا يدعم هذا الجهاز تشغيل الفلاش.");
+        return;
       }
     }
 
@@ -441,7 +548,6 @@ export default function CameraScanner({
       return;
     }
 
-    // 2) محاولة عبر مسار الفيديو
     const video = document.querySelector<HTMLVideoElement>(`#${SCANNER_ID} video`);
     const track = (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
     if (track) {
@@ -453,11 +559,10 @@ export default function CameraScanner({
         setTorchAvailable(true);
         return;
       } catch {
-        // نكمل
+        // ignore
       }
     }
 
-    // 3) محاولة عبر html5-qrcode
     try {
       await scanner.applyVideoConstraints({
         advanced: [{ torch: next } as unknown as MediaTrackConstraintSet],
@@ -492,8 +597,6 @@ export default function CameraScanner({
     try {
       const code = await imageScanner.scanFile(file, false);
       if (!mountedRef.current || generation !== generationRef.current) return;
-      scannerRef.current = null;
-      await imageScanner.clear();
       const known = callbacksRef.current.isBarcodeKnown?.(code) !== false;
       const result = handleDecodedCode(code, "image");
       resumeCamera = continuous && known && result === "accepted";
@@ -504,14 +607,12 @@ export default function CameraScanner({
       }
     } finally {
       if (scannerRef.current === imageScanner) scannerRef.current = null;
-      try {
-        await imageScanner.clear();
-      } catch {
-        // ignore
-      }
+      await disposeScanner(imageScanner);
       if (mountedRef.current) {
         setProcessingImage(false);
-        if (resumeCamera && generation === generationRef.current) void startScanner(facingMode);
+        if (resumeCamera && generation === generationRef.current) {
+          void startScanner(facingMode);
+        }
       }
     }
   };
@@ -520,7 +621,9 @@ export default function CameraScanner({
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex flex-col overflow-hidden bg-black"
+      className={`fixed inset-0 z-[90] flex flex-col overflow-hidden ${
+        isNative && scanning && !error && !processingImage ? "bg-transparent" : "bg-black"
+      }`}
       style={{ direction: "rtl", paddingBottom: "env(safe-area-inset-bottom)" }}
       data-testid="overlay-camera-scanner"
     >
@@ -541,7 +644,9 @@ export default function CameraScanner({
       </header>
 
       <section
-        className="relative min-h-0 flex-1 shrink-0 overflow-hidden bg-black"
+        className={`relative min-h-0 flex-1 shrink-0 overflow-hidden ${
+          isNative && scanning && !error && !processingImage ? "bg-transparent" : "bg-black"
+        }`}
         style={hasBottomPanel ? { height: "28%", flex: "none" } : undefined}
         aria-label="منطقة الكاميرا"
         data-testid="region-scanner-camera"
