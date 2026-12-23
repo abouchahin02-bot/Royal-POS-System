@@ -53,7 +53,7 @@ jobs:
           BASE_PATH: './'
         run: |
           pnpm install --no-frozen-lockfile
-          pnpm add @capacitor/core@^6.0.0 @capacitor-mlkit/barcode-scanning@^6.0.0 @capawesome/capacitor-torch@^6.0.0
+          pnpm add @capacitor/core @capawesome/capacitor-torch @capacitor-mlkit/barcode-scanning
           pnpm run build
 
       - name: Inject native print support into web build
@@ -69,7 +69,7 @@ jobs:
       - name: Initialize or sync Capacitor Android
         working-directory: artifacts/pos-royal
         run: |
-          pnpm add -D @capacitor/cli@^6.0.0 @capacitor/android@^6.0.0
+          pnpm add -D @capacitor/core @capacitor/cli @capacitor/android
           if [ ! -f capacitor.config.ts ] && [ ! -f capacitor.config.json ]; then
             if [ -f dist/public/index.html ]; then WEB_DIR=dist/public; else WEB_DIR=dist; fi
             pnpm exec cap init "Royal POS" "com.royalpos.app" --web-dir="$WEB_DIR"
