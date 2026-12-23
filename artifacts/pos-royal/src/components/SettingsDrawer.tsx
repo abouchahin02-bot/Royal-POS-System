@@ -12,7 +12,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
-import type { Branch } from "../types";
+import type { AppSettings, Branch } from "../types";
 import PrinterManagement from "./PrinterManagement";
 
 interface SettingsDrawerProps {
@@ -29,6 +29,14 @@ const titles: Record<View, string> = {
   store: "إعدادات المتجر",
   printer: "إعدادات الطابعة",
 };
+
+const fonts = [
+  { id: "cairo", label: "Cairo", family: '"Cairo", sans-serif' },
+  { id: "tajawal", label: "Tajawal", family: '"Tajawal", sans-serif' },
+  { id: "naskh", label: "النسخ", family: '"Royal Naskh", sans-serif' },
+  { id: "kufi", label: "الكوفي", family: '"Royal Kufi", sans-serif' },
+  { id: "ruqaa", label: "الرقعة", family: '"Royal Ruqaa", sans-serif' },
+];
 
 const inputClass =
   "w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2 text-sm text-ivory focus:outline-none focus:border-gold/50";
@@ -191,20 +199,18 @@ export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }
                   <span className="text-sm font-semibold">نوع الخط</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  {(["cairo", "tajawal"] as const).map((font) => (
+                  {fonts.map(({ id, label, family }) => (
                     <button
-                      key={font}
-                      onClick={() => updateSettings({ fontFamily: font })}
+                      key={id}
+                      onClick={() => updateSettings({ fontFamily: id as AppSettings["fontFamily"] })}
                       className={`py-2.5 px-3 rounded-lg text-sm transition-all border ${
-                        settings.fontFamily === font
+                        String(settings.fontFamily) === id
                           ? "border-gold bg-gold/10 text-gold"
                           : "border-white/10 bg-white/5 text-muted-foreground hover:border-gold/30"
                       }`}
-                      style={{
-                        fontFamily: font === "cairo" ? '"Cairo", sans-serif' : '"Tajawal", sans-serif',
-                      }}
+                      style={{ fontFamily: family }}
                     >
-                      {font === "cairo" ? "Cairo" : "Tajawal"}
+                      {label}
                     </button>
                   ))}
                 </div>
