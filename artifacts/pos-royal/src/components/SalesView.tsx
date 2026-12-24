@@ -4,8 +4,6 @@ import {
   ScanBarcode,
   Trash2,
   ShoppingBag,
-  TrendingUp,
-  Layers,
   Plus,
   Minus,
   Banknote,
@@ -15,7 +13,6 @@ import {
   ChevronDown,
   Undo2,
   Volume2,
-  Check,
   Play,
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
@@ -541,22 +538,83 @@ export default function SalesView({
   };
 
   const handleQuickAddSave = (savedProduct: Product, saveToCatalog = true) => {
-    const product = savedProduct.barcode === NO_BARCODE_LABEL ? { ...savedProduct, barcode: "" } : savedProduct;
+    const product =
+      savedProduct.barcode === NO_BARCODE_LABEL
+        ? { ...savedProduct, barcode: "" }
+        : savedProduct;
+
+    const targetCategoryId = product.categoryId || UNCATEGORIZED_ID;
+    const updatedCategories = categories.map((cat) =>
+      cat.id === targetCategoryId ? { ...cat, items: [...cat.items, product] } : cat
+    );
+
     if (externalScannerOpen) {
-      if (saveToCatalog) onCategoriesChange(categories.map((cat) => cat.id === UNCATEGORIZED_ID ? { ...cat, items: [...cat.items, product] } : cat));
-      if (product.isWeighted) { setQuickAddBarcode(null); openWeightedForProduct({ productId: product.id, name: product.name, price: product.price, cost: product.cost, barcode: product.barcode }, "scan"); return; }
-      const newItem: CartItem = { productId: product.id, name: product.name, price: product.price, cost: product.cost, qty: 1, barcode: product.barcode, isWeighted: false };
+      if (saveToCatalog) onCategoriesChange(updatedCategories);
+      if (product.isWeighted) {
+        setQuickAddBarcode(null);
+        openWeightedForProduct(
+          {
+            productId: product.id,
+            name: product.name,
+            price: product.price,
+            cost: product.cost,
+            barcode: product.barcode,
+          },
+          "scan"
+        );
+        return;
+      }
+      const newItem: CartItem = {
+        productId: product.id,
+        name: product.name,
+        price: product.price,
+        cost: product.cost,
+        qty: 1,
+        barcode: product.barcode,
+        isWeighted: false,
+      };
       const nonce = Date.now();
       setScanSessionItems((prev) => [newItem, ...prev]);
       setLastScannedKeyNonce({ key: newItem.productId, nonce });
-      setScanFlyout({ nonce, name: newItem.name, price: newItem.price, qty: 1, total: newItem.price, isWeighted: false });
-      setScanSessionFeedback(`${product.name} — تمت إضافة`); setLastScannedBarcode(product.barcode ?? ""); setQuickAddBarcode(null); setScannerKey((k) => k + 1);
+      setScanFlyout({
+        nonce,
+        name: newItem.name,
+        price: newItem.price,
+        qty: 1,
+        total: newItem.price,
+        isWeighted: false,
+      });
+      setScanSessionFeedback(`${product.name} — تمت إضافة`);
+      setLastScannedBarcode(product.barcode ?? "");
+      setQuickAddBarcode(null);
+      setScannerKey((k) => k + 1);
       return;
     }
-    const updated = categories.map((cat) => cat.id === UNCATEGORIZED_ID ? { ...cat, items: [...cat.items, product] } : cat);
-    if (saveToCatalog) onCategoriesChange(updated);
-    if (product.isWeighted) { setQuickAddBarcode(null); openWeightedForProduct({ productId: product.id, name: product.name, price: product.price, cost: product.cost, barcode: product.barcode }, "cart"); return; }
-    addItem({ productId: product.id, name: product.name, price: product.price, cost: product.cost, qty: 1, barcode: product.barcode, isWeighted: false });
+
+    if (saveToCatalog) onCategoriesChange(updatedCategories);
+    if (product.isWeighted) {
+      setQuickAddBarcode(null);
+      openWeightedForProduct(
+        {
+          productId: product.id,
+          name: product.name,
+          price: product.price,
+          cost: product.cost,
+          barcode: product.barcode,
+        },
+        "cart"
+      );
+      return;
+    }
+    addItem({
+      productId: product.id,
+      name: product.name,
+      price: product.price,
+      cost: product.cost,
+      qty: 1,
+      barcode: product.barcode,
+      isWeighted: false,
+    });
     setQuickAddBarcode(null);
   };
 
@@ -837,7 +895,15 @@ export default function SalesView({
 
       {quickAddBarcode && (
         <div className="relative z-[120]">
-          <QuickAddModal barcode={quickAddBarcode} onSave={handleQuickAddSave} onClose={() => { setQuickAddBarcode(null); if (externalScannerOpen) setScannerKey((k) => k + 1); }} />
+          <QuickAddModal
+            barcode={quickAddBarcode}
+            categories={categories}
+            onSave={handleQuickAddSave}
+            onClose={() => {
+              setQuickAddBarcode(null);
+              if (externalScannerOpen) setScannerKey((k) => k + 1);
+            }}
+          />
         </div>
       )}
 
