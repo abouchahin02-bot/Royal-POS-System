@@ -28,6 +28,7 @@ import { publishScanStats, registerScanCommit } from "../services/scanSessionBri
 const NO_BARCODE_LABEL = "بدون باركود";
 const FOUND_SOUND_STORAGE_KEY = "royal_pos_scan_found_sound_v1";
 const NEW_SOUND_STORAGE_KEY = "royal_pos_scan_new_sound_v1";
+const SCAN_SESSION_STORAGE_KEY = "royal_pos_scan_session_v1";
 
 /* ===================== أصوات مسح الباركود ===================== */
 interface SoundOption {
@@ -197,6 +198,36 @@ function cleanDecimal(raw: string): string {
 function roundQty(value: number): number { return Math.round((value + Number.EPSILON) * 1000) / 1000; }
 function roundMoney(value: number): number { return Math.round((value + Number.EPSILON) * 100) / 100; }
 
+/* ===================== حفظ واسترجاع جلسة المسح ===================== */
+function loadScanSession(branchId: string | null): CartItem[] {
+  if (!branchId) return [];
+  try {
+    const raw = window.localStorage.getItem(`${SCAN_SESSION_STORAGE_KEY}_${branchId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CartItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveScanSession(branchId: string | null, items: CartItem[]) {
+  if (!branchId) return;
+  try {
+    window.localStorage.setItem(
+      `${SCAN_SESSION_STORAGE_KEY}_${branchId}`,
+      JSON.stringify(items)
+    );
+  } catch {}
+}
+
+function clearScanSessionStorage(branchId: string | null) {
+  if (!branchId) return;
+  try {
+    window.localStorage.removeItem(`${SCAN_SESSION_STORAGE_KEY}_${branchId}`);
+  } catch {}
+}
+
 function matchFromBarcode(categories: CatalogCategory[], barcode: string): BarcodeMatch | null {
   const target = normalizeDigits(barcode);
   for (const category of categories) {
@@ -259,7 +290,9 @@ export default function SalesView({
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [confirmClearCartOpen, setConfirmClearCartOpen] = useState(false);
   const [inlineScannerActive, setInlineScannerActive] = useState(false);
-  const [scanSessionItems, setScanSessionItems] = useState<CartItem[]>([]);
+  const [scanSessionItems, setScanSessionItems] = useState<CartItem[]>(() =>
+    loadScanSession(getActiveBranchId())
+  );
   const [scanSessionFeedback, setScanSessionFeedback] = useState("");
   const [lastScannedBarcode, setLastScannedBarcode] = useState("");
   const [scannerKey, setScannerKey] = useState(0);
@@ -289,6 +322,19 @@ export default function SalesView({
       if (quickAddTimerRef.current !== null) window.clearTimeout(quickAddTimerRef.current);
     };
   }, []);
+
+  // استرجاع الجلسة عند أول تحميل إذا كان المكون أُعيد تركيبه
+  useEffect(() => {
+    const saved = loadScanSession(getActiveBranchId());
+    if (saved.length > 0) {
+      setScanSessionItems(saved);
+    }
+  }, []);
+
+  // حفظ الجلسة تلقائياً عند أي تغيير
+  useEffect(() => {
+    saveScanSession(getActiveBranchId(), scanSessionItems);
+  }, [scanSessionItems]);
 
   const chooseFoundSound = (file: string) => {
     unlockAudioPlayback(); setFoundSoundFile(file);
@@ -510,6 +556,7 @@ export default function SalesView({
     if (scanSessionItems.length === 0) return;
     scanSessionItems.forEach((item) => addItem({ ...item, isWeighted: Boolean(item.isWeighted) }));
     setScanSessionItems([]); setScanUndoStack([]); setScanSessionFeedback(""); setLastScannedBarcode(""); setScanFlyout(null);
+    clearScanSessionStorage(getActiveBranchId());
     onExternalScannerClose?.();
   };
 
