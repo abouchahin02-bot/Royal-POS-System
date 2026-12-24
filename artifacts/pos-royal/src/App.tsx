@@ -22,6 +22,7 @@ import {
   getReceipts,
   getSettings,
   getSettingsUpdatedAt,
+  renameBranch,
   saveActiveBranchId,
   saveCategories,
   saveReceipts,
@@ -104,6 +105,11 @@ function BranchGate() {
     setActiveBranchId(target.id);
   }, [branches]);
 
+  const handleRenameBranch = useCallback((branchId: string, name: string) => {
+    const updated = renameBranch(branchId, name);
+    setBranches(updated);
+  }, []);
+
   if (!localStorageReady) {
     return (
       <main className="min-h-[100dvh] flex items-center justify-center bg-black text-ivory" dir="rtl">
@@ -134,6 +140,8 @@ function BranchGate() {
           branch={activeBranch}
           branches={branches}
           onSwitchBranch={handleSwitchBranch}
+          onCreateBranch={handleCreate}
+          onRenameBranch={handleRenameBranch}
         />
       </CartProvider>
     </SettingsProvider>
@@ -144,10 +152,14 @@ function BranchWorkspace({
   branch,
   branches,
   onSwitchBranch,
+  onCreateBranch,
+  onRenameBranch,
 }: {
   branch: Branch;
   branches: Branch[];
   onSwitchBranch: (branchId: string) => void;
+  onCreateBranch: (name: string) => Promise<Branch | null>;
+  onRenameBranch: (branchId: string, name: string) => void;
 }) {
   const branchId = branch.id;
   const [activeView, setActiveView] = useState<ActiveView>("sales");
@@ -500,6 +512,8 @@ function BranchWorkspace({
             branches={branches}
             currentBranchId={branchId}
             onSwitchBranch={onSwitchBranch}
+            onCreateBranch={onCreateBranch}
+            onRenameBranch={onRenameBranch}
           />
         )}
         {activeView === "products" && (
