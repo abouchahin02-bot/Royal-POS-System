@@ -20,10 +20,16 @@ import {
   ClipboardList,
   Lock,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CatalogCategory, Receipt } from "../types";
 import { useSettings } from "../context/SettingsContext";
-import { generateId, getActiveBranchId, saveCategories, saveReceipts } from "../services/localDB";
+import {
+  generateId,
+  getActiveBranchId,
+  getSettings,
+  saveCategories,
+  saveReceipts,
+} from "../services/localDB";
 import { getReceiptNumber } from "../services/invoiceService";
 import InvoiceDetailView from "./InvoiceDetailView";
 import { printReceipt } from "./ReceiptPrinter";
@@ -36,7 +42,12 @@ interface MorePageProps {
   onReceiptsChange: (receipts: Receipt[]) => void;
 }
 
-export default function MorePage({ categories, receipts, onCategoriesChange, onReceiptsChange }: MorePageProps) {
+export default function MorePage({
+  categories,
+  receipts,
+  onCategoriesChange,
+  onReceiptsChange,
+}: MorePageProps) {
   const { settings } = useSettings();
   const [showConfirmClear, setShowConfirmClear] = useState(false);
   const [showDebtors, setShowDebtors] = useState(false);
@@ -44,12 +55,51 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
   const [showOrderReceipt, setShowOrderReceipt] = useState(false);
 
   // ===== قفل المخزون بكلمة السر =====
-  const requiredPassword = (settings.inventoryPassword ?? "").trim();
-  const [inventoryUnlocked, setInventoryUnlocked] = useState(!requiredPassword);
+  const branchId = getActiveBranchId();
+
+  const readPassword = () => {
+    const fromSettings = settings.inventoryPassword;
+    const fromDb = branchId ? getSettings(branchId).inventoryPassword : "";
+    return (fromSettings ?? fromDb ?? "").trim();
+  };
+
+  const [inventoryPassword, setInventoryPassword] = useState<string>(() =>
+    readPassword(),
+  );
+  const [inventoryUnlocked, setInventoryUnlocked] = useState<boolean>(
+    () => !readPassword(),
+  );
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
   const [passwordInput, setPasswordInput] = useState("");
   const [passwordError, setPasswordError] = useState("");
 
+  // مزامنة عند تغيير كلمة السر من السياق
+  useEffect(() => {
+    const next = (settings.inventoryPassword ?? "").trim();
+    setInventoryPassword(next);
+    setInventoryUnlocked(!next);
+  }, [settings.inventoryPassword]);
+
+  // الاستماع لحدث تغيير كلمة السر من الإعدادات
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ password?: string; branchId?: string }>
+      ).detail;
+      if (detail?.branchId && branchId && detail.branchId !== branchId) return;
+      const next = (detail?.password ?? "").trim();
+      setInventoryPassword(next);
+      setInventoryUnlocked(!next);
+    };
+    window.addEventListener("royal-pos:inventory-password-changed", onChange);
+    return () =>
+      window.removeEventListener(
+        "royal-pos:inventory-password-changed",
+        onChange,
+      );
+  }, [branchId]);
+
+  const requiredPassword = inventoryPassword;
   const isInventoryLocked = Boolean(requiredPassword) && !inventoryUnlocked;
 
   const tryUnlock = () => {
@@ -74,12 +124,17 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
   };
 
   const orderSlipCount = useMemo(
-    () => buildOrderSlipItems(categories, Boolean(settings.allowZeroStockSale)).length,
+    () =>
+      buildOrderSlipItems(categories, Boolean(settings.allowZeroStockSale))
+        .length,
     [categories, settings.allowZeroStockSale],
   );
 
   const debtorGroups = useMemo(() => {
-    const groups = new Map<string, { name: string; receipts: Receipt[]; total: number }>();
+    const groups = new Map<
+      string,
+      { name: string; receipts: Receipt[]; total: number }
+    >();
 
     for (const receipt of receipts) {
       const name = normalizeDebtorName(receipt.debtorName);
@@ -87,7 +142,11 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
 
       const remaining = Math.max(0, receipt.remainingAmount ?? 0);
       const key = name.toLocaleLowerCase();
-      const current = groups.get(key) ?? { name, receipts: [], total: 0 };
+      const current = groups.get(key) ?? {
+        name,
+        receipts: [],
+        total: 0,
+      };
       current.receipts.push(receipt);
       current.total += remaining;
       groups.set(key, current);
@@ -97,8 +156,13 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
   }, [receipts]);
 
   const totalDebt = debtorGroups.reduce((sum, debtor) => sum + debtor.total, 0);
-  const activeDebtorCount = debtorGroups.filter((debtor) => debtor.total > 0.005).length;
-  const totalDebtorInvoices = debtorGroups.reduce((sum, debtor) => sum + debtor.receipts.length, 0);
+  const activeDebtorCount = debtorGroups.filter(
+    (debtor) => debtor.total > 0.005,
+  ).length;
+  const totalDebtorInvoices = debtorGroups.reduce(
+    (sum, debtor) => sum + debtor.receipts.length,
+    0,
+  );
 
   const handleExport = () => {
     const data = {
@@ -107,7 +171,9 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
       settings,
       exportedAt: new Date().toISOString(),
     };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(data, null, 2)], {
+      type: "application/json",
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -162,15 +228,21 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
           </h3>
           <div className="grid grid-cols-3 gap-3 text-center">
             <div>
-              <p className="text-lg font-bold text-gold numeric">{totalProducts}</p>
+              <p className="text-lg font-bold text-gold numeric">
+                {totalProducts}
+              </p>
               <p className="text-[10px] text-muted-foreground">منتج</p>
             </div>
             <div>
-              <p className="text-lg font-bold text-gold numeric">{categories.length}</p>
+              <p className="text-lg font-bold text-gold numeric">
+                {categories.length}
+              </p>
               <p className="text-[10px] text-muted-foreground">فئة</p>
             </div>
             <div>
-              <p className="text-lg font-bold text-gold numeric">{receipts.length}</p>
+              <p className="text-lg font-bold text-gold numeric">
+                {receipts.length}
+              </p>
               <p className="text-[10px] text-muted-foreground">فاتورة</p>
             </div>
           </div>
@@ -178,7 +250,10 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
 
         {/* ===== إجمالي التكلفة وإجمالي البيع ===== */}
         {!isInventoryLocked ? (
-          <InventoryTotals categories={categories} currency={settings.currency} />
+          <InventoryTotals
+            categories={categories}
+            currency={settings.currency}
+          />
         ) : (
           <div className="glass-card rounded-xl p-4 border border-gold/20">
             <div className="flex items-center justify-between gap-3">
@@ -187,7 +262,9 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
                   <Lock size={19} className="text-gold" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ivory">إجمالي التكلفة والبيع</p>
+                  <p className="text-sm font-semibold text-ivory">
+                    إجمالي التكلفة والبيع
+                  </p>
                   <p className="text-[10px] text-muted-foreground mt-1">
                     محمي بكلمة السر — اضغط للعرض
                   </p>
@@ -224,7 +301,9 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
                 )}
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-ivory">إدارة المنتجات</p>
+                <p className="text-sm font-semibold text-ivory">
+                  إدارة المنتجات
+                </p>
                 <p className="text-[10px] text-muted-foreground mt-1">
                   {isInventoryLocked
                     ? "محمية بكلمة السر — اضغط للدخول"
@@ -247,9 +326,12 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
                 <ClipboardList size={19} className="text-amber-300" />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-ivory">وصل الطلب (النواقص)</p>
+                <p className="text-sm font-semibold text-ivory">
+                  وصل الطلب (النواقص)
+                </p>
                 <p className="text-[10px] text-muted-foreground mt-1">
-                  منخفض المخزون ومنتهي الصلاحية{!settings.allowZeroStockSale ? " والمنعدم" : ""}
+                  منخفض المخزون ومنتهي الصلاحية
+                  {!settings.allowZeroStockSale ? " والمنعدم" : ""}
                 </p>
               </div>
             </div>
@@ -285,8 +367,12 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <div className="text-left">
-                <p className="text-[10px] text-muted-foreground">إجمالي الدين</p>
-                <p className="text-sm font-bold text-red-300 numeric">{totalDebt.toFixed(2)} {settings.currency}</p>
+                <p className="text-[10px] text-muted-foreground">
+                  إجمالي الدين
+                </p>
+                <p className="text-sm font-bold text-red-300 numeric">
+                  {totalDebt.toFixed(2)} {settings.currency}
+                </p>
               </div>
               <ChevronLeft size={18} className="text-muted-foreground" />
             </div>
@@ -303,7 +389,9 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
             </div>
             <div className="text-right">
               <p className="text-sm font-medium text-ivory">تصدير البيانات</p>
-              <p className="text-[10px] text-muted-foreground">حفظ نسخة احتياطية</p>
+              <p className="text-[10px] text-muted-foreground">
+                حفظ نسخة احتياطية
+              </p>
             </div>
           </button>
 
@@ -316,7 +404,9 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
             </div>
             <div className="text-right">
               <p className="text-sm font-medium text-ivory">استيراد البيانات</p>
-              <p className="text-[10px] text-muted-foreground">استعادة نسخة احتياطية</p>
+              <p className="text-[10px] text-muted-foreground">
+                استعادة نسخة احتياطية
+              </p>
             </div>
           </button>
 
@@ -328,8 +418,12 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
               <Trash2 size={18} className="text-red-400" />
             </div>
             <div className="text-right">
-              <p className="text-sm font-medium text-ivory">مسح جميع البيانات</p>
-              <p className="text-[10px] text-muted-foreground">حذف كل البيانات المحلية</p>
+              <p className="text-sm font-medium text-ivory">
+                مسح جميع البيانات
+              </p>
+              <p className="text-[10px] text-muted-foreground">
+                حذف كل البيانات المحلية
+              </p>
             </div>
           </button>
         </div>
@@ -339,21 +433,30 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
             <Info size={14} className="text-gold" />
             <h3 className="text-sm font-semibold text-gold">حول التطبيق</h3>
           </div>
-          <p className="text-xs text-muted-foreground">Royal POS - النسخة الملكية</p>
-          <p className="text-[10px] text-muted-foreground mt-1">نظام نقاط البيع مع تخزين محلي آمن</p>
+          <p className="text-xs text-muted-foreground">
+            Royal POS - النسخة الملكية
+          </p>
+          <p className="text-[10px] text-muted-foreground mt-1">
+            نظام نقاط البيع مع تخزين محلي آمن
+          </p>
         </div>
       </div>
 
       {/* ===== نافذة إدخال كلمة السر ===== */}
       {showPasswordPrompt && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 animate-fade-in" dir="rtl">
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 animate-fade-in"
+          dir="rtl"
+        >
           <div
             className="absolute inset-0 bg-black/75"
             onClick={() => setShowPasswordPrompt(false)}
           />
           <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 text-center">
             <Lock size={30} className="text-gold mx-auto mb-3" />
-            <h3 className="text-base font-bold text-ivory mb-2">إدخال كلمة السر</h3>
+            <h3 className="text-base font-bold text-ivory mb-2">
+              إدخال كلمة السر
+            </h3>
             <p className="text-[11px] text-muted-foreground mb-4">
               هذه المنطقة محمية. أدخل كلمة السر للمتابعة.
             </p>
@@ -397,11 +500,18 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
 
       {showConfirmClear && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 animate-fade-in">
-          <div className="absolute inset-0 bg-black/70" onClick={() => setShowConfirmClear(false)} />
+          <div
+            className="absolute inset-0 bg-black/70"
+            onClick={() => setShowConfirmClear(false)}
+          />
           <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 animate-slide-up text-center">
             <Trash2 size={32} className="text-red-400 mx-auto mb-3" />
-            <h3 className="text-base font-bold text-ivory mb-2">تأكيد الحذف</h3>
-            <p className="text-xs text-muted-foreground mb-4">سيتم حذف جميع البيانات بشكل نهائي</p>
+            <h3 className="text-base font-bold text-ivory mb-2">
+              تأكيد الحذف
+            </h3>
+            <p className="text-xs text-muted-foreground mb-4">
+              سيتم حذف جميع البيانات بشكل نهائي
+            </p>
             <div className="flex gap-2">
               <button
                 onClick={() => setShowConfirmClear(false)}
@@ -452,7 +562,10 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
             <h2 className="text-lg font-bold gold-text">إدارة المنتجات</h2>
           </div>
           <div className="min-h-0 flex-1 overflow-hidden">
-            <ProductsPage categories={categories} onCategoriesChange={onCategoriesChange} />
+            <ProductsPage
+              categories={categories}
+              onCategoriesChange={onCategoriesChange}
+            />
           </div>
         </div>
       )}
@@ -485,7 +598,9 @@ function DebtorsPage({
   const [partialAmount, setPartialAmount] = useState("");
   const [paymentError, setPaymentError] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null);
+  const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(
+    null,
+  );
 
   const normalizedQuery = searchTerm.trim().toLowerCase();
 
@@ -500,7 +615,9 @@ function DebtorsPage({
         const matchedReceipts = debtor.receipts.filter((receipt) => {
           const receiptNo = getReceiptNumber(receipt).toLowerCase();
           const phone = (receipt.customerPhone ?? "").toLowerCase();
-          const itemsText = receipt.items.map((item) => item.name.toLowerCase()).join(" ");
+          const itemsText = receipt.items
+            .map((item) => item.name.toLowerCase())
+            .join(" ");
           return (
             receiptNo.includes(normalizedQuery) ||
             phone.includes(normalizedQuery) ||
@@ -512,16 +629,24 @@ function DebtorsPage({
           return {
             ...debtor,
             receipts: matchedReceipts,
-            total: matchedReceipts.reduce((sum, receipt) => sum + Math.max(0, receipt.remainingAmount ?? 0), 0),
+            total: matchedReceipts.reduce(
+              (sum, receipt) => sum + Math.max(0, receipt.remainingAmount ?? 0),
+              0,
+            ),
           };
         }
 
         return null;
       })
-      .filter((debtor): debtor is { name: string; receipts: Receipt[]; total: number } => debtor !== null);
+      .filter(
+        (debtor): debtor is { name: string; receipts: Receipt[]; total: number } =>
+          debtor !== null,
+      );
   }, [debtors, normalizedQuery]);
 
-  const activeDebtorsCount = debtors.filter((debtor) => debtor.total > 0.005).length;
+  const activeDebtorsCount = debtors.filter(
+    (debtor) => debtor.total > 0.005,
+  ).length;
   const selectedReceipt = selectedReceiptId
     ? receipts.find((receipt) => receipt.id === selectedReceiptId) ?? null
     : null;
@@ -540,7 +665,9 @@ function DebtorsPage({
     onReceiptsChange(
       updateReceiptBalances(
         receipts,
-        (receipt) => normalizeDebtorName(receipt.debtorName).toLocaleLowerCase() === debtorKey,
+        (receipt) =>
+          normalizeDebtorName(receipt.debtorName).toLocaleLowerCase() ===
+          debtorKey,
       ),
     );
     setPartialReceiptId(null);
@@ -637,13 +764,19 @@ function DebtorsPage({
               </div>
               <div>
                 <p className="text-xs text-muted-foreground">إجمالي الدين</p>
-                <p className="text-xl font-bold text-red-300 numeric mt-1">{totalDebt.toFixed(2)} {currency}</p>
+                <p className="text-xl font-bold text-red-300 numeric mt-1">
+                  {totalDebt.toFixed(2)} {currency}
+                </p>
               </div>
             </div>
             <div className="text-left">
-              <p className="text-xs text-muted-foreground numeric">{activeDebtorsCount} مدين</p>
+              <p className="text-xs text-muted-foreground numeric">
+                {activeDebtorsCount} مدين
+              </p>
               {activeDebtorsCount === 0 && debtors.length > 0 && (
-                <p className="text-[10px] text-green-400 mt-0.5">جميع الحسابات مسددة</p>
+                <p className="text-[10px] text-green-400 mt-0.5">
+                  جميع الحسابات مسددة
+                </p>
               )}
             </div>
           </div>
@@ -653,10 +786,14 @@ function DebtorsPage({
           <div className="glass-card rounded-2xl p-8 text-center">
             <CheckCircle2 size={34} className="text-green-400 mx-auto mb-3" />
             <p className="text-sm font-semibold text-ivory">
-              {normalizedQuery ? "لا توجد نتائج مطابقة للبحث" : "لا توجد ديون مستحقة"}
+              {normalizedQuery
+                ? "لا توجد نتائج مطابقة للبحث"
+                : "لا توجد ديون مستحقة"}
             </p>
             <p className="text-xs text-muted-foreground mt-1">
-              {normalizedQuery ? "جرب كلمة بحث أخرى" : "تم تسديد جميع الأرصدة"}
+              {normalizedQuery
+                ? "جرب كلمة بحث أخرى"
+                : "تم تسديد جميع الأرصدة"}
             </p>
           </div>
         ) : (
@@ -666,10 +803,15 @@ function DebtorsPage({
             const isDebtorSettled = debtor.total <= 0.005;
 
             return (
-              <div key={debtorKey} className="glass-card rounded-2xl overflow-hidden border border-white/10">
+              <div
+                key={debtorKey}
+                className="glass-card rounded-2xl overflow-hidden border border-white/10"
+              >
                 <button
                   type="button"
-                  onClick={() => setExpandedDebtor(isExpanded ? null : debtorKey)}
+                  onClick={() =>
+                    setExpandedDebtor(isExpanded ? null : debtorKey)
+                  }
                   className="w-full p-4 flex items-center justify-between gap-3 text-right hover:bg-white/[0.03] transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -678,18 +820,30 @@ function DebtorsPage({
                         isDebtorSettled ? "bg-green-500/10" : "bg-red-500/10"
                       }`}
                     >
-                      <UserRound size={18} className={isDebtorSettled ? "text-green-300" : "text-red-300"} />
+                      <UserRound
+                        size={18}
+                        className={
+                          isDebtorSettled ? "text-green-300" : "text-red-300"
+                        }
+                      />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-ivory truncate">{debtor.name}</p>
+                      <p className="text-sm font-semibold text-ivory truncate">
+                        {debtor.name}
+                      </p>
                       <p className="text-[10px] text-muted-foreground mt-1">
-                        {debtor.receipts.length} {debtor.receipts.length === 1 ? "فاتورة" : "فواتير"}
+                        {debtor.receipts.length}{" "}
+                        {debtor.receipts.length === 1 ? "فاتورة" : "فواتير"}
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <div className="text-left">
-                      <p className={`text-sm font-bold numeric ${isDebtorSettled ? "text-green-300" : "text-red-300"}`}>
+                      <p
+                        className={`text-sm font-bold numeric ${
+                          isDebtorSettled ? "text-green-300" : "text-red-300"
+                        }`}
+                      >
                         {debtor.total.toFixed(2)} {currency}
                       </p>
                       <p className="text-[10px] text-muted-foreground">
@@ -698,7 +852,9 @@ function DebtorsPage({
                     </div>
                     <ChevronDown
                       size={18}
-                      className={`text-muted-foreground transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                      className={`text-muted-foreground transition-transform ${
+                        isExpanded ? "rotate-180" : ""
+                      }`}
                     />
                   </div>
                 </button>
@@ -706,7 +862,9 @@ function DebtorsPage({
                 {isExpanded && (
                   <div className="border-t border-white/10 px-3 pb-3">
                     <div className="flex items-center justify-between gap-2 py-3">
-                      <p className="text-[10px] text-muted-foreground">فواتير {debtor.name}</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        فواتير {debtor.name}
+                      </p>
                       {!isDebtorSettled ? (
                         <button
                           type="button"
@@ -725,7 +883,10 @@ function DebtorsPage({
                     </div>
                     <div className="space-y-2">
                       {debtor.receipts.map((receipt) => {
-                        const receiptRemaining = Math.max(0, receipt.remainingAmount ?? 0);
+                        const receiptRemaining = Math.max(
+                          0,
+                          receipt.remainingAmount ?? 0,
+                        );
                         const isReceiptSettled = receiptRemaining <= 0.005;
 
                         return (
@@ -743,20 +904,26 @@ function DebtorsPage({
                                 onClick={() => setSelectedReceiptId(receipt.id)}
                                 className="flex items-start gap-2 min-w-0 text-right flex-1 hover:opacity-80 transition-opacity"
                               >
-                                <FileText size={15} className="text-gold mt-0.5 shrink-0" />
+                                <FileText
+                                  size={15}
+                                  className="text-gold mt-0.5 shrink-0"
+                                />
                                 <div className="min-w-0">
                                   <p className="text-xs text-gold font-semibold underline decoration-gold/30 underline-offset-4">
                                     فاتورة {getReceiptNumber(receipt)}
                                   </p>
                                   <p className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1">
                                     <CalendarDays size={11} />
-                                    {new Date(receipt.createdAt).toLocaleString("ar-DZ", {
-                                      day: "2-digit",
-                                      month: "short",
-                                      year: "numeric",
-                                      hour: "2-digit",
-                                      minute: "2-digit",
-                                    })}
+                                    {new Date(receipt.createdAt).toLocaleString(
+                                      "ar-DZ",
+                                      {
+                                        day: "2-digit",
+                                        month: "short",
+                                        year: "numeric",
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                      },
+                                    )}
                                   </p>
                                 </div>
                               </button>
@@ -773,19 +940,25 @@ function DebtorsPage({
 
                             <div className="grid grid-cols-3 gap-2 mt-3 text-center">
                               <div className="rounded-lg bg-white/[0.03] px-2 py-2">
-                                <p className="text-[9px] text-muted-foreground">الإجمالي</p>
+                                <p className="text-[9px] text-muted-foreground">
+                                  الإجمالي
+                                </p>
                                 <p className="text-[11px] text-ivory numeric mt-1">
                                   {receipt.total.toFixed(2)}
                                 </p>
                               </div>
                               <div className="rounded-lg bg-green-500/5 px-2 py-2">
-                                <p className="text-[9px] text-muted-foreground">المدفوع</p>
+                                <p className="text-[9px] text-muted-foreground">
+                                  المدفوع
+                                </p>
                                 <p className="text-[11px] text-green-300 numeric mt-1">
                                   {(receipt.paidAmount ?? 0).toFixed(2)}
                                 </p>
                               </div>
                               <div className="rounded-lg bg-red-500/5 px-2 py-2">
-                                <p className="text-[9px] text-muted-foreground">المتبقي</p>
+                                <p className="text-[9px] text-muted-foreground">
+                                  المتبقي
+                                </p>
                                 <p className="text-[11px] text-red-300 numeric mt-1">
                                   {receiptRemaining.toFixed(2)}
                                 </p>
@@ -794,7 +967,9 @@ function DebtorsPage({
 
                             <div className="flex items-center justify-between gap-3 mt-3 pt-2 border-t border-white/10">
                               <p className="text-[10px] text-muted-foreground truncate">
-                                {receipt.items.map((item) => `${item.name} × ${item.qty}`).join("، ")}
+                                {receipt.items
+                                  .map((item) => `${item.name} × ${item.qty}`)
+                                  .join("، ")}
                               </p>
                               {isReceiptSettled ? (
                                 <span className="text-[10px] text-green-300 font-medium shrink-0">
@@ -825,55 +1000,60 @@ function DebtorsPage({
                               )}
                             </div>
 
-                            {partialReceiptId === receipt.id && !isReceiptSettled && (
-                              <form
-                                className="mt-3 rounded-xl border border-gold/20 bg-gold/5 p-3"
-                                onSubmit={(event) => {
-                                  event.preventDefault();
-                                  submitPartialPayment(receipt.id);
-                                }}
-                              >
-                                <p className="text-[10px] text-gold mb-2">أدخل قيمة الدفعة الجزئية</p>
-                                <div className="flex items-center gap-2">
-                                  <input
-                                    type="number"
-                                    min="0.01"
-                                    max={receiptRemaining}
-                                    step="0.01"
-                                    inputMode="decimal"
-                                    value={partialAmount}
-                                    onChange={(event) => {
-                                      setPartialAmount(event.target.value);
-                                      setPaymentError("");
-                                    }}
-                                    placeholder={`حتى ${receiptRemaining.toFixed(2)}`}
-                                    className="min-w-0 flex-1 rounded-lg border border-gold/20 bg-black/30 px-3 py-2 text-sm text-ivory numeric focus:outline-none focus:border-gold/60"
-                                    dir="ltr"
-                                    autoFocus
-                                  />
-                                  <button
-                                    type="submit"
-                                    className="rounded-lg bg-green-500/15 border border-green-400/25 px-3 py-2 text-[10px] font-semibold text-green-300 hover:bg-green-500/25"
-                                  >
-                                    حفظ الدفعة
-                                  </button>
-                                </div>
-                                <div className="flex items-center justify-between gap-2 mt-2">
-                                  <p className="text-[10px] text-red-300 min-h-4">{paymentError}</p>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setPartialReceiptId(null);
-                                      setPartialAmount("");
-                                      setPaymentError("");
-                                    }}
-                                    className="text-[10px] text-muted-foreground hover:text-ivory"
-                                  >
-                                    إلغاء
-                                  </button>
-                                </div>
-                              </form>
-                            )}
+                            {partialReceiptId === receipt.id &&
+                              !isReceiptSettled && (
+                                <form
+                                  className="mt-3 rounded-xl border border-gold/20 bg-gold/5 p-3"
+                                  onSubmit={(event) => {
+                                    event.preventDefault();
+                                    submitPartialPayment(receipt.id);
+                                  }}
+                                >
+                                  <p className="text-[10px] text-gold mb-2">
+                                    أدخل قيمة الدفعة الجزئية
+                                  </p>
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="number"
+                                      min="0.01"
+                                      max={receiptRemaining}
+                                      step="0.01"
+                                      inputMode="decimal"
+                                      value={partialAmount}
+                                      onChange={(event) => {
+                                        setPartialAmount(event.target.value);
+                                        setPaymentError("");
+                                      }}
+                                      placeholder={`حتى ${receiptRemaining.toFixed(2)}`}
+                                      className="min-w-0 flex-1 rounded-lg border border-gold/20 bg-black/30 px-3 py-2 text-sm text-ivory numeric focus:outline-none focus:border-gold/60"
+                                      dir="ltr"
+                                      autoFocus
+                                    />
+                                    <button
+                                      type="submit"
+                                      className="rounded-lg bg-green-500/15 border border-green-400/25 px-3 py-2 text-[10px] font-semibold text-green-300 hover:bg-green-500/25"
+                                    >
+                                      حفظ الدفعة
+                                    </button>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2 mt-2">
+                                    <p className="text-[10px] text-red-300 min-h-4">
+                                      {paymentError}
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setPartialReceiptId(null);
+                                        setPartialAmount("");
+                                        setPaymentError("");
+                                      }}
+                                      className="text-[10px] text-muted-foreground hover:text-ivory"
+                                    >
+                                      إلغاء
+                                    </button>
+                                  </div>
+                                </form>
+                              )}
                           </div>
                         );
                       })}
@@ -896,31 +1076,50 @@ function DebtorsPage({
             editHistory={selectedReceipt.editHistory ?? []}
             onBack={() => setSelectedReceiptId(null)}
             onEdit={() => {
-              window.alert("لتعديل الفاتورة، يمكنك فتحها من صفحة الفواتير.");
+              window.alert(
+                "لتعديل الفاتورة، يمكنك فتحها من صفحة الفواتير.",
+              );
             }}
             onDirectPrint={() => printReceipt(selectedReceipt, settings)}
             onDownload={() => {
               const lines = [
                 `فاتورة: ${getReceiptNumber(selectedReceipt)}`,
-                `التاريخ: ${new Date(selectedReceipt.createdAt).toLocaleString("ar-DZ")}`,
+                `التاريخ: ${new Date(
+                  selectedReceipt.createdAt,
+                ).toLocaleString("ar-DZ")}`,
                 `الإجمالي: ${selectedReceipt.total.toFixed(2)} ${currency}`,
                 `المدفوع: ${(selectedReceipt.paidAmount ?? 0).toFixed(2)} ${currency}`,
-                `المتبقي: ${(selectedReceipt.remainingAmount ?? 0).toFixed(2)} ${currency}`,
+                `المتبقي: ${(selectedReceipt.remainingAmount ?? 0).toFixed(
+                  2,
+                )} ${currency}`,
                 "--- الأصناف ---",
                 ...selectedReceipt.items.map(
-                  (item) => `${item.name} × ${item.qty} = ${(item.price * item.qty).toFixed(2)} ${currency}`,
+                  (item) =>
+                    `${item.name} × ${item.qty} = ${(
+                      item.price * item.qty
+                    ).toFixed(2)} ${currency}`,
                 ),
               ].join("\n");
-              const blob = new Blob([lines], { type: "text/plain;charset=utf-8" });
+              const blob = new Blob([lines], {
+                type: "text/plain;charset=utf-8",
+              });
               const url = URL.createObjectURL(blob);
               const a = document.createElement("a");
               a.href = url;
-              a.download = `invoice-${getReceiptNumber(selectedReceipt)}.txt`;
+              a.download = `invoice-${getReceiptNumber(
+                selectedReceipt,
+              )}.txt`;
               a.click();
               URL.revokeObjectURL(url);
             }}
             onShare={async () => {
-              const text = `فاتورة ${getReceiptNumber(selectedReceipt)} - الإجمالي: ${selectedReceipt.total.toFixed(2)} ${currency} - المتبقي: ${(selectedReceipt.remainingAmount ?? 0).toFixed(2)} ${currency}`;
+              const text = `فاتورة ${getReceiptNumber(
+                selectedReceipt,
+              )} - الإجمالي: ${selectedReceipt.total.toFixed(
+                2,
+              )} ${currency} - المتبقي: ${(
+                selectedReceipt.remainingAmount ?? 0
+              ).toFixed(2)} ${currency}`;
               if (typeof navigator.share === "function") {
                 try {
                   await navigator.share({ title: "فاتورة", text });
