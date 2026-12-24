@@ -14,10 +14,12 @@ import {
   Undo2,
   Volume2,
   Play,
+  Building2,
+  Check,
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
-import type { CatalogCategory, Product, CartItem, PaymentMethod } from "../types";
+import type { Branch, CatalogCategory, Product, CartItem, PaymentMethod } from "../types";
 import { UNCATEGORIZED_ID, getCartItemTotal } from "../types";
 import { getActiveBranchId, getReceipts } from "../services/localDB";
 import QuickAddModal from "./QuickAddModal";
@@ -263,14 +265,28 @@ interface SalesViewProps {
   externalScannerOpen?: boolean;
   onExternalScannerClose?: () => void;
   onOpenProducts?: () => void;
+  branches?: Branch[];
+  currentBranchId?: string;
+  onSwitchBranch?: (branchId: string) => void;
 }
 
 export default function SalesView({
-  categories, onCategoriesChange, onCompleteSale, externalScannerOpen = false, onExternalScannerClose, onOpenProducts,
+  categories,
+  onCategoriesChange,
+  onCompleteSale,
+  externalScannerOpen = false,
+  onExternalScannerClose,
+  onOpenProducts,
+  branches = [],
+  currentBranchId,
+  onSwitchBranch,
 }: SalesViewProps) {
   const { items, addItem, removeItem, updateItem, clearCart, total, totalProfit, itemCount } = useCart();
   const { settings } = useSettings();
   const allowZeroStock = Boolean(settings.allowZeroStockSale);
+
+  const [branchMenuOpen, setBranchMenuOpen] = useState(false);
+  const currentBranch = branches.find((b) => b.id === currentBranchId) ?? branches[0] ?? null;
 
   const [foundSoundFile, setFoundSoundFile] = useState<string>(() => {
     try { const s = window.localStorage.getItem(FOUND_SOUND_STORAGE_KEY); if (s && SOUND_FILES.some((x) => x.file === s)) return s; } catch {}
@@ -323,7 +339,6 @@ export default function SalesView({
     };
   }, []);
 
-  // استرجاع الجلسة عند أول تحميل إذا كان المكون أُعيد تركيبه
   useEffect(() => {
     const saved = loadScanSession(getActiveBranchId());
     if (saved.length > 0) {
@@ -331,7 +346,6 @@ export default function SalesView({
     }
   }, []);
 
-  // حفظ الجلسة تلقائياً عند أي تغيير
   useEffect(() => {
     saveScanSession(getActiveBranchId(), scanSessionItems);
   }, [scanSessionItems]);
@@ -552,37 +566,29 @@ export default function SalesView({
     setScanSessionItems((previous) => previous.filter((item) => (item.variantId || item.productId) !== targetKey));
   };
 
-  /* ===================== الانتقال إلى السلة (مع منع التكرار) ===================== */
   const commitScanSession = () => {
     if (scanSessionItems.length === 0) return;
 
-    // نمر على المنتجات الممسوحة ونضيفها للسلة فقط إذا كانت جديدة أو تغيرت كميتها
     for (const scanItem of scanSessionItems) {
       const key = scanItem.variantId || scanItem.productId;
       const cartExisting = itemsRef.current.find((i) => (i.variantId || i.productId) === key);
 
-      // إذا كان المنتج غير موجود في السلة أصلاً → أضفه بالكامل
       if (!cartExisting) {
         addItem({ ...scanItem, isWeighted: Boolean(scanItem.isWeighted) });
         continue;
       }
 
-      // إذا كان موجوداً في السلة:
-      // نتحقق هل الكمية الحالية في جلسة المسح تغيرت عن الكمية في السلة؟
       const sameQty = roundQty(cartExisting.qty) === roundQty(scanItem.qty);
       const sameTotalOverride = cartExisting.totalOverride === scanItem.totalOverride;
 
       if (!sameQty || !sameTotalOverride) {
-        // الكمية تغيرت → نحدّث الكمية في السلة لتطابق جلسة المسح
         updateItem(scanItem.productId, {
           qty: scanItem.qty,
           totalOverride: scanItem.totalOverride,
         }, scanItem.variantId);
       }
-      // إذا كانت نفس الكمية ونفس الإجمالي → لا نفعل شيئاً (منع التكرار)
     }
 
-    // لا نفرغ scanSessionItems ولا نحذف التخزين: المنتجات تبقى ظاهرة في صفحة الماسح
     setScanSessionFeedback("تم إرسال المنتجات إلى السلة");
     setScanFlyout(null);
     onExternalScannerClose?.();
@@ -848,10 +854,78 @@ export default function SalesView({
   return (
     <div className="flex flex-col h-full pb-16" style={{ direction: "rtl" }}>
       <div className={`glass-card-strong border-b border-gold/20 px-4 pt-3 pb-2 relative ${isSearchDropdownOpen ? "z-[75]" : ""}`}>
-        <div className="flex items-center justify-between mb-3">
-          <h1 className="text-lg font-bold gold-text">{settings.storeName}</h1>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={() => { unlockAudioPlayback(); preloadAudioBuffers(); setShowSoundPicker(true); }} className="p-1.5 rounded-lg bg-gold/10 border border-gold/25 text-gold">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          {/* اسم المتجر + قائمة الفروع المنسدلة */}
+          <div className="flex items-center gap-1.5 min-w-0">
+            <h1 className="text-lg font-bold gold-text truncate">{settings.storeName}</h1>
+
+            {branches.length > 0 && (
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setBranchMenuOpen((v) => !v)}
+                  aria-label="تبديل الفرع"
+                  aria-expanded={branchMenuOpen}
+                  className="flex items-center gap-1 rounded-lg border border-gold/25 bg-gold/10 px-2 py-1 text-gold hover:bg-gold/20 transition-colors"
+                >
+                  <Building2 size={13} />
+                  <span className="text-[10px] font-bold max-w-[70px] truncate">
+                    {currentBranch?.name ?? "الفرع"}
+                  </span>
+                  <ChevronDown
+                    size={12}
+                    className={`transition-transform ${branchMenuOpen ? "rotate-180" : ""}`}
+                  />
+                </button>
+
+                {branchMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-[80]"
+                      onClick={() => setBranchMenuOpen(false)}
+                    />
+                    <div className="absolute right-0 top-full z-[90] mt-1.5 w-48 max-h-56 overflow-y-auto rounded-xl border border-gold/35 bg-[#12110d] p-1 shadow-2xl">
+                      {branches.map((b) => {
+                        const isCurrent = b.id === currentBranchId;
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => {
+                              setBranchMenuOpen(false);
+                              if (!isCurrent) onSwitchBranch?.(b.id);
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-right text-xs transition-colors ${
+                              isCurrent
+                                ? "bg-gold/15 text-gold font-bold"
+                                : "text-ivory hover:bg-white/5"
+                            }`}
+                          >
+                            <span className="flex items-center gap-1.5 truncate">
+                              <Building2 size={13} className="shrink-0 text-gold" />
+                              <span className="truncate">{b.name}</span>
+                            </span>
+                            {isCurrent && <Check size={13} className="shrink-0 text-gold" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                unlockAudioPlayback();
+                preloadAudioBuffers();
+                setShowSoundPicker(true);
+              }}
+              className="p-1.5 rounded-lg bg-gold/10 border border-gold/25 text-gold"
+            >
               <Volume2 size={15} />
             </button>
             {itemCount > 0 && (
@@ -861,7 +935,11 @@ export default function SalesView({
               </div>
             )}
             {onOpenProducts && items.length > 0 && (
-              <button type="button" onClick={onOpenProducts} className="px-3 py-1.5 rounded-lg gold-gradient text-black text-xs font-bold flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onOpenProducts}
+                className="px-3 py-1.5 rounded-lg gold-gradient text-black text-xs font-bold flex items-center gap-1"
+              >
                 <Plus size={14} /> إضافة
               </button>
             )}
