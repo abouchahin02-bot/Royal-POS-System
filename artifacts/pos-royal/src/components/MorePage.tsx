@@ -26,6 +26,7 @@ import { generateId, getActiveBranchId, saveCategories, saveReceipts } from "../
 import { getReceiptNumber } from "../services/invoiceService";
 import InvoiceDetailView from "./InvoiceDetailView";
 import { printReceipt } from "./ReceiptPrinter";
+import InventoryTotals from "./InventoryTotals";
 
 interface MorePageProps {
   categories: CatalogCategory[];
