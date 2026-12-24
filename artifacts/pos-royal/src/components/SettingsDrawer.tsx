@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
 import type { AppSettings, Branch } from "../types";
+import { getActiveBranchId, getSettings, saveSettings } from "../services/localDB";
 import PrinterManagement from "./PrinterManagement";
 
 interface SettingsDrawerProps {
@@ -44,21 +45,56 @@ const fonts = [
 const inputClass =
   "w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2 text-sm text-ivory focus:outline-none focus:border-gold/50";
 
-export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }: SettingsDrawerProps) {
+export default function SettingsDrawer({
+  open,
+  onClose,
+  branch,
+  onSwitchBranch,
+}: SettingsDrawerProps) {
   const { settings, updateSettings } = useSettings();
   const [view, setView] = useState<View>("main");
   const [showPassword, setShowPassword] = useState(false);
+  const [passwordInput, setPasswordInput] = useState(settings.inventoryPassword ?? "");
 
   useEffect(() => {
     if (!open) {
       setView("main");
       setShowPassword(false);
+    } else {
+      setPasswordInput(settings.inventoryPassword ?? "");
     }
-  }, [open]);
+  }, [open, settings.inventoryPassword]);
+
+  const handlePasswordChange = (value: string) => {
+    setPasswordInput(value);
+    updateSettings({ inventoryPassword: value });
+
+    const branchId = branch.id || getActiveBranchId();
+    if (branchId) {
+      const current = getSettings(branchId);
+      saveSettings({ ...current, inventoryPassword: value }, branchId);
+    }
+
+    window.dispatchEvent(
+      new CustomEvent("royal-pos:inventory-password-changed", {
+        detail: { password: value, branchId },
+      }),
+    );
+  };
 
   const menu = [
-    { id: "store" as const, label: titles.store, hint: "الاسم، الهاتف، العملة، الخط", Icon: Store },
-    { id: "printer" as const, label: titles.printer, hint: "إضافة الطابعات واختبارها", Icon: Printer },
+    {
+      id: "store" as const,
+      label: titles.store,
+      hint: "الاسم، الهاتف، العملة، الخط",
+      Icon: Store,
+    },
+    {
+      id: "printer" as const,
+      label: titles.printer,
+      hint: "إضافة الطابعات واختبارها",
+      Icon: Printer,
+    },
   ];
 
   return (
@@ -118,7 +154,9 @@ export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }
                 <div className="flex items-start gap-2.5 min-w-0">
                   <PackageCheck size={18} className="text-gold shrink-0 mt-0.5" />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ivory">البيع عند نفاد المخزون</p>
+                    <p className="text-sm font-semibold text-ivory">
+                      البيع عند نفاد المخزون
+                    </p>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
                       السماح بإتمام البيع حتى لو كان المخزون صفر
                     </p>
@@ -127,7 +165,9 @@ export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }
                 <input
                   type="checkbox"
                   checked={Boolean(settings.allowZeroStockSale)}
-                  onChange={(e) => updateSettings({ allowZeroStockSale: e.target.checked })}
+                  onChange={(e) =>
+                    updateSettings({ allowZeroStockSale: e.target.checked })
+                  }
                   className="h-4 w-4 shrink-0 mt-1 accent-[#d4af37]"
                 />
               </label>
@@ -137,7 +177,9 @@ export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }
                 <div className="flex items-center gap-2.5">
                   <Lock size={18} className="text-gold shrink-0" />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ivory">كلمة سر إدارة المخزون</p>
+                    <p className="text-sm font-semibold text-ivory">
+                      كلمة سر إدارة المخزون
+                    </p>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
                       عند تعيينها، لن تظهر إدارة المنتجات ولا إجمالي التكلفة والبيع إلا بعد إدخالها
                     </p>
@@ -146,8 +188,8 @@ export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }
                 <div className="relative">
                   <input
                     type={showPassword ? "text" : "password"}
-                    value={settings.inventoryPassword ?? ""}
-                    onChange={(e) => updateSettings({ inventoryPassword: e.target.value })}
+                    value={passwordInput}
+                    onChange={(e) => handlePasswordChange(e.target.value)}
                     placeholder="اتركها فارغة لتعطيل القفل"
                     className={`${inputClass} pl-10`}
                     dir="ltr"
@@ -175,7 +217,9 @@ export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }
                       <Icon size={18} className="text-gold shrink-0" />
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-ivory">{label}</p>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">{hint}</p>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                          {hint}
+                        </p>
                       </div>
                     </div>
                     <ChevronLeft size={18} className="text-gold shrink-0" />
@@ -240,7 +284,11 @@ export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }
                   {fonts.map(({ id, label, family }) => (
                     <button
                       key={id}
-                      onClick={() => updateSettings({ fontFamily: id as AppSettings["fontFamily"] })}
+                      onClick={() =>
+                        updateSettings({
+                          fontFamily: id as AppSettings["fontFamily"],
+                        })
+                      }
                       className={`py-2.5 px-3 rounded-lg text-sm transition-all border ${
                         String(settings.fontFamily) === id
                           ? "border-gold bg-gold/10 text-gold"
@@ -260,7 +308,9 @@ export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }
                     <Maximize2 size={16} />
                     <span className="text-sm font-semibold">حجم الخط</span>
                   </div>
-                  <span className="text-xs numeric text-muted-foreground">{settings.fontSize}px</span>
+                  <span className="text-xs numeric text-muted-foreground">
+                    {settings.fontSize}px
+                  </span>
                 </div>
                 <input
                   type="range"
@@ -268,7 +318,9 @@ export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }
                   max={20}
                   step={1}
                   value={settings.fontSize}
-                  onChange={(e) => updateSettings({ fontSize: Number(e.target.value) })}
+                  onChange={(e) =>
+                    updateSettings({ fontSize: Number(e.target.value) })
+                  }
                   className="w-full accent-gold h-1.5"
                 />
                 <div className="flex justify-between text-[10px] text-muted-foreground numeric">
