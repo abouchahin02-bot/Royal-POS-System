@@ -38,9 +38,9 @@ const titles: Record<View, string> = {
 const fonts = [
   { id: "cairo", label: "Cairo", family: '"Cairo", sans-serif' },
   { id: "tajawal", label: "Tajawal", family: '"Tajawal", sans-serif' },
-  { id: "naskh", label: "النسخ", family: '"Royal Naskh", sans-serif' },
-  { id: "kufi", label: "الكوفي", family: '"Royal Kufi", sans-serif' },
-  { id: "ruqaa", label: "الرقعة", family: '"Royal Ruqaa", sans-serif' },
+  { id: "naskh", label: "النسخ", family: '"Amiri", serif' },
+  { id: "kufi", label: "الكوفي", family: '"Reem Kufi", sans-serif' },
+  { id: "ruqaa", label: "الرقعة الذهبية", family: '"Aref Ruqaa", serif' },
 ];
 
 const inputClass =
@@ -58,26 +58,20 @@ export default function SettingsDrawer({
   const savedPassword = (settings.inventoryPassword ?? "").trim();
   const isLocked = savedPassword.length > 0;
 
-  // حقول الإدخال
   const [passwordInput, setPasswordInput] = useState("");
   const [confirmInput, setConfirmInput] = useState("");
   const [oldPasswordInput, setOldPasswordInput] = useState("");
 
-  // إظهار/إخفاء كل خانة على حدة
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [showOld, setShowOld] = useState(false);
 
-  // وضع القفل الحالي
   const [mode, setMode] = useState<"set" | "change" | "remove" | "idle">("idle");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  // إعادة ضبط كل شيء عند فتح/إغلاق الإعدادات أو تغير حالة القفل
   useEffect(() => {
-    if (!open) {
-      setView("main");
-    }
+    if (!open) setView("main");
     setPasswordInput("");
     setConfirmInput("");
     setOldPasswordInput("");
@@ -186,7 +180,7 @@ export default function SettingsDrawer({
                 <ChevronRight size={22} />
               </button>
             )}
-            <h2 className="text-lg font-bold gold-text">{titles[view]}</h2>
+            <h2 className="text-lg font-bold gold-text font-royal">{titles[view]}</h2>
           </div>
           <button onClick={onClose} className="p-2 rounded-lg hover:bg-white/5 text-muted-foreground" aria-label="إغلاق">
             <X size={20} />
