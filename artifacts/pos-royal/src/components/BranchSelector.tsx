@@ -3,6 +3,7 @@ import {
   Check,
   ChevronLeft,
   Crown,
+  Globe,
   Lock,
   Mail,
   Wifi,
@@ -18,54 +19,76 @@ interface BranchSelectorProps {
 }
 
 type Language = "ar" | "en";
+type Step = "language" | "account";
 
 export function BranchSelector({
   branches,
   online,
   onSelect,
+  onCreate,
 }: BranchSelectorProps) {
   const emailId = useId();
   const passwordId = useId();
   const confirmPasswordId = useId();
 
+  const [step, setStep] = useState<Step>("language");
   const [language, setLanguage] = useState<Language>("ar");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [accountError, setAccountError] = useState<string | null>(null);
-  const [accountSuccess, setAccountSuccess] = useState<string | null>(null);
-  const [accountCreated, setAccountCreated] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isEnglish = language === "en";
   const t = (ar: string, en: string) => (isEnglish ? en : ar);
 
-  const handleAccountSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const chooseLanguage = (lang: Language) => {
+    setLanguage(lang);
+    setStep("account");
+  };
+
+  const handleAccountSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setAccountError(null);
-    setAccountSuccess(null);
+    setError(null);
+    setSuccess(null);
 
     const cleanEmail = email.trim();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setAccountError(t("أدخل بريداً إلكترونياً صحيحاً", "Enter a valid email address"));
+      setError(t("أدخل بريداً إلكترونياً صحيحاً", "Enter a valid email address"));
       return;
     }
     if (password.trim().length < 4) {
-      setAccountError(
+      setError(
         t("كلمة السر يجب أن تكون 4 أحرف على الأقل", "Password must be at least 4 characters"),
       );
       return;
     }
     if (password.trim() !== confirmPassword.trim()) {
-      setAccountError(t("كلمة السر وتأكيدها غير متطابقين", "Passwords do not match"));
+      setError(t("كلمة السر وتأكيدها غير متطابقين", "Passwords do not match"));
       return;
     }
 
-    setAccountCreated(true);
-    setAccountSuccess(t("تم تسجيل الحساب بنجاح", "Account registered successfully"));
+    setIsSubmitting(true);
+    try {
+      setSuccess(t("تم تسجيل الحساب بنجاح", "Account registered successfully"));
 
-    // إذا كان هناك فرع واحد فقط، ندخل إليه مباشرة بعد نجاح التسجيل
-    if (branches.length === 1) {
-      onSelect(branches[0]);
+      if (branches.length > 0) {
+        onSelect(branches[0]);
+        return;
+      }
+
+      const defaultName = t("الفرع الرئيسي", "Main Branch");
+      const created = await onCreate(defaultName);
+      if (created) {
+        onSelect(created);
+      } else {
+        setError(t("تعذّر تجهيز الفرع. حاول مرة أخرى.", "Failed to prepare branch. Try again."));
+      }
+    } catch {
+      setError(t("تعذّر إكمال التسجيل. حاول مرة أخرى.", "Failed to complete registration. Try again."));
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -102,7 +125,7 @@ export function BranchSelector({
             </div>
             <div>
               <p className="font-mono text-[9px] font-semibold uppercase tracking-[0.25em] text-[#d4af37]/75">
-                ROYAL POS
+                POS ABDE
               </p>
               <p className="text-[11px] text-[#f4eedc]/45">
                 {t("نقطة البيع الملكية", "Royal Point of Sale")}
@@ -124,153 +147,199 @@ export function BranchSelector({
           </div>
         </div>
 
-        {/* المحتوى الرئيسي */}
-        <div className="flex flex-1 flex-col justify-center gap-4 py-4">
-          <div className="text-center">
-            <div className="mb-2 flex items-center justify-center gap-2 text-[#d4af37]">
-              <span className="h-px w-6 bg-[#d4af37]/70" />
-              <span className="text-[10px] font-semibold tracking-[0.15em]">
-                {t("بداية التشغيل", "Getting Started")}
-              </span>
-              <span className="h-px w-6 bg-[#d4af37]/70" />
-            </div>
-            <h1 className="text-[clamp(1.5rem,5vw,2.2rem)] font-bold leading-tight text-[#f8f1dc]">
-              {t("ابدأ حسابك", "Create Account")}{" "}
-              <span className="text-[#d4af37]">{t("بثقة.", "with confidence.")}</span>
-            </h1>
-            <p className="mx-auto mt-2 max-w-xs text-xs leading-5 text-[#f4eedc]/55">
-              {t(
-                "أدخل بريدك وكلمة السر لتسجيل الدخول.",
-                "Enter your email and password to sign in.",
-              )}
-            </p>
-          </div>
-
-          {/* نموذج الحساب */}
-          <form
-            onSubmit={handleAccountSubmit}
-            className="mx-auto w-full max-w-sm rounded-2xl border border-[#d4af37]/25 bg-[#11110f]/90 p-4 space-y-3 shadow-[0_12px_35px_rgba(0,0,0,.28)]"
-          >
-            <div>
-              <label
-                htmlFor={emailId}
-                className="mb-1.5 block text-[11px] font-semibold text-[#f4eedc]/75"
-              >
-                {t("الحساب البريدي", "Email")}
-              </label>
-              <div className="relative">
-                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#d4af37]" />
-                <input
-                  id={emailId}
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@example.com"
-                  dir="ltr"
-                  autoComplete="email"
-                  disabled={accountCreated}
-                  className="h-11 w-full rounded-xl border border-[#f4eedc]/15 bg-[#080807] pl-9 pr-3 text-sm text-[#f8f1dc] placeholder:text-[#f4eedc]/25 focus:border-[#d4af37] focus:outline-none focus:ring-2 focus:ring-[#d4af37]/20 disabled:opacity-60"
-                />
+        {/* ===== المرحلة 1: اختيار اللغة ===== */}
+        {step === "language" && (
+          <div className="flex flex-1 flex-col items-center justify-center gap-6">
+            <div className="text-center">
+              <div className="mb-3 flex items-center justify-center gap-2 text-[#d4af37]">
+                <Globe className="h-4 w-4" />
+                <span className="text-[10px] font-semibold tracking-[0.18em]">
+                  LANGUAGE / اللغة
+                </span>
               </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor={passwordId}
-                className="mb-1.5 block text-[11px] font-semibold text-[#f4eedc]/75"
-              >
-                {t("كلمة السر", "Password")}
-              </label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#d4af37]" />
-                <input
-                  id={passwordId}
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  dir="ltr"
-                  autoComplete="new-password"
-                  disabled={accountCreated}
-                  className="h-11 w-full rounded-xl border border-[#f4eedc]/15 bg-[#080807] pl-9 pr-3 text-sm text-[#f8f1dc] placeholder:text-[#f4eedc]/25 focus:border-[#d4af37] focus:outline-none focus:ring-2 focus:ring-[#d4af37]/20 disabled:opacity-60"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor={confirmPasswordId}
-                className="mb-1.5 block text-[11px] font-semibold text-[#f4eedc]/75"
-              >
-                {t("تأكيد كلمة السر", "Confirm Password")}
-              </label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#d4af37]" />
-                <input
-                  id={confirmPasswordId}
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="••••••••"
-                  dir="ltr"
-                  autoComplete="new-password"
-                  disabled={accountCreated}
-                  className="h-11 w-full rounded-xl border border-[#f4eedc]/15 bg-[#080807] pl-9 pr-3 text-sm text-[#f8f1dc] placeholder:text-[#f4eedc]/25 focus:border-[#d4af37] focus:outline-none focus:ring-2 focus:ring-[#d4af37]/20 disabled:opacity-60"
-                />
-              </div>
-            </div>
-
-            {accountError && (
-              <p className="text-[11px] text-red-300">{accountError}</p>
-            )}
-            {accountSuccess && (
-              <p className="text-[11px] text-emerald-300 flex items-center gap-1">
-                <Check size={12} /> {accountSuccess}
+              <h1 className="text-[clamp(1.6rem,6vw,2.3rem)] font-bold leading-tight text-[#f8f1dc]">
+                اختر لغتك
+                <span className="block text-[#d4af37]">Choose your language</span>
+              </h1>
+              <p className="mx-auto mt-3 max-w-xs text-xs leading-6 text-[#f4eedc]/55">
+                اختر اللغة التي تريد استخدام التطبيق بها.
+                <br />
+                Select the language you want to use in the app.
               </p>
-            )}
+            </div>
 
-            {!accountCreated && (
+            <div className="grid w-full max-w-xs gap-3">
+              <button
+                type="button"
+                onClick={() => chooseLanguage("ar")}
+                className="group flex h-16 w-full items-center justify-between gap-3 rounded-2xl border border-[#d4af37]/40 bg-[#11110f]/90 px-5 text-right transition hover:border-[#d4af37] hover:bg-[#d4af37]/10 active:scale-[0.98]"
+              >
+                <span className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#d4af37] text-sm font-bold text-[#0b0a08]">
+                    ع
+                  </span>
+                  <span>
+                    <span className="block text-sm font-bold text-[#f8f1dc]">العربية</span>
+                    <span className="block text-[10px] text-[#f4eedc]/45">
+                      واجهة عربية كاملة (RTL)
+                    </span>
+                  </span>
+                </span>
+                <ChevronLeft className="h-5 w-5 text-[#d4af37] transition group-hover:-translate-x-0.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => chooseLanguage("en")}
+                className="group flex h-16 w-full items-center justify-between gap-3 rounded-2xl border border-[#d4af37]/40 bg-[#11110f]/90 px-5 text-left transition hover:border-[#d4af37] hover:bg-[#d4af37]/10 active:scale-[0.98]"
+              >
+                <span className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#d4af37] text-sm font-bold text-[#0b0a08]">
+                    EN
+                  </span>
+                  <span>
+                    <span className="block text-sm font-bold text-[#f8f1dc]">English</span>
+                    <span className="block text-[10px] text-[#f4eedc]/45">
+                      Full English interface (LTR)
+                    </span>
+                  </span>
+                </span>
+                <ChevronLeft className="h-5 w-5 rotate-180 text-[#d4af37] transition group-hover:translate-x-0.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ===== المرحلة 2: الحساب البريدي ===== */}
+        {step === "account" && (
+          <div className="flex flex-1 flex-col justify-center gap-4 py-4">
+            <div className="text-center">
+              <div className="mb-2 flex items-center justify-center gap-2 text-[#d4af37]">
+                <span className="h-px w-6 bg-[#d4af37]/70" />
+                <span className="text-[10px] font-semibold tracking-[0.15em]">
+                  {t("الحساب البريدي", "Account")}
+                </span>
+                <span className="h-px w-6 bg-[#d4af37]/70" />
+              </div>
+              <h1 className="text-[clamp(1.5rem,5vw,2.1rem)] font-bold leading-tight text-[#f8f1dc]">
+                {t("سجّل حسابك", "Register Account")}{" "}
+                <span className="text-[#d4af37]">{t("للدخول.", "to continue.")}</span>
+              </h1>
+              <p className="mx-auto mt-2 max-w-xs text-xs leading-5 text-[#f4eedc]/55">
+                {t(
+                  "أدخل بريدك الإلكتروني وكلمة السر للبدء.",
+                  "Enter your email and password to start.",
+                )}
+              </p>
+            </div>
+
+            <form
+              onSubmit={handleAccountSubmit}
+              className="mx-auto w-full max-w-sm rounded-2xl border border-[#d4af37]/25 bg-[#11110f]/90 p-4 space-y-3 shadow-[0_12px_35px_rgba(0,0,0,.28)]"
+            >
+              <div>
+                <label
+                  htmlFor={emailId}
+                  className="mb-1.5 block text-[11px] font-semibold text-[#f4eedc]/75"
+                >
+                  {t("الحساب البريدي", "Email")}
+                </label>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#d4af37]" />
+                  <input
+                    id={emailId}
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    dir="ltr"
+                    autoComplete="email"
+                    disabled={isSubmitting}
+                    className="h-11 w-full rounded-xl border border-[#f4eedc]/15 bg-[#080807] pl-9 pr-3 text-sm text-[#f8f1dc] placeholder:text-[#f4eedc]/25 focus:border-[#d4af37] focus:outline-none focus:ring-2 focus:ring-[#d4af37]/20 disabled:opacity-60"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor={passwordId}
+                  className="mb-1.5 block text-[11px] font-semibold text-[#f4eedc]/75"
+                >
+                  {t("كلمة السر", "Password")}
+                </label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#d4af37]" />
+                  <input
+                    id={passwordId}
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    dir="ltr"
+                    autoComplete="new-password"
+                    disabled={isSubmitting}
+                    className="h-11 w-full rounded-xl border border-[#f4eedc]/15 bg-[#080807] pl-9 pr-3 text-sm text-[#f8f1dc] placeholder:text-[#f4eedc]/25 focus:border-[#d4af37] focus:outline-none focus:ring-2 focus:ring-[#d4af37]/20 disabled:opacity-60"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor={confirmPasswordId}
+                  className="mb-1.5 block text-[11px] font-semibold text-[#f4eedc]/75"
+                >
+                  {t("تأكيد كلمة السر", "Confirm Password")}
+                </label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#d4af37]" />
+                  <input
+                    id={confirmPasswordId}
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="••••••••"
+                    dir="ltr"
+                    autoComplete="new-password"
+                    disabled={isSubmitting}
+                    className="h-11 w-full rounded-xl border border-[#f4eedc]/15 bg-[#080807] pl-9 pr-3 text-sm text-[#f8f1dc] placeholder:text-[#f4eedc]/25 focus:border-[#d4af37] focus:outline-none focus:ring-2 focus:ring-[#d4af37]/20 disabled:opacity-60"
+                  />
+                </div>
+              </div>
+
+              {error && <p className="text-[11px] text-red-300">{error}</p>}
+              {success && (
+                <p className="text-[11px] text-emerald-300 flex items-center gap-1">
+                  <Check size={12} /> {success}
+                </p>
+              )}
+
               <button
                 type="submit"
-                className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#d4af37] px-4 text-xs font-bold text-[#0b0a08] transition hover:bg-[#f0d060]"
+                disabled={isSubmitting}
+                className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#d4af37] px-4 text-xs font-bold text-[#0b0a08] transition hover:bg-[#f0d060] disabled:opacity-50"
               >
-                <span>{t("تسجيل الحساب", "Register Account")}</span>
+                <span>
+                  {isSubmitting
+                    ? t("جارٍ التسجيل...", "Registering...")
+                    : t("تسجيل الحساب والدخول", "Register & Enter")}
+                </span>
                 <ChevronLeft className="h-4 w-4" />
               </button>
-            )}
-          </form>
+            </form>
 
-          {/* إعدادات اللغة */}
-          <div className="mx-auto w-full max-w-sm rounded-2xl border border-[#d4af37]/20 bg-[#11110f]/80 p-3.5">
-            <p className="mb-2.5 text-[10px] font-semibold tracking-[0.14em] text-[#d4af37]">
-              {t("إعدادات اللغة", "Language Settings")}
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setLanguage("ar")}
-                className={`h-11 rounded-xl border text-xs font-bold transition ${
-                  language === "ar"
-                    ? "border-[#d4af37] bg-[#d4af37]/15 text-[#d4af37]"
-                    : "border-white/10 bg-white/5 text-[#f4eedc]/55"
-                }`}
-              >
-                العربية
-              </button>
-              <button
-                type="button"
-                onClick={() => setLanguage("en")}
-                className={`h-11 rounded-xl border text-xs font-bold transition ${
-                  language === "en"
-                    ? "border-[#d4af37] bg-[#d4af37]/15 text-[#d4af37]"
-                    : "border-white/10 bg-white/5 text-[#f4eedc]/55"
-                }`}
-              >
-                English
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setStep("language");
+                setError(null);
+                setSuccess(null);
+              }}
+              className="mx-auto text-[11px] font-semibold text-[#d4af37]/80 underline underline-offset-4 hover:text-[#d4af37]"
+            >
+              {t("تغيير اللغة", "Change language")}
+            </button>
           </div>
-        </div>
+        )}
 
         {/* التذييل */}
         <p className="shrink-0 text-center text-[10px] text-[#f4eedc]/30">
