@@ -68,18 +68,13 @@ export default function BottomNav({
       className={`fixed inset-x-0 transition-colors duration-200 ${
         scannerOpen
           ? "z-[100] bg-transparent border-transparent pointer-events-none"
-          : "z-50 bottom-0 border-t border-[#d4af37]/40"
+          : "z-50 bottom-0 glass-card-strong border-t border-gold/20"
       }`}
       style={{
         bottom: 0,
         paddingBottom: scannerOpen
           ? "calc(env(safe-area-inset-bottom, 0px) + 8px)"
           : "env(safe-area-inset-bottom, 0px)",
-        background: scannerOpen
-          ? "transparent"
-          : "linear-gradient(180deg, rgba(20,16,8,0.92) 0%, rgba(8,7,4,0.98) 100%)",
-        backdropFilter: scannerOpen ? "none" : "blur(14px)",
-        boxShadow: scannerOpen ? "none" : "0 -8px 25px rgba(212,175,55,0.18)",
       }}
     >
       <div className="relative flex items-center justify-around h-16 max-w-lg mx-auto px-2">
@@ -91,15 +86,12 @@ export default function BottomNav({
               key={item.id}
               onClick={() => onNavigate(item.id)}
               className={`flex flex-col items-center justify-center gap-0.5 flex-1 py-2 rounded-xl transition-all duration-200 ${
-                isActive
-                  ? "bg-gradient-to-b from-[#fceabb] via-[#e5b84b] to-[#b38728] text-[#1a1304] shadow-[0_0_15px_rgba(212,175,55,0.65)] border border-[#f7e08b]"
-                  : "text-[#b59a56] hover:text-[#f5d77f]"
+                isActive ? "text-gold" : "text-muted-foreground hover:text-ivory"
               } ${scannerOpen ? "opacity-0 pointer-events-none" : ""}`}
-              style={{ fontFamily: '"Aref Ruqaa", "Amiri", serif' }}
             >
-              <Icon size={20} strokeWidth={isActive ? 2.5 : 1.7} />
-              <span className="text-[10px] font-bold tracking-wide">{item.label}</span>
-              {isActive && <div className="w-1.5 h-1.5 rounded-full bg-[#1a1304] mt-0.5" />}
+              <Icon size={20} strokeWidth={isActive ? 2.5 : 1.5} />
+              <span className="text-[10px] font-medium">{item.label}</span>
+              {isActive && <div className="w-1 h-1 rounded-full bg-gold mt-0.5" />}
             </button>
           );
         })}
@@ -114,22 +106,17 @@ export default function BottomNav({
             onClick={handleCenterPress}
             data-testid="button-open-scanner"
             aria-label={scannerOpen ? "العودة إلى السلة" : "فتح ماسح الباركود"}
-            className="pointer-events-auto absolute top-0 left-1/2 -translate-x-1/2 flex items-center justify-center overflow-hidden rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95"
+            className="gold-gradient pointer-events-auto absolute top-0 left-1/2 -translate-x-1/2 flex items-center justify-center overflow-hidden rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95"
             style={{
-              width: scannerOpen ? "calc(66.6667vw + 56px)" : "58px",
+              width: scannerOpen ? "calc(66.6667vw + 56px)" : "56px",
               maxWidth: "calc(100vw - 16px)",
-              height: "58px",
-              background:
-                "radial-gradient(circle at 30% 25%, #fff6c8 0%, #f6d778 30%, #d4af37 65%, #8f6b18 100%)",
-              boxShadow:
-                "0 0 0 2px #f7e08b, 0 6px 20px rgba(212,175,55,0.55), inset 0 2px 4px rgba(255,255,255,0.75)",
-              border: "1px solid #fff1b8",
+              height: "56px",
             }}
           >
             <ScanBarcode
-              size={26}
+              size={24}
               strokeWidth={2.2}
-              className={`absolute text-[#1a1304] transition-all duration-200 ${
+              className={`absolute text-black transition-all duration-200 ${
                 scannerOpen ? "opacity-0 scale-50" : "opacity-100 scale-100"
               }`}
             />
@@ -140,11 +127,8 @@ export default function BottomNav({
               }`}
             >
               <div className="flex items-center gap-1.5 min-w-0">
-                <ScanBarcode size={18} className="shrink-0 text-[#1a1304]" />
-                <span
-                  className="truncate text-xs font-extrabold text-[#1a1304]"
-                  style={{ fontFamily: '"Aref Ruqaa", "Amiri", serif' }}
-                >
+                <ScanBarcode size={18} className="shrink-0 text-black" />
+                <span className="truncate text-xs font-extrabold text-black">
                   {countLabel}
                 </span>
               </div>
@@ -152,8 +136,8 @@ export default function BottomNav({
               <span className="h-5 w-px shrink-0 bg-black/25" />
 
               <div className="flex items-center gap-1.5 min-w-0">
-                <Banknote size={16} className="shrink-0 text-[#1a1304]" />
-                <span className="numeric truncate text-sm font-extrabold text-[#1a1304]">
+                <Banknote size={16} className="shrink-0 text-black" />
+                <span className="numeric truncate text-sm font-extrabold text-black">
                   {stats.total.toFixed(2)} {settings.currency}
                 </span>
               </div>
@@ -161,14 +145,7 @@ export default function BottomNav({
           </button>
 
           {!scannerOpen && (
-            <span
-              className="absolute top-[62px] text-[10px] font-bold whitespace-nowrap"
-              style={{
-                color: "#f5d77f",
-                textShadow: "0 1px 3px rgba(0,0,0,0.8)",
-                fontFamily: '"Aref Ruqaa", "Amiri", serif',
-              }}
-            >
+            <span className="absolute top-[60px] text-[10px] font-medium text-gold whitespace-nowrap">
               مسح
             </span>
           )}
@@ -182,15 +159,12 @@ export default function BottomNav({
               key={item.id}
               onClick={() => onNavigate(item.id)}
               className={`flex flex-col items-center justify-center gap-0.5 flex-1 py-2 rounded-xl transition-all duration-200 ${
-                isActive
-                  ? "bg-gradient-to-b from-[#fceabb] via-[#e5b84b] to-[#b38728] text-[#1a1304] shadow-[0_0_15px_rgba(212,175,55,0.65)] border border-[#f7e08b]"
-                  : "text-[#b59a56] hover:text-[#f5d77f]"
+                isActive ? "text-gold" : "text-muted-foreground hover:text-ivory"
               } ${scannerOpen ? "opacity-0 pointer-events-none" : ""}`}
-              style={{ fontFamily: '"Aref Ruqaa", "Amiri", serif' }}
             >
-              <Icon size={20} strokeWidth={isActive ? 2.5 : 1.7} />
-              <span className="text-[10px] font-bold tracking-wide">{item.label}</span>
-              {isActive && <div className="w-1.5 h-1.5 rounded-full bg-[#1a1304] mt-0.5" />}
+              <Icon size={20} strokeWidth={isActive ? 2.5 : 1.5} />
+              <span className="text-[10px] font-medium">{item.label}</span>
+              {isActive && <div className="w-1 h-1 rounded-full bg-gold mt-0.5" />}
             </button>
           );
         })}

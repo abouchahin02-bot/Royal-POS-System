@@ -116,7 +116,7 @@ export interface PrinterSettings {
 }
 
 export interface AppSettings {
-  fontFamily: "cairo" | "tajawal" | "naskh" | "kufi" | "ruqaa";
+  fontFamily: "cairo" | "tajawal";
   fontSize: number;
   storeName: string;
   storePhone: string;
@@ -134,7 +134,7 @@ export interface Branch {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  fontFamily: "ruqaa",
+  fontFamily: "cairo",
   fontSize: 14,
   storeName: "Royal POS",
   storePhone: "",
