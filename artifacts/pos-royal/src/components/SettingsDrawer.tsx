@@ -14,22 +14,12 @@ import {
   Eye,
   EyeOff,
   Check,
-  Copy,
-  Trash2,
-  Plus,
+  Volume2,
+  Play,
 } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
 import type { AppSettings, Branch } from "../types";
-import {
-  deleteBranch,
-  duplicateBranchProductsOnly,
-  generateId,
-  getActiveBranchId,
-  getBranches,
-  getSettings,
-  saveBranches,
-  saveSettings,
-} from "../services/localDB";
+import { getActiveBranchId, getSettings, saveSettings } from "../services/localDB";
 import PrinterManagement from "./PrinterManagement";
 
 interface SettingsDrawerProps {
@@ -39,14 +29,14 @@ interface SettingsDrawerProps {
   onSwitchBranch: () => void;
 }
 
-type View = "main" | "general" | "printer" | "branches" | "store";
+type View = "main" | "general" | "printer" | "store" | "sounds";
 
 const titles: Record<View, string> = {
   main: "الإعدادات",
   store: "إعدادات المتجر",
   general: "إعدادات عامة",
   printer: "إعدادات الطابعة",
-  branches: "إدارة الفروع",
+  sounds: "إعدادات صوت الماسح",
 };
 
 const fonts = [
@@ -55,6 +45,17 @@ const fonts = [
   { id: "naskh", label: "النسخ", family: '"Amiri", serif' },
   { id: "kufi", label: "الكوفي", family: '"Reem Kufi", sans-serif' },
   { id: "ruqaa", label: "الرقعة", family: '"Aref Ruqaa", serif' },
+];
+
+const FOUND_SOUND_STORAGE_KEY = "royal_pos_scan_found_sound_v1";
+const NEW_SOUND_STORAGE_KEY = "royal_pos_scan_new_sound_v1";
+
+const SOUND_FILES = [
+  { file: "03_double_beep.mp3", label: "صفير مزدوج", description: "نغمة قصيرة مزدوجة كلاسيكية" },
+  { file: "04_succes_montant.mp3", label: "نجاح / صاعد", description: "نغمة نجاح واضحة" },
+  { file: "06_caisse.mp3", label: "جرس الصندوق", description: "صوت الكاشير الكلاسيكي" },
+  { file: "09_erreur.mp3", label: "خطأ / تنبيه", description: "نغمة تحذير أو خطأ" },
+  { file: "10_produit_inconnu.mp3", label: "منتج غير معروف", description: "تنبيه المادة غير المسجلة" },
 ];
 
 const inputClass =
@@ -69,13 +70,6 @@ export default function SettingsDrawer({
   const { settings, updateSettings } = useSettings();
   const [view, setView] = useState<View>("main");
 
-  // ===== إدارة الفروع =====
-  const [branches, setBranches] = useState<Branch[]>(() => getBranches());
-  const [newBranchName, setNewBranchName] = useState("");
-  const [branchMsg, setBranchMsg] = useState("");
-  const [branchErr, setBranchErr] = useState("");
-
-  // ===== قفل المخزون =====
   const savedPassword = (settings.inventoryPassword ?? "").trim();
   const isLocked = savedPassword.length > 0;
 
@@ -89,6 +83,22 @@ export default function SettingsDrawer({
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
+  const [foundSoundFile, setFoundSoundFile] = useState<string>(() => {
+    try {
+      const s = window.localStorage.getItem(FOUND_SOUND_STORAGE_KEY);
+      if (s && SOUND_FILES.some((x) => x.file === s)) return s;
+    } catch {}
+    return "03_double_beep.mp3";
+  });
+  const [newSoundFile, setNewSoundFile] = useState<string>(() => {
+    try {
+      const s = window.localStorage.getItem(NEW_SOUND_STORAGE_KEY);
+      if (s && SOUND_FILES.some((x) => x.file === s)) return s;
+    } catch {}
+    return "10_produit_inconnu.mp3";
+  });
+  const [soundTab, setSoundTab] = useState<"found" | "new">("found");
+
   useEffect(() => {
     if (!open) setView("main");
     setPasswordInput("");
@@ -100,10 +110,6 @@ export default function SettingsDrawer({
     setError("");
     setSuccess("");
     setMode("idle");
-    setBranchMsg("");
-    setBranchErr("");
-    setNewBranchName("");
-    setBranches(getBranches());
   }, [open, isLocked]);
 
   const persistPassword = (value: string) => {
@@ -180,77 +186,33 @@ export default function SettingsDrawer({
     setSuccess("تم إلغاء القفل");
   };
 
-  // ===== عمليات الفروع =====
-  const refreshBranches = () => setBranches(getBranches());
-
-  const handleCreateBranch = () => {
-    setBranchErr("");
-    setBranchMsg("");
-    const name = newBranchName.trim();
-    if (!name) {
-      setBranchErr("أدخل اسم الفرع");
-      return;
-    }
-    const now = Date.now();
-    const newBranch: Branch = {
-      id: generateId(),
-      name,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const next = [...getBranches(), newBranch];
-    saveBranches(next);
-    refreshBranches();
-    setNewBranchName("");
-    setBranchMsg(`تم إنشاء الفرع "${name}"`);
-  };
-
-  const handleDuplicateBranch = (source: Branch) => {
-    setBranchErr("");
-    setBranchMsg("");
-    const now = Date.now();
-    const copyBranch: Branch = {
-      id: generateId(),
-      name: `${source.name} - نسخة`,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const next = [...getBranches(), copyBranch];
-    saveBranches(next);
-    duplicateBranchProductsOnly(source.id, copyBranch.id);
-    refreshBranches();
-    setBranchMsg(
-      `تم نسخ الفرع "${source.name}" مع المنتجات والمتغيرات فقط (بدون الفواتير)`,
+  const chooseFoundSound = (file: string) => {
+    setFoundSoundFile(file);
+    try { window.localStorage.setItem(FOUND_SOUND_STORAGE_KEY, file); } catch {}
+    window.dispatchEvent(
+      new CustomEvent("royal-pos:scan-sound-changed", { detail: { kind: "found", file } }),
     );
   };
 
-  const handleDeleteBranch = (target: Branch) => {
-    setBranchErr("");
-    setBranchMsg("");
-    if (target.id === branch.id) {
-      setBranchErr("لا يمكنك حذف الفرع الحالي أثناء العمل عليه. بدّل إلى فرع آخر أولاً.");
-      return;
-    }
-    const ok = window.confirm(
-      `هل أنت متأكد من حذف الفرع "${target.name}" وجميع بياناته (منتجات، فواتير، إعدادات)؟ لا يمكن التراجع.`,
+  const chooseNewSound = (file: string) => {
+    setNewSoundFile(file);
+    try { window.localStorage.setItem(NEW_SOUND_STORAGE_KEY, file); } catch {}
+    window.dispatchEvent(
+      new CustomEvent("royal-pos:scan-sound-changed", { detail: { kind: "new", file } }),
     );
-    if (!ok) return;
-    deleteBranch(target.id);
-    refreshBranches();
-    setBranchMsg(`تم حذف الفرع "${target.name}"`);
   };
 
   const menu = [
     {
       id: "store" as const,
       label: titles.store,
-      hint: "إدارة الفروع، البيع عند نفاد المخزون، قفل المخزون",
+      hint: "البيع عند نفاد المخزون، قفل المخزون",
       Icon: Store,
     },
     {
       id: "general" as const,
       label: titles.general,
-      hint: "الاسم، الهاتف، العملة، الخط",
+      hint: "الاسم، الهاتف، العملة، الخط، صوت الماسح",
       Icon: GitBranch,
     },
     {
@@ -264,10 +226,7 @@ export default function SettingsDrawer({
   return (
     <>
       {open && (
-        <div
-          className="fixed inset-0 bg-black/60 z-[60] animate-fade-in"
-          onClick={onClose}
-        />
+        <div className="fixed inset-0 bg-black/60 z-[60] animate-fade-in" onClick={onClose} />
       )}
       <div
         className={`fixed top-0 right-0 h-full w-[300px] max-w-[85vw] z-[70] glass-card-strong border-l border-gold/30 transition-transform duration-300 ease-out ${
@@ -335,26 +294,8 @@ export default function SettingsDrawer({
             </>
           )}
 
-          {/* ===== إعدادات المتجر (إدارة الفروع + البيع عند نفاد المخزون + قفل المخزون) ===== */}
           {view === "store" && (
             <>
-              <button
-                type="button"
-                onClick={() => setView("branches")}
-                className="flex w-full items-center justify-between gap-3 rounded-xl border border-gold/20 bg-white/5 p-3.5 text-right transition-colors hover:border-gold/40"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <GitBranch size={18} className="text-gold shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ivory">إدارة الفروع</p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      إضافة، نسخ المنتجات، أو حذف الفروع
-                    </p>
-                  </div>
-                </div>
-                <ChevronLeft size={18} className="text-gold shrink-0" />
-              </button>
-
               <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-gold/20 bg-white/5 p-3.5 transition-colors hover:border-gold/40">
                 <div className="flex items-start gap-2.5 min-w-0">
                   <PackageCheck size={18} className="text-gold shrink-0 mt-0.5" />
@@ -377,19 +318,14 @@ export default function SettingsDrawer({
                 />
               </label>
 
-              {/* قفل إدارة المخزون */}
               <div className="rounded-xl border border-gold/20 bg-white/5 p-3.5 space-y-3">
                 <div className="flex items-center gap-2.5">
                   <Lock
                     size={18}
-                    className={
-                      isLocked ? "text-emerald-400 shrink-0" : "text-gold shrink-0"
-                    }
+                    className={isLocked ? "text-emerald-400 shrink-0" : "text-gold shrink-0"}
                   />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ivory">
-                      قفل إدارة المخزون
-                    </p>
+                    <p className="text-sm font-semibold text-ivory">قفل إدارة المخزون</p>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
                       {isLocked
                         ? "إدارة المنتجات وإجمالي التكلفة والبيع مقفلة حالياً"
@@ -461,9 +397,7 @@ export default function SettingsDrawer({
                       تأكيد كلمة السر والقفل
                     </button>
                     <p className="text-[10px] text-amber-400/90 leading-5">
-                      ⚠️ احتفظ بكلمة السر في مكان آمن. في حال نسيانها لن تتمكن من
-                      فتح الإدارة، ولا يمكن إزالة القفل إلا بإعادة تثبيت التطبيق من
-                      جديد.
+                      ⚠️ احتفظ بكلمة السر في مكان آمن. في حال نسيانها لن تتمكن من فتح الإدارة، ولا يمكن إزالة القفل إلا بإعادة تثبيت التطبيق من جديد.
                     </p>
                   </>
                 ) : (
@@ -478,9 +412,7 @@ export default function SettingsDrawer({
                           setSuccess("");
                         }}
                         className={`py-1.5 rounded-md text-[11px] font-bold ${
-                          mode === "change"
-                            ? "gold-gradient text-black"
-                            : "text-muted-foreground"
+                          mode === "change" ? "gold-gradient text-black" : "text-muted-foreground"
                         }`}
                       >
                         تغيير كلمة السر
@@ -494,9 +426,7 @@ export default function SettingsDrawer({
                           setSuccess("");
                         }}
                         className={`py-1.5 rounded-md text-[11px] font-bold ${
-                          mode === "remove"
-                            ? "bg-red-500/20 text-red-300"
-                            : "text-muted-foreground"
+                          mode === "remove" ? "bg-red-500/20 text-red-300" : "text-muted-foreground"
                         }`}
                       >
                         إلغاء القفل
@@ -647,7 +577,6 @@ export default function SettingsDrawer({
             </>
           )}
 
-          {/* ===== إعدادات عامة (الاسم، الهاتف، العملة، الخط) ===== */}
           {view === "general" && (
             <>
               <div className="space-y-3">
@@ -702,9 +631,7 @@ export default function SettingsDrawer({
                     <button
                       key={id}
                       onClick={() =>
-                        updateSettings({
-                          fontFamily: id as AppSettings["fontFamily"],
-                        })
+                        updateSettings({ fontFamily: id as AppSettings["fontFamily"] })
                       }
                       className={`py-2.5 px-3 rounded-lg text-sm transition-all border ${
                         String(settings.fontFamily) === id
@@ -735,9 +662,7 @@ export default function SettingsDrawer({
                   max={20}
                   step={1}
                   value={settings.fontSize}
-                  onChange={(e) =>
-                    updateSettings({ fontSize: Number(e.target.value) })
-                  }
+                  onChange={(e) => updateSettings({ fontSize: Number(e.target.value) })}
                   className="w-full accent-gold h-1.5"
                 />
                 <div className="flex justify-between text-[10px] text-muted-foreground numeric">
@@ -746,87 +671,95 @@ export default function SettingsDrawer({
                   <span>20</span>
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setView("sounds")}
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-gold/20 bg-white/5 p-3.5 text-right transition-colors hover:border-gold/40"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Volume2 size={18} className="text-gold shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-ivory">إعدادات صوت الماسح</p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      اختيار نغمات المسح للمنتج المسجل وغير المسجل
+                    </p>
+                  </div>
+                </div>
+                <ChevronLeft size={18} className="text-gold shrink-0" />
+              </button>
             </>
           )}
 
-          {view === "branches" && (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-gold/20 bg-white/5 p-3 space-y-2">
-                <p className="text-xs font-semibold text-gold">إضافة فرع جديد</p>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newBranchName}
-                    onChange={(e) => setNewBranchName(e.target.value)}
-                    placeholder="اسم الفرع الجديد"
-                    className={inputClass}
-                    dir="rtl"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCreateBranch}
-                    className="shrink-0 rounded-lg gold-gradient px-3 text-black text-xs font-bold flex items-center gap-1"
-                  >
-                    <Plus size={14} />
-                    إضافة
-                  </button>
-                </div>
+          {view === "sounds" && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-white/5 border border-gold/15">
+                <button
+                  type="button"
+                  onClick={() => setSoundTab("found")}
+                  className={`py-2 rounded-lg text-xs font-bold ${
+                    soundTab === "found"
+                      ? "gold-gradient text-black"
+                      : "text-muted-foreground"
+                  }`}
+                >
+                  المادة المسجلة
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSoundTab("new")}
+                  className={`py-2 rounded-lg text-xs font-bold ${
+                    soundTab === "new"
+                      ? "gold-gradient text-black"
+                      : "text-muted-foreground"
+                  }`}
+                >
+                  المادة غير المسجلة
+                </button>
               </div>
 
-              {branchMsg && (
-                <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                  <Check size={12} /> {branchMsg}
-                </p>
-              )}
-              {branchErr && <p className="text-[11px] text-red-400">{branchErr}</p>}
-
-              <p className="text-[10px] text-muted-foreground leading-5">
-                ملاحظة: زر النسخ (📋) ينسخ الفئات والمنتجات والمتغيرات فقط. الفواتير والمدينون لا يتم نسخهم ويبدأون فارغين في الفرع الجديد.
-              </p>
-
-              <div className="space-y-2">
-                {branches.map((b) => {
-                  const isCurrent = b.id === branch.id;
+              <div className="space-y-2 max-h-[52vh] overflow-y-auto">
+                {SOUND_FILES.map((sound) => {
+                  const currentFile = soundTab === "found" ? foundSoundFile : newSoundFile;
+                  const isSelected = currentFile === sound.file;
                   return (
                     <div
-                      key={b.id}
-                      className={`rounded-xl border p-3 flex items-center justify-between gap-2 ${
-                        isCurrent
-                          ? "border-gold/60 bg-gold/10"
+                      key={sound.file}
+                      className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 ${
+                        isSelected
+                          ? "border-gold bg-gold/10"
                           : "border-white/10 bg-white/[0.03]"
                       }`}
                     >
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-ivory truncate">
-                          {b.name}{" "}
-                          {isCurrent && (
-                            <span className="text-[10px] text-gold">(الحالي)</span>
-                          )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          soundTab === "found"
+                            ? chooseFoundSound(sound.file)
+                            : chooseNewSound(sound.file)
+                        }
+                        className="flex-1 text-right min-w-0"
+                      >
+                        <p className="text-xs font-bold text-ivory">{sound.label}</p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {sound.description}
                         </p>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleDuplicateBranch(b)}
-                          title="نسخ المنتجات والمتغيرات إلى فرع جديد"
-                          className="p-1.5 rounded-lg border border-gold/30 bg-gold/10 text-gold hover:bg-gold/20"
-                        >
-                          <Copy size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteBranch(b)}
-                          disabled={isCurrent}
-                          title={
-                            isCurrent
-                              ? "لا يمكن حذف الفرع الحالي"
-                              : "حذف الفرع وكل بياناته"
-                          }
-                          className="p-1.5 rounded-lg border border-red-400/30 bg-red-500/10 text-red-300 hover:bg-red-500/20 disabled:opacity-30"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          try {
+                            const audio = new Audio(
+                              new URL(sound.file, window.location.href).href,
+                            );
+                            audio.volume = 1;
+                            void audio.play().catch(() => {});
+                          } catch {}
+                        }}
+                        className="shrink-0 rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1.5 text-[10px] font-bold text-gold flex items-center gap-1"
+                      >
+                        <Play size={11} /> تجربة
+                      </button>
                     </div>
                   );
                 })}
