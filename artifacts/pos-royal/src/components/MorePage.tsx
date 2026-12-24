@@ -143,7 +143,7 @@ export default function MorePage({ categories, receipts, onCategoriesChange, onR
             </div>
           </div>
         </div>
-
+<InventoryTotals categories={categories} currency={settings.currency} />
         <button
           type="button"
           onClick={() => setShowProducts(true)}
