@@ -68,11 +68,13 @@ export default function MorePage({
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
   const [passwordInput, setPasswordInput] = useState("");
   const [passwordError, setPasswordError] = useState("");
+  const [pendingAction, setPendingAction] = useState<"products" | "totals" | null>(null);
 
   useEffect(() => {
     const next = (settings.inventoryPassword ?? "").trim();
     setInventoryPassword(next);
     setInventoryUnlocked(!next);
+    setPendingAction(null);
   }, [settings.inventoryPassword]);
 
   useEffect(() => {
@@ -87,8 +89,32 @@ export default function MorePage({
     return () => window.removeEventListener("royal-pos:inventory-password-changed", onChange);
   }, [branchId]);
 
+  // ✅ إعادة القفل فور إغلاق نافذة إدارة المنتجات
+  useEffect(() => {
+    if (!showProducts) {
+      const current = readPassword();
+      setInventoryUnlocked(!current);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showProducts]);
+
   const requiredPassword = inventoryPassword;
   const isInventoryLocked = Boolean(requiredPassword) && !inventoryUnlocked;
+
+  const requestUnlock = (action: "products" | "totals") => {
+    if (!requiredPassword) {
+      if (action === "products") setShowProducts(true);
+      return;
+    }
+    if (inventoryUnlocked) {
+      if (action === "products") setShowProducts(true);
+      return;
+    }
+    setPendingAction(action);
+    setPasswordInput("");
+    setPasswordError("");
+    setShowPasswordPrompt(true);
+  };
 
   const tryUnlock = () => {
     if (passwordInput.trim() === requiredPassword) {
@@ -96,19 +122,19 @@ export default function MorePage({
       setShowPasswordPrompt(false);
       setPasswordInput("");
       setPasswordError("");
+      if (pendingAction === "products") {
+        setShowProducts(true);
+      }
+      setPendingAction(null);
     } else {
       setPasswordError("كلمة السر غير صحيحة");
     }
   };
 
-  const handleOpenInventory = () => {
-    if (!requiredPassword || inventoryUnlocked) {
-      setShowProducts(true);
-      return;
-    }
-    setPasswordInput("");
-    setPasswordError("");
-    setShowPasswordPrompt(true);
+  const handleLockNow = () => {
+    setShowProducts(false);
+    const current = readPassword();
+    setInventoryUnlocked(!current);
   };
 
   const orderSlipCount = useMemo(
@@ -186,6 +212,23 @@ export default function MorePage({
 
   const totalProducts = categories.reduce((s, c) => s + c.items.length, 0);
 
+  // حساب قيمة المخزون
+  const inventoryValue = useMemo(() => {
+    let totalCost = 0;
+    for (const cat of categories) {
+      for (const p of cat.items) {
+        if (p.variants && p.variants.length > 0) {
+          for (const v of p.variants) {
+            totalCost += (v.cost || 0) * (v.stock || 0);
+          }
+        } else {
+          totalCost += (p.cost || 0) * (p.stock || 0);
+        }
+      }
+    }
+    return totalCost;
+  }, [categories]);
+
   return (
     <div className="flex flex-col h-full pb-16" dir="rtl">
       <div className="glass-card-strong border-b border-gold/20 px-4 py-3">
@@ -214,6 +257,47 @@ export default function MorePage({
           </div>
         </div>
 
+        {/* ===== قيمة المخزون ===== */}
+        {!isInventoryLocked ? (
+          <div className="glass-card rounded-xl p-4 border border-gold/20">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-lg bg-gold/10 flex items-center justify-center shrink-0">
+                  <Package size={19} className="text-gold" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-ivory">قيمة المخزون</p>
+                  <p className="text-[10px] text-muted-foreground mt-1">إجمالي تكلفة المخزون الحالي</p>
+                </div>
+              </div>
+              <p className="text-lg font-bold text-gold numeric shrink-0">
+                {inventoryValue.toFixed(2)} {settings.currency}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="glass-card rounded-xl p-4 border border-gold/20">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-lg bg-gold/10 flex items-center justify-center shrink-0">
+                  <Lock size={19} className="text-gold" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-ivory">قيمة المخزون</p>
+                  <p className="text-[10px] text-muted-foreground mt-1">محمية بكلمة السر — اضغط للعرض</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => requestUnlock("totals")}
+                className="shrink-0 rounded-lg border border-gold/30 bg-gold/10 px-3 py-1.5 text-[11px] font-bold text-gold hover:bg-gold/20"
+              >
+                عرض
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* ===== إجمالي التكلفة وإجمالي البيع ===== */}
         {!isInventoryLocked ? (
           <InventoryTotals categories={categories} currency={settings.currency} />
@@ -226,18 +310,12 @@ export default function MorePage({
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-ivory">إجمالي التكلفة والبيع</p>
-                  <p className="text-[10px] text-muted-foreground mt-1">
-                    محمي بكلمة السر — اضغط للعرض
-                  </p>
+                  <p className="text-[10px] text-muted-foreground mt-1">محمي بكلمة السر — اضغط للعرض</p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setPasswordInput("");
-                  setPasswordError("");
-                  setShowPasswordPrompt(true);
-                }}
+                onClick={() => requestUnlock("totals")}
                 className="shrink-0 rounded-lg border border-gold/30 bg-gold/10 px-3 py-1.5 text-[11px] font-bold text-gold hover:bg-gold/20"
               >
                 عرض
@@ -249,7 +327,7 @@ export default function MorePage({
         {/* ===== إدارة المنتجات ===== */}
         <button
           type="button"
-          onClick={handleOpenInventory}
+          onClick={() => requestUnlock("products")}
           className="w-full glass-card rounded-xl p-4 text-right hover:border-gold/40 transition-all"
         >
           <div className="flex items-center justify-between gap-3">
@@ -460,7 +538,7 @@ export default function MorePage({
           <div className="glass-card-strong border-b border-gold/20 px-4 py-3 flex items-center gap-3 shrink-0">
             <button
               type="button"
-              onClick={() => setShowProducts(false)}
+              onClick={handleLockNow}
               className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-muted-foreground"
               aria-label="العودة"
             >
