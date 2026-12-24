@@ -39,11 +39,12 @@ interface SettingsDrawerProps {
   onSwitchBranch: () => void;
 }
 
-type View = "main" | "store" | "printer" | "branches";
+type View = "main" | "general" | "printer" | "branches" | "store";
 
 const titles: Record<View, string> = {
   main: "الإعدادات",
   store: "إعدادات المتجر",
+  general: "إعدادات عامة",
   printer: "إعدادات الطابعة",
   branches: "إدارة الفروع",
 };
@@ -241,16 +242,16 @@ export default function SettingsDrawer({
 
   const menu = [
     {
-      id: "branches" as const,
-      label: titles.branches,
-      hint: "إضافة، نسخ المنتجات، أو حذف الفروع",
-      Icon: GitBranch,
-    },
-    {
       id: "store" as const,
       label: titles.store,
-      hint: "الاسم، الهاتف، العملة، الخط",
+      hint: "إدارة الفروع، البيع عند نفاد المخزون، قفل المخزون",
       Icon: Store,
+    },
+    {
+      id: "general" as const,
+      label: titles.general,
+      hint: "الاسم، الهاتف، العملة، الخط",
+      Icon: GitBranch,
     },
     {
       id: "printer" as const,
@@ -312,6 +313,47 @@ export default function SettingsDrawer({
                   تغيير الفرع
                 </button>
               </div>
+
+              <div className="space-y-3">
+                {menu.map(({ id, label, hint, Icon }) => (
+                  <button
+                    key={id}
+                    onClick={() => setView(id)}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-gold/20 bg-white/5 p-3.5 text-right transition-colors hover:border-gold/40"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Icon size={18} className="text-gold shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ivory">{label}</p>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">{hint}</p>
+                      </div>
+                    </div>
+                    <ChevronLeft size={18} className="text-gold shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {/* ===== إعدادات المتجر (إدارة الفروع + البيع عند نفاد المخزون + قفل المخزون) ===== */}
+          {view === "store" && (
+            <>
+              <button
+                type="button"
+                onClick={() => setView("branches")}
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-gold/20 bg-white/5 p-3.5 text-right transition-colors hover:border-gold/40"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <GitBranch size={18} className="text-gold shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-ivory">إدارة الفروع</p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      إضافة، نسخ المنتجات، أو حذف الفروع
+                    </p>
+                  </div>
+                </div>
+                <ChevronLeft size={18} className="text-gold shrink-0" />
+              </button>
 
               <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-gold/20 bg-white/5 p-3.5 transition-colors hover:border-gold/40">
                 <div className="flex items-start gap-2.5 min-w-0">
@@ -602,116 +644,11 @@ export default function SettingsDrawer({
                   </>
                 )}
               </div>
-
-              <div className="space-y-3">
-                {menu.map(({ id, label, hint, Icon }) => (
-                  <button
-                    key={id}
-                    onClick={() => setView(id)}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-gold/20 bg-white/5 p-3.5 text-right transition-colors hover:border-gold/40"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Icon size={18} className="text-gold shrink-0" />
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-ivory">{label}</p>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">{hint}</p>
-                      </div>
-                    </div>
-                    <ChevronLeft size={18} className="text-gold shrink-0" />
-                  </button>
-                ))}
-              </div>
             </>
           )}
 
-          {view === "branches" && (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-gold/20 bg-white/5 p-3 space-y-2">
-                <p className="text-xs font-semibold text-gold">إضافة فرع جديد</p>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newBranchName}
-                    onChange={(e) => setNewBranchName(e.target.value)}
-                    placeholder="اسم الفرع الجديد"
-                    className={inputClass}
-                    dir="rtl"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCreateBranch}
-                    className="shrink-0 rounded-lg gold-gradient px-3 text-black text-xs font-bold flex items-center gap-1"
-                  >
-                    <Plus size={14} />
-                    إضافة
-                  </button>
-                </div>
-              </div>
-
-              {branchMsg && (
-                <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                  <Check size={12} /> {branchMsg}
-                </p>
-              )}
-              {branchErr && <p className="text-[11px] text-red-400">{branchErr}</p>}
-
-              <p className="text-[10px] text-muted-foreground leading-5">
-                ملاحظة: زر النسخ (📋) ينسخ الفئات والمنتجات والمتغيرات فقط. الفواتير والمدينون لا يتم نسخهم ويبدأون فارغين في الفرع الجديد.
-              </p>
-
-              <div className="space-y-2">
-                {branches.map((b) => {
-                  const isCurrent = b.id === branch.id;
-                  return (
-                    <div
-                      key={b.id}
-                      className={`rounded-xl border p-3 flex items-center justify-between gap-2 ${
-                        isCurrent
-                          ? "border-gold/60 bg-gold/10"
-                          : "border-white/10 bg-white/[0.03]"
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-ivory truncate">
-                          {b.name}{" "}
-                          {isCurrent && (
-                            <span className="text-[10px] text-gold">(الحالي)</span>
-                          )}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleDuplicateBranch(b)}
-                          title="نسخ المنتجات والمتغيرات إلى فرع جديد"
-                          className="p-1.5 rounded-lg border border-gold/30 bg-gold/10 text-gold hover:bg-gold/20"
-                        >
-                          <Copy size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteBranch(b)}
-                          disabled={isCurrent}
-                          title={
-                            isCurrent
-                              ? "لا يمكن حذف الفرع الحالي"
-                              : "حذف الفرع وكل بياناته"
-                          }
-                          className="p-1.5 rounded-lg border border-red-400/30 bg-red-500/10 text-red-300 hover:bg-red-500/20 disabled:opacity-30"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {view === "printer" && <PrinterManagement />}
-
-          {view === "store" && (
+          {/* ===== إعدادات عامة (الاسم، الهاتف، العملة، الخط) ===== */}
+          {view === "general" && (
             <>
               <div className="space-y-3">
                 <div className="flex items-center gap-2 text-gold">
@@ -811,6 +748,93 @@ export default function SettingsDrawer({
               </div>
             </>
           )}
+
+          {view === "branches" && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-gold/20 bg-white/5 p-3 space-y-2">
+                <p className="text-xs font-semibold text-gold">إضافة فرع جديد</p>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newBranchName}
+                    onChange={(e) => setNewBranchName(e.target.value)}
+                    placeholder="اسم الفرع الجديد"
+                    className={inputClass}
+                    dir="rtl"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleCreateBranch}
+                    className="shrink-0 rounded-lg gold-gradient px-3 text-black text-xs font-bold flex items-center gap-1"
+                  >
+                    <Plus size={14} />
+                    إضافة
+                  </button>
+                </div>
+              </div>
+
+              {branchMsg && (
+                <p className="text-[11px] text-emerald-400 flex items-center gap-1">
+                  <Check size={12} /> {branchMsg}
+                </p>
+              )}
+              {branchErr && <p className="text-[11px] text-red-400">{branchErr}</p>}
+
+              <p className="text-[10px] text-muted-foreground leading-5">
+                ملاحظة: زر النسخ (📋) ينسخ الفئات والمنتجات والمتغيرات فقط. الفواتير والمدينون لا يتم نسخهم ويبدأون فارغين في الفرع الجديد.
+              </p>
+
+              <div className="space-y-2">
+                {branches.map((b) => {
+                  const isCurrent = b.id === branch.id;
+                  return (
+                    <div
+                      key={b.id}
+                      className={`rounded-xl border p-3 flex items-center justify-between gap-2 ${
+                        isCurrent
+                          ? "border-gold/60 bg-gold/10"
+                          : "border-white/10 bg-white/[0.03]"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-ivory truncate">
+                          {b.name}{" "}
+                          {isCurrent && (
+                            <span className="text-[10px] text-gold">(الحالي)</span>
+                          )}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleDuplicateBranch(b)}
+                          title="نسخ المنتجات والمتغيرات إلى فرع جديد"
+                          className="p-1.5 rounded-lg border border-gold/30 bg-gold/10 text-gold hover:bg-gold/20"
+                        >
+                          <Copy size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteBranch(b)}
+                          disabled={isCurrent}
+                          title={
+                            isCurrent
+                              ? "لا يمكن حذف الفرع الحالي"
+                              : "حذف الفرع وكل بياناته"
+                          }
+                          className="p-1.5 rounded-lg border border-red-400/30 bg-red-500/10 text-red-300 hover:bg-red-500/20 disabled:opacity-30"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {view === "printer" && <PrinterManagement />}
         </div>
       </div>
     </>
