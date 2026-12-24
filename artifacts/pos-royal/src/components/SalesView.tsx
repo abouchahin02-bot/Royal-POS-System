@@ -552,11 +552,39 @@ export default function SalesView({
     setScanSessionItems((previous) => previous.filter((item) => (item.variantId || item.productId) !== targetKey));
   };
 
+  /* ===================== الانتقال إلى السلة (مع منع التكرار) ===================== */
   const commitScanSession = () => {
     if (scanSessionItems.length === 0) return;
-    scanSessionItems.forEach((item) => addItem({ ...item, isWeighted: Boolean(item.isWeighted) }));
-    setScanSessionItems([]); setScanUndoStack([]); setScanSessionFeedback(""); setLastScannedBarcode(""); setScanFlyout(null);
-    clearScanSessionStorage(getActiveBranchId());
+
+    // نمر على المنتجات الممسوحة ونضيفها للسلة فقط إذا كانت جديدة أو تغيرت كميتها
+    for (const scanItem of scanSessionItems) {
+      const key = scanItem.variantId || scanItem.productId;
+      const cartExisting = itemsRef.current.find((i) => (i.variantId || i.productId) === key);
+
+      // إذا كان المنتج غير موجود في السلة أصلاً → أضفه بالكامل
+      if (!cartExisting) {
+        addItem({ ...scanItem, isWeighted: Boolean(scanItem.isWeighted) });
+        continue;
+      }
+
+      // إذا كان موجوداً في السلة:
+      // نتحقق هل الكمية الحالية في جلسة المسح تغيرت عن الكمية في السلة؟
+      const sameQty = roundQty(cartExisting.qty) === roundQty(scanItem.qty);
+      const sameTotalOverride = cartExisting.totalOverride === scanItem.totalOverride;
+
+      if (!sameQty || !sameTotalOverride) {
+        // الكمية تغيرت → نحدّث الكمية في السلة لتطابق جلسة المسح
+        updateItem(scanItem.productId, {
+          qty: scanItem.qty,
+          totalOverride: scanItem.totalOverride,
+        }, scanItem.variantId);
+      }
+      // إذا كانت نفس الكمية ونفس الإجمالي → لا نفعل شيئاً (منع التكرار)
+    }
+
+    // لا نفرغ scanSessionItems ولا نحذف التخزين: المنتجات تبقى ظاهرة في صفحة الماسح
+    setScanSessionFeedback("تم إرسال المنتجات إلى السلة");
+    setScanFlyout(null);
     onExternalScannerClose?.();
   };
 
