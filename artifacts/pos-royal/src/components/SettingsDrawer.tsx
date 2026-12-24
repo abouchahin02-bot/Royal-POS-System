@@ -19,7 +19,6 @@ import {
   X,
   ClipboardList,
   Lock,
-  Unlock,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { CatalogCategory, Receipt } from "../types";
@@ -213,7 +212,7 @@ export default function MorePage({
 
   const totalProducts = categories.reduce((s, c) => s + c.items.length, 0);
 
-  // حساب قيمة المخزون (لإظهارها أو قفلها)
+  // حساب قيمة المخزون
   const inventoryValue = useMemo(() => {
     let totalCost = 0;
     for (const cat of categories) {
@@ -258,7 +257,7 @@ export default function MorePage({
           </div>
         </div>
 
-        {/* ===== قيمة المخزون (مقفلة بكلمة السر) ===== */}
+        {/* ===== قيمة المخزون ===== */}
         {!isInventoryLocked ? (
           <div className="glass-card rounded-xl p-4 border border-gold/20">
             <div className="flex items-center justify-between gap-3">
@@ -268,9 +267,7 @@ export default function MorePage({
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-ivory">قيمة المخزون</p>
-                  <p className="text-[10px] text-muted-foreground mt-1">
-                    إجمالي تكلفة المخزون الحالي
-                  </p>
+                  <p className="text-[10px] text-muted-foreground mt-1">إجمالي تكلفة المخزون الحالي</p>
                 </div>
               </div>
               <p className="text-lg font-bold text-gold numeric shrink-0">
@@ -287,9 +284,7 @@ export default function MorePage({
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-ivory">قيمة المخزون</p>
-                  <p className="text-[10px] text-muted-foreground mt-1">
-                    محمية بكلمة السر — اضغط للعرض
-                  </p>
+                  <p className="text-[10px] text-muted-foreground mt-1">محمية بكلمة السر — اضغط للعرض</p>
                 </div>
               </div>
               <button
@@ -315,9 +310,7 @@ export default function MorePage({
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-ivory">إجمالي التكلفة والبيع</p>
-                  <p className="text-[10px] text-muted-foreground mt-1">
-                    محمي بكلمة السر — اضغط للعرض
-                  </p>
+                  <p className="text-[10px] text-muted-foreground mt-1">محمي بكلمة السر — اضغط للعرض</p>
                 </div>
               </div>
               <button
