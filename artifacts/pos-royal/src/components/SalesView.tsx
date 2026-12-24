@@ -16,6 +16,8 @@ import {
   Play,
   Building2,
   Check,
+  Pencil,
+  CheckCircle2,
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
@@ -33,12 +35,7 @@ const NEW_SOUND_STORAGE_KEY = "royal_pos_scan_new_sound_v1";
 const SCAN_SESSION_STORAGE_KEY = "royal_pos_scan_session_v1";
 
 /* ===================== أصوات مسح الباركود ===================== */
-interface SoundOption {
-  file: string;
-  label: string;
-  description: string;
-}
-
+interface SoundOption { file: string; label: string; description: string; }
 const SOUND_FILES: SoundOption[] = [
   { file: "03_double_beep.mp3", label: "صفير مزدوج", description: "نغمة قصيرة مزدوجة كلاسيكية" },
   { file: "04_succes_montant.mp3", label: "نجاح / صاعد", description: "نغمة نجاح واضحة" },
@@ -46,16 +43,11 @@ const SOUND_FILES: SoundOption[] = [
   { file: "09_erreur.mp3", label: "خطأ / تنبيه", description: "نغمة تحذير أو خطأ" },
   { file: "10_produit_inconnu.mp3", label: "منتج غير معروف", description: "تنبيه المادة غير المسجلة" },
 ];
-
 const DEFAULT_FOUND_SOUND = "03_double_beep.mp3";
 const DEFAULT_NEW_SOUND = "10_produit_inconnu.mp3";
 
 function getSoundUrl(file: string): string {
-  try {
-    return new URL(file, window.location.href).href;
-  } catch {
-    return `./${file}`;
-  }
+  try { return new URL(file, window.location.href).href; } catch { return `./${file}`; }
 }
 
 let sharedAudioCtx: AudioContext | null = null;
@@ -66,30 +58,19 @@ const pendingBufferLoads = new Map<string, Promise<AudioBuffer | null>>();
 function getAudioContext(): AudioContext | null {
   try {
     if (!sharedAudioCtx) {
-      const Ctx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return null;
       sharedAudioCtx = new Ctx();
     }
     if (sharedAudioCtx.state !== "running") void sharedAudioCtx.resume();
     return sharedAudioCtx;
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
-
 function getOrCreateAudio(file: string): HTMLAudioElement {
   let audio = audioPool.get(file);
-  if (!audio) {
-    audio = new Audio(getSoundUrl(file));
-    audio.preload = "auto";
-    audio.volume = 1;
-    audioPool.set(file, audio);
-  }
+  if (!audio) { audio = new Audio(getSoundUrl(file)); audio.preload = "auto"; audio.volume = 1; audioPool.set(file, audio); }
   return audio;
 }
-
 async function loadAudioBuffer(file: string): Promise<AudioBuffer | null> {
   if (audioBufferCache.has(file)) return audioBufferCache.get(file)!;
   if (pendingBufferLoads.has(file)) return pendingBufferLoads.get(file)!;
@@ -102,54 +83,34 @@ async function loadAudioBuffer(file: string): Promise<AudioBuffer | null> {
       const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
       audioBufferCache.set(file, decoded);
       return decoded;
-    } catch {
-      return null;
-    } finally {
-      pendingBufferLoads.delete(file);
-    }
+    } catch { return null; } finally { pendingBufferLoads.delete(file); }
   })();
   pendingBufferLoads.set(file, promise);
   return promise;
 }
-
-function preloadAudioBuffers() {
-  for (const sound of SOUND_FILES) void loadAudioBuffer(sound.file);
-}
-
+function preloadAudioBuffers() { for (const sound of SOUND_FILES) void loadAudioBuffer(sound.file); }
 function playAudioBuffer(buffer: AudioBuffer): boolean {
   const ctx = getAudioContext();
   if (!ctx) return false;
   try {
     if (ctx.state !== "running") void ctx.resume();
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(ctx.destination);
-    source.start(0);
+    const source = ctx.createBufferSource(); source.buffer = buffer; source.connect(ctx.destination); source.start(0);
     return true;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
-
 function unlockAudioPlayback() {
   const ctx = getAudioContext();
   if (!ctx) return;
   try {
     if (ctx.state !== "running") void ctx.resume();
     const buffer = ctx.createBuffer(1, 1, 22050);
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(ctx.destination);
-    source.start(0);
+    const source = ctx.createBufferSource(); source.buffer = buffer; source.connect(ctx.destination); source.start(0);
   } catch {}
   preloadAudioBuffers();
 }
-
 function playMp3Sound(file: string, kind: "found" | "new", options?: { vibrate?: boolean }) {
   if (options?.vibrate) {
-    try {
-      if (typeof navigator.vibrate === "function") navigator.vibrate(kind === "found" ? [30] : [45, 70, 45]);
-    } catch {}
+    try { if (typeof navigator.vibrate === "function") navigator.vibrate(kind === "found" ? [30] : [45, 70, 45]); } catch {}
   }
   const cached = audioBufferCache.get(file);
   if (cached && playAudioBuffer(cached)) return;
@@ -200,7 +161,6 @@ function cleanDecimal(raw: string): string {
 function roundQty(value: number): number { return Math.round((value + Number.EPSILON) * 1000) / 1000; }
 function roundMoney(value: number): number { return Math.round((value + Number.EPSILON) * 100) / 100; }
 
-/* ===================== حفظ واسترجاع جلسة المسح ===================== */
 function loadScanSession(branchId: string | null): CartItem[] {
   if (!branchId) return [];
   try {
@@ -208,26 +168,11 @@ function loadScanSession(branchId: string | null): CartItem[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as CartItem[]) : [];
-  } catch {
-    return [];
-  }
+  } catch { return []; }
 }
-
 function saveScanSession(branchId: string | null, items: CartItem[]) {
   if (!branchId) return;
-  try {
-    window.localStorage.setItem(
-      `${SCAN_SESSION_STORAGE_KEY}_${branchId}`,
-      JSON.stringify(items)
-    );
-  } catch {}
-}
-
-function clearScanSessionStorage(branchId: string | null) {
-  if (!branchId) return;
-  try {
-    window.localStorage.removeItem(`${SCAN_SESSION_STORAGE_KEY}_${branchId}`);
-  } catch {}
+  try { window.localStorage.setItem(`${SCAN_SESSION_STORAGE_KEY}_${branchId}`, JSON.stringify(items)); } catch {}
 }
 
 function matchFromBarcode(categories: CatalogCategory[], barcode: string): BarcodeMatch | null {
@@ -268,6 +213,8 @@ interface SalesViewProps {
   branches?: Branch[];
   currentBranchId?: string;
   onSwitchBranch?: (branchId: string) => void;
+  onCreateBranch?: (name: string) => Promise<Branch | null>;
+  onRenameBranch?: (branchId: string, name: string) => void;
 }
 
 export default function SalesView({
@@ -280,12 +227,18 @@ export default function SalesView({
   branches = [],
   currentBranchId,
   onSwitchBranch,
+  onCreateBranch,
+  onRenameBranch,
 }: SalesViewProps) {
   const { items, addItem, removeItem, updateItem, clearCart, total, totalProfit, itemCount } = useCart();
   const { settings } = useSettings();
   const allowZeroStock = Boolean(settings.allowZeroStockSale);
 
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
+  const [newBranchName, setNewBranchName] = useState("");
+  const [isCreatingBranch, setIsCreatingBranch] = useState(false);
+  const [renamingBranchId, setRenamingBranchId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const currentBranch = branches.find((b) => b.id === currentBranchId) ?? branches[0] ?? null;
 
   const [foundSoundFile, setFoundSoundFile] = useState<string>(() => {
@@ -298,6 +251,17 @@ export default function SalesView({
   });
   const [showSoundPicker, setShowSoundPicker] = useState(false);
 
+  useEffect(() => {
+    const onSoundChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ kind?: "found" | "new"; file?: string }>).detail;
+      if (!detail?.file) return;
+      if (detail.kind === "found") setFoundSoundFile(detail.file);
+      if (detail.kind === "new") setNewSoundFile(detail.file);
+    };
+    window.addEventListener("royal-pos:scan-sound-changed", onSoundChanged);
+    return () => window.removeEventListener("royal-pos:scan-sound-changed", onSoundChanged);
+  }, []);
+
   const [searchTerm, setSearchTerm] = useState("");
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
   const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
@@ -306,9 +270,7 @@ export default function SalesView({
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [confirmClearCartOpen, setConfirmClearCartOpen] = useState(false);
   const [inlineScannerActive, setInlineScannerActive] = useState(false);
-  const [scanSessionItems, setScanSessionItems] = useState<CartItem[]>(() =>
-    loadScanSession(getActiveBranchId())
-  );
+  const [scanSessionItems, setScanSessionItems] = useState<CartItem[]>(() => loadScanSession(getActiveBranchId()));
   const [scanSessionFeedback, setScanSessionFeedback] = useState("");
   const [lastScannedBarcode, setLastScannedBarcode] = useState("");
   const [scannerKey, setScannerKey] = useState(0);
@@ -341,21 +303,16 @@ export default function SalesView({
 
   useEffect(() => {
     const saved = loadScanSession(getActiveBranchId());
-    if (saved.length > 0) {
-      setScanSessionItems(saved);
-    }
+    if (saved.length > 0) setScanSessionItems(saved);
   }, []);
 
-  useEffect(() => {
-    saveScanSession(getActiveBranchId(), scanSessionItems);
-  }, [scanSessionItems]);
+  useEffect(() => { saveScanSession(getActiveBranchId(), scanSessionItems); }, [scanSessionItems]);
 
   const chooseFoundSound = (file: string) => {
     unlockAudioPlayback(); setFoundSoundFile(file);
     try { window.localStorage.setItem(FOUND_SOUND_STORAGE_KEY, file); } catch {}
     playMp3Sound(file, "found");
   };
-
   const chooseNewSound = (file: string) => {
     unlockAudioPlayback(); setNewSoundFile(file);
     try { window.localStorage.setItem(NEW_SOUND_STORAGE_KEY, file); } catch {}
@@ -364,10 +321,7 @@ export default function SalesView({
 
   const scheduleQuickAdd = useCallback((barcode: string) => {
     if (quickAddTimerRef.current !== null) window.clearTimeout(quickAddTimerRef.current);
-    quickAddTimerRef.current = window.setTimeout(() => {
-      quickAddTimerRef.current = null;
-      setQuickAddBarcode(barcode);
-    }, 550);
+    quickAddTimerRef.current = window.setTimeout(() => { quickAddTimerRef.current = null; setQuickAddBarcode(barcode); }, 550);
   }, []);
 
   const handleUndoScan = useCallback(() => {
@@ -376,11 +330,7 @@ export default function SalesView({
       const last = prevStack[prevStack.length - 1];
       setScanSessionItems((prevItems) => {
         if (last.prevQty <= 0) return prevItems.filter((item) => (item.variantId || item.productId) !== last.key);
-        return prevItems.map((item) =>
-          (item.variantId || item.productId) === last.key
-            ? { ...item, qty: last.prevQty, totalOverride: last.prevTotalOverride }
-            : item
-        );
+        return prevItems.map((item) => (item.variantId || item.productId) === last.key ? { ...item, qty: last.prevQty, totalOverride: last.prevTotalOverride } : item);
       });
       setScanSessionFeedback(`تم التراجع عن مسح: ${last.name}`);
       return prevStack.slice(0, -1);
@@ -393,17 +343,6 @@ export default function SalesView({
     else updateItem(lastCartUndo.productId, { qty: lastCartUndo.prevQty, totalOverride: lastCartUndo.prevTotalOverride }, lastCartUndo.variantId);
     setLastCartUndo(null);
   }, [lastCartUndo, removeItem, updateItem]);
-
-  const allProducts = useMemo(() => categories.flatMap((cat) => cat.items), [categories]);
-
-  const filteredProducts = useMemo(() => {
-    let prods = selectedCatId ? categories.find((c) => c.id === selectedCatId)?.items || [] : allProducts;
-    if (searchTerm.trim()) {
-      const term = normalizeDigits(searchTerm).toLowerCase();
-      prods = prods.filter((p) => p.name.toLowerCase().includes(term) || (p.barcode ? normalizeDigits(p.barcode).includes(term) : false));
-    }
-    return prods;
-  }, [categories, selectedCatId, searchTerm, allProducts]);
 
   const searchSuggestions = useMemo<SearchCandidate[]>(() => {
     const raw = normalizeArabicForSearch(searchTerm);
@@ -524,30 +463,14 @@ export default function SalesView({
     const nextQty = existing ? roundQty(existing.qty + 1) : 1;
     const nonce = Date.now();
 
-    setScanUndoStack((prev) => [
-      ...prev,
-      { key, productId: match.item.productId, variantId: match.item.variantId, name: match.item.name, prevQty: existing?.qty ?? 0, prevTotalOverride: existing?.totalOverride },
-    ]);
-
+    setScanUndoStack((prev) => [...prev, { key, productId: match.item.productId, variantId: match.item.variantId, name: match.item.name, prevQty: existing?.qty ?? 0, prevTotalOverride: existing?.totalOverride }]);
     setScanSessionItems((previous) => {
       const existingItem = previous.find((item) => (item.variantId || item.productId) === key);
       const others = previous.filter((item) => (item.variantId || item.productId) !== key);
-      return [
-        existingItem ? { ...existingItem, qty: roundQty(existingItem.qty + 1), isWeighted: false } : match.item,
-        ...others,
-      ];
+      return [existingItem ? { ...existingItem, qty: roundQty(existingItem.qty + 1), isWeighted: false } : match.item, ...others];
     });
-
     setLastScannedKeyNonce({ key, nonce });
-    setScanFlyout({
-      nonce,
-      name: match.item.name,
-      price: match.item.price,
-      qty: nextQty,
-      total: roundMoney(match.item.price * nextQty),
-      isWeighted: false,
-    });
-
+    setScanFlyout({ nonce, name: match.item.name, price: match.item.price, qty: nextQty, total: roundMoney(match.item.price * nextQty), isWeighted: false });
     setScanSessionFeedback(`${match.item.name} — تمت إضافته`);
   }, [categories, onExternalScannerClose, allowZeroStock, scheduleQuickAdd, foundSoundFile, newSoundFile]);
 
@@ -560,7 +483,6 @@ export default function SalesView({
       previous.map((item) => (item.variantId || item.productId) === targetKey ? { ...item, qty: Math.max(0, roundQty(item.qty + delta)), totalOverride: undefined } : item).filter((item) => item.qty > 0)
     );
   };
-
   const removeScanSessionItem = (target: CartItem) => {
     const targetKey = target.variantId || target.productId;
     setScanSessionItems((previous) => previous.filter((item) => (item.variantId || item.productId) !== targetKey));
@@ -568,134 +490,49 @@ export default function SalesView({
 
   const commitScanSession = () => {
     if (scanSessionItems.length === 0) return;
-
     for (const scanItem of scanSessionItems) {
       const key = scanItem.variantId || scanItem.productId;
       const cartExisting = itemsRef.current.find((i) => (i.variantId || i.productId) === key);
-
-      if (!cartExisting) {
-        addItem({ ...scanItem, isWeighted: Boolean(scanItem.isWeighted) });
-        continue;
-      }
-
+      if (!cartExisting) { addItem({ ...scanItem, isWeighted: Boolean(scanItem.isWeighted) }); continue; }
       const sameQty = roundQty(cartExisting.qty) === roundQty(scanItem.qty);
       const sameTotalOverride = cartExisting.totalOverride === scanItem.totalOverride;
-
       if (!sameQty || !sameTotalOverride) {
-        updateItem(scanItem.productId, {
-          qty: scanItem.qty,
-          totalOverride: scanItem.totalOverride,
-        }, scanItem.variantId);
+        updateItem(scanItem.productId, { qty: scanItem.qty, totalOverride: scanItem.totalOverride }, scanItem.variantId);
       }
     }
-
     setScanSessionFeedback("تم إرسال المنتجات إلى السلة");
     setScanFlyout(null);
     onExternalScannerClose?.();
   };
 
-  useEffect(() => {
-    publishScanStats({
-      count: scanSessionItems.length,
-      total: scanSessionTotal,
-    });
-  }, [scanSessionItems.length, scanSessionTotal]);
-
-  useEffect(() => {
-    registerScanCommit(() => commitScanSession());
-  });
+  useEffect(() => { publishScanStats({ count: scanSessionItems.length, total: scanSessionTotal }); }, [scanSessionItems.length, scanSessionTotal]);
+  useEffect(() => { registerScanCommit(() => commitScanSession()); });
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && searchTerm.trim()) handleBarcode(searchTerm.trim());
   };
 
-  const handleAddProduct = (product: Product) => {
-    if (!canSellStock(product.stock, product.name)) return;
-    if (product.isWeighted) {
-      openWeightedForProduct({ productId: product.id, name: product.name, price: product.price, cost: product.cost, barcode: product.barcode }, "cart");
-      return;
-    }
-    addItem({ productId: product.id, name: product.name, price: product.price, cost: product.cost, qty: 1, barcode: product.barcode, isWeighted: false });
-  };
-
   const handleQuickAddSave = (savedProduct: Product, saveToCatalog = true) => {
-    const product =
-      savedProduct.barcode === NO_BARCODE_LABEL
-        ? { ...savedProduct, barcode: "" }
-        : savedProduct;
-
+    const product = savedProduct.barcode === NO_BARCODE_LABEL ? { ...savedProduct, barcode: "" } : savedProduct;
     const targetCategoryId = product.categoryId || UNCATEGORIZED_ID;
-    const updatedCategories = categories.map((cat) =>
-      cat.id === targetCategoryId ? { ...cat, items: [...cat.items, product] } : cat
-    );
-
+    const updatedCategories = categories.map((cat) => cat.id === targetCategoryId ? { ...cat, items: [...cat.items, product] } : cat);
     if (externalScannerOpen) {
       if (saveToCatalog) onCategoriesChange(updatedCategories);
-      if (product.isWeighted) {
-        setQuickAddBarcode(null);
-        openWeightedForProduct(
-          {
-            productId: product.id,
-            name: product.name,
-            price: product.price,
-            cost: product.cost,
-            barcode: product.barcode,
-          },
-          "scan"
-        );
-        return;
-      }
-      const newItem: CartItem = {
-        productId: product.id,
-        name: product.name,
-        price: product.price,
-        cost: product.cost,
-        qty: 1,
-        barcode: product.barcode,
-        isWeighted: false,
-      };
+      if (product.isWeighted) { setQuickAddBarcode(null); openWeightedForProduct({ productId: product.id, name: product.name, price: product.price, cost: product.cost, barcode: product.barcode }, "scan"); return; }
+      const newItem: CartItem = { productId: product.id, name: product.name, price: product.price, cost: product.cost, qty: 1, barcode: product.barcode, isWeighted: false };
       const nonce = Date.now();
       setScanSessionItems((prev) => [newItem, ...prev]);
       setLastScannedKeyNonce({ key: newItem.productId, nonce });
-      setScanFlyout({
-        nonce,
-        name: newItem.name,
-        price: newItem.price,
-        qty: 1,
-        total: newItem.price,
-        isWeighted: false,
-      });
+      setScanFlyout({ nonce, name: newItem.name, price: newItem.price, qty: 1, total: newItem.price, isWeighted: false });
       setScanSessionFeedback(`${product.name} — تمت إضافة`);
       setLastScannedBarcode(product.barcode ?? "");
       setQuickAddBarcode(null);
       setScannerKey((k) => k + 1);
       return;
     }
-
     if (saveToCatalog) onCategoriesChange(updatedCategories);
-    if (product.isWeighted) {
-      setQuickAddBarcode(null);
-      openWeightedForProduct(
-        {
-          productId: product.id,
-          name: product.name,
-          price: product.price,
-          cost: product.cost,
-          barcode: product.barcode,
-        },
-        "cart"
-      );
-      return;
-    }
-    addItem({
-      productId: product.id,
-      name: product.name,
-      price: product.price,
-      cost: product.cost,
-      qty: 1,
-      barcode: product.barcode,
-      isWeighted: false,
-    });
+    if (product.isWeighted) { setQuickAddBarcode(null); openWeightedForProduct({ productId: product.id, name: product.name, price: product.price, cost: product.cost, barcode: product.barcode }, "cart"); return; }
+    addItem({ productId: product.id, name: product.name, price: product.price, cost: product.cost, qty: 1, barcode: product.barcode, isWeighted: false });
     setQuickAddBarcode(null);
   };
 
@@ -708,10 +545,7 @@ export default function SalesView({
       const existing = scanSessionItemsRef.current.find((item) => (item.variantId || item.productId) === key);
       const nonce = Date.now();
       const nextQty = existing ? roundQty(existing.qty + newItem.qty) : newItem.qty;
-      const nextTotal = existing
-        ? roundMoney(getCartItemTotal(existing) + getCartItemTotal(newItem))
-        : getCartItemTotal(newItem);
-
+      const nextTotal = existing ? roundMoney(getCartItemTotal(existing) + getCartItemTotal(newItem)) : getCartItemTotal(newItem);
       setScanUndoStack((prev) => [...prev, { key, productId: newItem.productId, variantId: newItem.variantId, name: newItem.name, prevQty: existing?.qty ?? 0, prevTotalOverride: existing?.totalOverride }]);
       setScanSessionItems((previous) => {
         const existingItem = previous.find((item) => (item.variantId || item.productId) === key);
@@ -721,16 +555,8 @@ export default function SalesView({
         const hasOverride = existingItem.totalOverride !== undefined || newItem.totalOverride !== undefined;
         return [{ ...existingItem, price: newItem.price, qty: roundQty(existingItem.qty + newItem.qty), totalOverride: hasOverride ? roundMoney(existingTotal + addedTotal) : undefined }, ...others];
       });
-
       setLastScannedKeyNonce({ key, nonce });
-      setScanFlyout({
-        nonce,
-        name: newItem.name,
-        price: newItem.price,
-        qty: nextQty,
-        total: nextTotal,
-        isWeighted: true,
-      });
+      setScanFlyout({ nonce, name: newItem.name, price: newItem.price, qty: nextQty, total: nextTotal, isWeighted: true });
       setScanSessionFeedback(`${newItem.name} — تمت إضافة ${roundQty(newItem.qty)} كغ`);
     } else {
       const key = newItem.variantId || newItem.productId;
@@ -754,42 +580,45 @@ export default function SalesView({
   };
 
   const finalTotal = Math.max(0, total - discount);
-
-  const handleCompleteSale = () => {
-    if (items.length === 0) return;
-    setPaymentModalOpen(true);
-  };
-
+  const handleCompleteSale = () => { if (items.length === 0) return; setPaymentModalOpen(true); };
   const handlePaymentConfirm = (payment: { paymentMethod: PaymentMethod; paidAmount: number; remainingAmount: number; debtorName?: string; customerPhone?: string; }) => {
     onCompleteSale({ items: [...items], total: finalTotal, profit: totalProfit - discount, discount, ...payment });
     setPaymentModalOpen(false); clearCart(); setDiscount(0); setLastCartUndo(null);
+  };
+
+  const handleCreateBranchInline = async () => {
+    const name = newBranchName.trim();
+    if (!name || isCreatingBranch) return;
+    setIsCreatingBranch(true);
+    try {
+      const created = await onCreateBranch?.(name);
+      if (created) {
+        setNewBranchName("");
+        if (onSwitchBranch) onSwitchBranch(created.id);
+      }
+    } finally {
+      setIsCreatingBranch(false);
+    }
+  };
+
+  const handleSaveRename = (branchId: string) => {
+    const name = renameValue.trim();
+    if (!name) return;
+    onRenameBranch?.(branchId, name);
+    setRenamingBranchId(null);
+    setRenameValue("");
   };
 
   const scanSessionPanel = useMemo(() => (
     <div className="flex h-full min-h-[150px] flex-col" dir="rtl">
       <style>{`
         @keyframes scanCardArrived {
-          0% {
-            opacity: 0;
-            transform: translateY(-44px) scale(0.86);
-            box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.85), 0 0 22px rgba(212, 175, 55, 0.45);
-          }
-          55% {
-            opacity: 1;
-            transform: translateY(4px) scale(1.02);
-            box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.9), 0 0 26px rgba(212, 175, 55, 0.55);
-          }
-          100% {
-            opacity: 1;
-            transform: translateY(0) scale(1);
-            box-shadow: 0 0 0 0 rgba(212, 175, 55, 0);
-          }
+          0% { opacity: 0; transform: translateY(-44px) scale(0.86); box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.85), 0 0 22px rgba(212, 175, 55, 0.45); }
+          55% { opacity: 1; transform: translateY(4px) scale(1.02); box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.9), 0 0 26px rgba(212, 175, 55, 0.55); }
+          100% { opacity: 1; transform: translateY(0) scale(1); box-shadow: 0 0 0 0 rgba(212, 175, 55, 0); }
         }
-        .scan-card-arrived {
-          animation: scanCardArrived 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
-        }
+        .scan-card-arrived { animation: scanCardArrived 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.15) both; }
       `}</style>
-
       <div className="flex shrink-0 items-center justify-between gap-3 px-3 pb-2 pt-3">
         <div>
           <h2 className="text-xs font-bold text-ivory">المنتجات الممسوحة</h2>
@@ -801,12 +630,9 @@ export default function SalesView({
               <Undo2 size={12} /> تراجع
             </button>
           )}
-          <span className="rounded-full border border-gold/20 bg-gold/10 px-2.5 py-1 text-[10px] font-semibold text-gold tabular-nums">
-            {scanSessionItems.length} عنصر
-          </span>
+          <span className="rounded-full border border-gold/20 bg-gold/10 px-2.5 py-1 text-[10px] font-semibold text-gold tabular-nums">{scanSessionItems.length} عنصر</span>
         </div>
       </div>
-
       {scanSessionItems.length === 0 ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 pb-4 text-center text-muted-foreground">
           <ScanBarcode size={30} className="text-gold/35" />
@@ -820,20 +646,12 @@ export default function SalesView({
               const step = item.isWeighted ? 0.25 : 1;
               const isJustScanned = lastScannedKeyNonce?.key === key;
               return (
-                <ScannedProductCard
-                  key={key}
-                  item={item}
-                  highlightNonce={isJustScanned ? lastScannedKeyNonce.nonce : 0}
-                  onIncrease={() => updateScanSessionQty(item, step)}
-                  onDecrease={() => updateScanSessionQty(item, -step)}
-                  onRemove={() => removeScanSessionItem(item)}
-                />
+                <ScannedProductCard key={key} item={item} highlightNonce={isJustScanned ? lastScannedKeyNonce.nonce : 0} onIncrease={() => updateScanSessionQty(item, step)} onDecrease={() => updateScanSessionQty(item, -step)} onRemove={() => removeScanSessionItem(item)} />
               );
             })}
           </div>
         </div>
       )}
-
       {scanSessionFeedback && (
         <p className="shrink-0 border-t border-white/[0.06] px-3 py-1.5 text-[10px] text-emerald-300">{scanSessionFeedback}</p>
       )}
@@ -855,77 +673,132 @@ export default function SalesView({
     <div className="flex flex-col h-full pb-16" style={{ direction: "rtl" }}>
       <div className={`glass-card-strong border-b border-gold/20 px-4 pt-3 pb-2 relative ${isSearchDropdownOpen ? "z-[75]" : ""}`}>
         <div className="flex items-center justify-between gap-2 mb-3">
-          {/* اسم المتجر + قائمة الفروع المنسدلة */}
           <div className="flex items-center gap-1.5 min-w-0">
             <h1 className="text-lg font-bold gold-text truncate">{settings.storeName}</h1>
 
-            {branches.length > 0 && (
-              <div className="relative shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setBranchMenuOpen((v) => !v)}
-                  aria-label="تبديل الفرع"
-                  aria-expanded={branchMenuOpen}
-                  className="flex items-center gap-1 rounded-lg border border-gold/25 bg-gold/10 px-2 py-1 text-gold hover:bg-gold/20 transition-colors"
-                >
-                  <Building2 size={13} />
-                  <span className="text-[10px] font-bold max-w-[70px] truncate">
-                    {currentBranch?.name ?? "الفرع"}
-                  </span>
-                  <ChevronDown
-                    size={12}
-                    className={`transition-transform ${branchMenuOpen ? "rotate-180" : ""}`}
-                  />
-                </button>
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setBranchMenuOpen((v) => !v)}
+                aria-label="تبديل الفرع"
+                aria-expanded={branchMenuOpen}
+                className="flex items-center gap-1.5 rounded-xl border border-gold/40 bg-gold/10 px-3 py-1.5 text-gold hover:bg-gold/20 transition-colors"
+              >
+                <Building2 size={15} />
+                <span className="text-xs font-bold max-w-[110px] truncate">
+                  {currentBranch?.name ?? "الفرع"}
+                </span>
+                <ChevronDown size={14} className={`transition-transform ${branchMenuOpen ? "rotate-180" : ""}`} />
+              </button>
 
-                {branchMenuOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-[80]"
-                      onClick={() => setBranchMenuOpen(false)}
-                    />
-                    <div className="absolute right-0 top-full z-[90] mt-1.5 w-48 max-h-56 overflow-y-auto rounded-xl border border-gold/35 bg-[#12110d] p-1 shadow-2xl">
+              {branchMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-[80]" onClick={() => setBranchMenuOpen(false)} />
+                  <div className="absolute right-0 top-full z-[90] mt-2 w-72 max-h-[65vh] overflow-y-auto rounded-2xl border border-gold/40 bg-[#12110d] p-2.5 shadow-2xl space-y-2">
+                    <p className="text-[10px] font-semibold text-gold px-1">الفروع ({branches.length})</p>
+
+                    <div className="space-y-1.5">
                       {branches.map((b) => {
                         const isCurrent = b.id === currentBranchId;
+                        const isRenaming = renamingBranchId === b.id;
                         return (
-                          <button
+                          <div
                             key={b.id}
-                            type="button"
-                            onClick={() => {
-                              setBranchMenuOpen(false);
-                              if (!isCurrent) onSwitchBranch?.(b.id);
-                            }}
-                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-right text-xs transition-colors ${
-                              isCurrent
-                                ? "bg-gold/15 text-gold font-bold"
-                                : "text-ivory hover:bg-white/5"
+                            className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 ${
+                              isCurrent ? "border-gold/50 bg-gold/10" : "border-white/10 bg-white/[0.03]"
                             }`}
                           >
-                            <span className="flex items-center gap-1.5 truncate">
-                              <Building2 size={13} className="shrink-0 text-gold" />
-                              <span className="truncate">{b.name}</span>
-                            </span>
-                            {isCurrent && <Check size={13} className="shrink-0 text-gold" />}
-                          </button>
+                            {isRenaming ? (
+                              <div className="flex flex-1 items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={renameValue}
+                                  onChange={(e) => setRenameValue(e.target.value)}
+                                  className="h-8 min-w-0 flex-1 rounded-lg border border-gold/40 bg-black/40 px-2 text-xs text-ivory focus:outline-none"
+                                  dir="rtl"
+                                  autoFocus
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveRename(b.id)}
+                                  className="p-1.5 rounded-lg bg-gold text-black"
+                                  title="حفظ"
+                                >
+                                  <CheckCircle2 size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => { setRenamingBranchId(null); setRenameValue(""); }}
+                                  className="p-1.5 rounded-lg bg-white/10 text-muted-foreground"
+                                  title="إلغاء"
+                                >
+                                  <X size={14} />
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setBranchMenuOpen(false);
+                                    if (!isCurrent) onSwitchBranch?.(b.id);
+                                  }}
+                                  className="flex min-w-0 flex-1 items-center gap-2 text-right"
+                                >
+                                  <Building2 size={14} className="shrink-0 text-gold" />
+                                  <span className={`truncate text-xs font-bold ${isCurrent ? "text-gold" : "text-ivory"}`}>
+                                    {b.name}
+                                  </span>
+                                  {isCurrent && <Check size={13} className="shrink-0 text-gold" />}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => { setRenamingBranchId(b.id); setRenameValue(b.name); }}
+                                  className="p-1.5 rounded-lg text-muted-foreground hover:text-gold hover:bg-white/5"
+                                  title="تغيير الاسم"
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                              </>
+                            )}
+                          </div>
                         );
                       })}
                     </div>
-                  </>
-                )}
-              </div>
-            )}
+
+                    {onCreateBranch && (
+                      <div className="border-t border-white/10 pt-2 space-y-1.5">
+                        <p className="text-[10px] font-semibold text-gold px-1">إضافة فرع جديد</p>
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={newBranchName}
+                            onChange={(e) => setNewBranchName(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === "Enter") void handleCreateBranchInline(); }}
+                            placeholder="اسم الفرع الجديد"
+                            className="h-9 min-w-0 flex-1 rounded-xl border border-gold/30 bg-black/40 px-2.5 text-xs text-ivory placeholder:text-muted-foreground/50 focus:outline-none focus:border-gold"
+                            dir="rtl"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => void handleCreateBranchInline()}
+                            disabled={!newBranchName.trim() || isCreatingBranch}
+                            className="shrink-0 rounded-xl gold-gradient px-3 text-black text-xs font-bold flex items-center gap-1 disabled:opacity-40"
+                          >
+                            <Plus size={14} />
+                            إضافة
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                unlockAudioPlayback();
-                preloadAudioBuffers();
-                setShowSoundPicker(true);
-              }}
-              className="p-1.5 rounded-lg bg-gold/10 border border-gold/25 text-gold"
-            >
+            <button type="button" onClick={() => { unlockAudioPlayback(); preloadAudioBuffers(); setShowSoundPicker(true); }} className="p-1.5 rounded-lg bg-gold/10 border border-gold/25 text-gold">
               <Volume2 size={15} />
             </button>
             {itemCount > 0 && (
@@ -935,11 +808,7 @@ export default function SalesView({
               </div>
             )}
             {onOpenProducts && items.length > 0 && (
-              <button
-                type="button"
-                onClick={onOpenProducts}
-                className="px-3 py-1.5 rounded-lg gold-gradient text-black text-xs font-bold flex items-center gap-1"
-              >
+              <button type="button" onClick={onOpenProducts} className="px-3 py-1.5 rounded-lg gold-gradient text-black text-xs font-bold flex items-center gap-1">
                 <Plus size={14} /> إضافة
               </button>
             )}
@@ -982,7 +851,6 @@ export default function SalesView({
             </button>
           </div>
         )}
-
         {items.length > 0 && (
           <div className="min-h-0 flex-1 overflow-y-auto mb-3 space-y-1">
             {items.map((item) => (
@@ -990,7 +858,6 @@ export default function SalesView({
             ))}
           </div>
         )}
-
         {items.length === 0 && (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center text-muted-foreground px-4">
             <ShoppingBag size={40} className="mb-3 opacity-30 text-gold/50" />
@@ -1002,7 +869,6 @@ export default function SalesView({
             )}
           </div>
         )}
-
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">خصم:</span>
@@ -1013,7 +879,6 @@ export default function SalesView({
             <p className="text-xl font-bold text-gold numeric">{finalTotal.toFixed(2)}<span className="text-xs font-normal mr-1">{settings.currency}</span></p>
           </div>
         </div>
-
         <div className="flex gap-2">
           <button type="button" onClick={() => setConfirmClearCartOpen(true)} disabled={items.length === 0} className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 disabled:opacity-30">
             <Trash2 size={18} />
@@ -1065,15 +930,12 @@ export default function SalesView({
           <WeightEntryModal productName={weightedModal.product.name} unitPrice={weightedModal.product.price} currency={settings.currency} onConfirm={handleWeightedConfirm} onClose={() => setWeightedModal(null)} />
         </div>
       )}
-
       {confirmClearCartOpen && (
         <ConfirmClearCartModal onConfirm={() => { clearCart(); setDiscount(0); setLastCartUndo(null); setConfirmClearCartOpen(false); }} onCancel={() => setConfirmClearCartOpen(false)} />
       )}
-
       {showSoundPicker && (
         <SoundPickerModal foundFile={foundSoundFile} newFile={newSoundFile} onSelectFound={chooseFoundSound} onSelectNew={chooseNewSound} onClose={() => setShowSoundPicker(false)} />
       )}
-
       {paymentModalOpen && (
         <PaymentModal total={finalTotal} currency={settings.currency} onConfirm={handlePaymentConfirm} onClose={() => setPaymentModalOpen(false)} />
       )}
@@ -1174,66 +1036,29 @@ function WeightEntryModal({ productName, unitPrice, currency, onConfirm, onClose
   );
 }
 
-function ScannedProductCard({
-  item,
-  onIncrease,
-  onDecrease,
-  onRemove,
-  highlightNonce = 0,
-}: {
-  item: CartItem;
-  onIncrease: () => void;
-  onDecrease: () => void;
-  onRemove: () => void;
-  highlightNonce?: number;
-}) {
+function ScannedProductCard({ item, onIncrease, onDecrease, onRemove, highlightNonce = 0 }: { item: CartItem; onIncrease: () => void; onDecrease: () => void; onRemove: () => void; highlightNonce?: number; }) {
   const [feedback, setFeedback] = useState<"increase" | "decrease" | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
-  const key = item.variantId || item.productId;
   const clearLongPress = () => { if (longPressTimerRef.current !== null) { window.clearTimeout(longPressTimerRef.current); longPressTimerRef.current = null; } };
   useEffect(() => () => clearLongPress(), []);
-
   return (
-    <article
-      key={highlightNonce > 0 ? `hl-${highlightNonce}` : undefined}
-      className={`flex min-w-0 flex-col gap-1.5 rounded-xl border border-gold/20 bg-gradient-to-br from-[#1a1710] to-[#10100e] p-2 ${
-        highlightNonce > 0 ? "scan-card-arrived" : ""
-      }`}
-    >
+    <article key={highlightNonce > 0 ? `hl-${highlightNonce}` : undefined} className={`flex min-w-0 flex-col gap-1.5 rounded-xl border border-gold/20 bg-gradient-to-br from-[#1a1710] to-[#10100e] p-2 ${highlightNonce > 0 ? "scan-card-arrived" : ""}`}>
       <button
         type="button"
         style={{ touchAction: "manipulation", userSelect: "none" }}
         onPointerDown={(e) => {
           if (!e.isPrimary || e.button !== 0) return;
-          suppressClickRef.current = false;
-          clearLongPress();
-          longPressTimerRef.current = window.setTimeout(() => {
-            longPressTimerRef.current = null;
-            suppressClickRef.current = true;
-            setFeedback("decrease");
-            onDecrease();
-          }, 450);
+          suppressClickRef.current = false; clearLongPress();
+          longPressTimerRef.current = window.setTimeout(() => { longPressTimerRef.current = null; suppressClickRef.current = true; setFeedback("decrease"); onDecrease(); }, 450);
         }}
         onPointerUp={() => clearLongPress()}
         onPointerCancel={() => clearLongPress()}
         onClick={(e) => {
-          if (suppressClickRef.current) {
-            e.preventDefault();
-            e.stopPropagation();
-            suppressClickRef.current = false;
-            return;
-          }
-          setFeedback("increase");
-          onIncrease();
+          if (suppressClickRef.current) { e.preventDefault(); e.stopPropagation(); suppressClickRef.current = false; return; }
+          setFeedback("increase"); onIncrease();
         }}
-        className={`flex min-h-[72px] w-full items-start justify-between gap-2 rounded-lg p-2 text-right ${
-          feedback === "increase"
-            ? "bg-gold/10 ring-1 ring-gold/50"
-            : feedback === "decrease"
-              ? "bg-rose-300/10 ring-1 ring-rose-300/40"
-              : "hover:bg-white/[0.035]"
-        }`}
+        className={`flex min-h-[72px] w-full items-start justify-between gap-2 rounded-lg p-2 text-right ${feedback === "increase" ? "bg-gold/10 ring-1 ring-gold/50" : feedback === "decrease" ? "bg-rose-300/10 ring-1 ring-rose-300/40" : "hover:bg-white/[0.035]"}`}
       >
         <span className="min-w-0 flex-1">
           <span className="block truncate text-xs font-bold text-ivory">{item.name}</span>
