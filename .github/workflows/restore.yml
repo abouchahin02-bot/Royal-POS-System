@@ -1,0 +1,17 @@
+name: Restore version 190
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git restore --source=90a08ad --staged --worktree . ':(exclude).github'
+          git commit -m "Restore version #190"
+          git push
