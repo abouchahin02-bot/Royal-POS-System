@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from "react";
 import {
   Building2,
   Check,
+  ChevronDown,
   ChevronLeft,
   Crown,
   LoaderCircle,
@@ -18,11 +19,6 @@ interface BranchSelectorProps {
   onCreate: (name: string) => Promise<Branch | null>;
 }
 
-/**
- * The branch hand-off screen is intentionally state-light: the parent owns
- * the branch collection and persistence, while this component owns only the
- * temporary selection and create form state.
- */
 export function BranchSelector({
   branches,
   online,
@@ -31,16 +27,30 @@ export function BranchSelector({
 }: BranchSelectorProps) {
   const branchNameId = useId();
   const [selectedBranchId, setSelectedBranchId] = useState<string | null>(null);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [branchName, setBranchName] = useState("");
   const [isCreating, setIsCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
   const trimmedName = branchName.trim();
   const canCreate = trimmedName.length > 0 && !isCreating;
+  const hasMultipleBranches = branches.length > 1;
+  const selectedBranch =
+    branches.find((b) => b.id === selectedBranchId) ?? branches[0] ?? null;
 
   const handleSelect = (branch: Branch) => {
     setSelectedBranchId(branch.id);
-    onSelect(branch);
+    setDropdownOpen(false);
+    // إذا كان فرعاً واحداً فقط ندخل مباشرة
+    if (!hasMultipleBranches) {
+      onSelect(branch);
+    }
+  };
+
+  const handleConfirmSelection = () => {
+    if (selectedBranch) {
+      onSelect(selectedBranch);
+    }
   };
 
   const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
@@ -59,6 +69,7 @@ export function BranchSelector({
 
       setBranchName("");
       setSelectedBranchId(createdBranch.id);
+      setDropdownOpen(false);
       onSelect(createdBranch);
     } catch {
       setCreateError("تعذّر إنشاء الفرع. حاول مرة أخرى.");
@@ -91,6 +102,7 @@ export function BranchSelector({
       />
 
       <section className="relative mx-auto w-full max-w-5xl">
+        {/* الترويسة */}
         <div className="mb-8 flex items-center justify-between gap-4 sm:mb-12">
           <div className="flex items-center gap-3">
             <div className="relative flex h-12 w-12 items-center justify-center rounded-[1rem] border border-[#d4af37]/50 bg-[#d4af37]/10 text-[#f0d060] shadow-[0_8px_30px_rgba(212,175,55,.12)]">
@@ -127,6 +139,7 @@ export function BranchSelector({
         </div>
 
         <div className="grid gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:items-start lg:gap-14">
+          {/* الجانب الأيمن: العنوان + قائمة الفروع المنسدلة */}
           <div>
             <div className="mb-7 max-w-xl">
               <div className="mb-4 flex items-center gap-3 text-[#d4af37]">
@@ -145,85 +158,118 @@ export function BranchSelector({
               </p>
             </div>
 
-            <div className="mb-3 flex items-end justify-between gap-4">
-              <div>
-                <h2 className="text-sm font-bold text-[#f8f1dc]">الفروع المسجلة</h2>
-                <p className="mt-1 text-xs text-[#f4eedc]/40">
-                  {branches.length
-                    ? `${branches.length} ${branches.length === 1 ? "فرع" : "فروع"} متاحة`
-                    : "لا توجد فروع بعد"}
-                </p>
-              </div>
-              {selectedBranchId && (
-                <span className="text-xs text-[#d4af37]">تم اختيار الفرع</span>
-              )}
-            </div>
+            {/* القائمة المنسدلة للفروع عند تعددها */}
+            {hasMultipleBranches && (
+              <div className="relative mb-4">
+                <button
+                  type="button"
+                  onClick={() => setDropdownOpen((v) => !v)}
+                  aria-haspopup="listbox"
+                  aria-expanded={dropdownOpen}
+                  className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#d4af37]/40 bg-[#11110f]/90 px-4 py-3.5 text-right transition hover:border-[#d4af37] focus:outline-none focus:ring-2 focus:ring-[#d4af37]/30"
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#d4af37]/40 bg-[#d4af37]/10 text-[#d4af37]">
+                      <Building2 className="h-5 w-5" strokeWidth={1.7} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[10px] text-[#f4eedc]/45">
+                        الفرع المختار
+                      </span>
+                      <span className="block truncate text-sm font-bold text-[#f8f1dc]">
+                        {selectedBranch ? selectedBranch.name : "اختر فرعاً..."}
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronDown
+                    className={`h-5 w-5 shrink-0 text-[#d4af37] transition-transform ${
+                      dropdownOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
 
-            {branches.length > 0 ? (
-              <div
-                aria-label="الفروع المسجلة"
-                className="grid gap-3 sm:grid-cols-2"
-                role="list"
-              >
-                {branches.map((branch, index) => {
-                  const isSelected = selectedBranchId === branch.id;
-                  return (
-                    <div key={branch.id} role="listitem">
-                      <button
-                        type="button"
-                        aria-pressed={isSelected}
-                        onClick={() => handleSelect(branch)}
-                        className={`group relative flex min-h-[100px] w-full items-center gap-3 overflow-hidden rounded-2xl border p-4 text-right transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f0d060] focus-visible:ring-offset-2 focus-visible:ring-offset-[#080807] ${
-                          isSelected
-                            ? "border-[#d4af37] bg-[#d4af37]/[0.13] shadow-[0_12px_35px_rgba(212,175,55,.11)]"
-                            : "border-[#f0eedc]/[0.11] bg-[#11110f]/80 hover:border-[#d4af37]/60 hover:bg-[#d4af37]/[0.07]"
-                        }`}
-                      >
-                      <span
-                        aria-hidden="true"
-                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border text-[#d4af37] transition ${
-                          isSelected
-                            ? "border-[#d4af37]/70 bg-[#d4af37] text-[#0b0a08]"
-                            : "border-[#d4af37]/25 bg-[#d4af37]/[0.08] group-hover:border-[#d4af37]/60"
-                        }`}
-                      >
-                        <Building2 className="h-5 w-5" strokeWidth={1.7} />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="mb-1 block truncate text-[15px] font-bold text-[#f8f1dc]">
-                          {branch.name}
-                        </span>
-                        <span className="block font-mono text-[10px] tracking-[0.1em] text-[#f4eedc]/35">
-                          BRANCH {String(index + 1).padStart(2, "0")}
-                        </span>
-                      </span>
-                      <span
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition ${
-                          isSelected
-                            ? "border-[#d4af37] bg-[#d4af37] text-[#0b0a08]"
-                            : "border-[#f4eedc]/15 text-transparent group-hover:border-[#d4af37]/50"
-                        }`}
-                      >
-                        <Check aria-hidden="true" className="h-4 w-4" strokeWidth={2.5} />
-                      </span>
-                      </button>
+                {dropdownOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-10"
+                      onClick={() => setDropdownOpen(false)}
+                    />
+                    <div
+                      role="listbox"
+                      className="absolute right-0 left-0 z-20 mt-2 max-h-64 overflow-y-auto rounded-2xl border border-[#d4af37]/40 bg-[#11110f] p-1.5 shadow-2xl"
+                    >
+                      {branches.map((branch, index) => {
+                        const isSelected = selectedBranch?.id === branch.id;
+                        return (
+                          <button
+                            key={branch.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            onClick={() => handleSelect(branch)}
+                            className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-right transition ${
+                              isSelected
+                                ? "bg-[#d4af37]/15 text-[#d4af37]"
+                                : "text-[#f8f1dc] hover:bg-white/5"
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <Building2 className="h-4 w-4 shrink-0 text-[#d4af37]" />
+                              <span className="truncate text-sm font-semibold">
+                                {branch.name}
+                              </span>
+                              <span className="font-mono text-[10px] text-[#f4eedc]/35">
+                                #{String(index + 1).padStart(2, "0")}
+                              </span>
+                            </span>
+                            {isSelected && (
+                              <Check className="h-4 w-4 shrink-0 text-[#d4af37]" strokeWidth={2.5} />
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
-                  );
-                })}
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleConfirmSelection}
+                  disabled={!selectedBranch}
+                  className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#d4af37] px-4 text-sm font-bold text-[#0b0a08] transition hover:bg-[#f0d060] disabled:opacity-40"
+                >
+                  <span>دخول الفرع المحدد</span>
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
               </div>
-            ) : (
-              <div className="rounded-2xl border border-dashed border-[#d4af37]/30 bg-[#11110f]/65 px-6 py-9 text-center">
-                <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#d4af37]/30 bg-[#d4af37]/[0.08] text-[#d4af37]">
-                  <Building2 aria-hidden="true" className="h-5 w-5" strokeWidth={1.6} />
-                </div>
-                <h2 className="text-sm font-bold text-[#f8f1dc]">لا يوجد فرع حتى الآن</h2>
-                <p className="mx-auto mt-2 max-w-xs text-xs leading-6 text-[#f4eedc]/45">
-                  أضف أول فرع لمتابعة المخزون والمبيعات من مكان واحد.
-                </p>
-              </div>
+            )}
+
+            {/* إذا كان هناك فرع واحد فقط: بطاقة دخول مباشر */}
+            {branches.length === 1 && (
+              <button
+                type="button"
+                onClick={() => handleSelect(branches[0])}
+                className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[#d4af37]/40 bg-[#d4af37]/[0.08] p-4 text-right transition hover:border-[#d4af37] hover:bg-[#d4af37]/[0.15]"
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#d4af37] text-[#0b0a08]">
+                    <Building2 className="h-5 w-5" strokeWidth={1.7} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-[15px] font-bold text-[#f8f1dc]">
+                      {branches[0].name}
+                    </span>
+                    <span className="block font-mono text-[10px] tracking-[0.1em] text-[#f4eedc]/45">
+                      اضغط للدخول إلى الفرع
+                    </span>
+                  </span>
+                </span>
+                <ChevronLeft className="h-5 w-5 text-[#d4af37]" />
+              </button>
             )}
           </div>
 
+          {/* الجانب الأيسر: إطار إضافة فرع جديد (مرفوع للمكان الرئيسي) */}
           <aside className="rounded-[1.5rem] border border-[#d4af37]/25 bg-[#11110f]/90 p-5 shadow-[0_18px_55px_rgba(0,0,0,.28)] sm:p-6">
             <div className="mb-6 flex items-start justify-between gap-4">
               <div>
@@ -295,7 +341,11 @@ export function BranchSelector({
               ) : (
                 <WifiOff aria-hidden="true" className="h-3.5 w-3.5 text-[#f0d060]/75" />
               )}
-              <span>{online ? "سيتم حفظ الفرع ومزامنته تلقائياً" : "سيُحفظ الفرع محلياً حتى عودة الاتصال"}</span>
+              <span>
+                {online
+                  ? "سيتم حفظ الفرع ومزامنته تلقائياً"
+                  : "سيُحفظ الفرع محلياً حتى عودة الاتصال"}
+              </span>
             </div>
           </aside>
         </div>
