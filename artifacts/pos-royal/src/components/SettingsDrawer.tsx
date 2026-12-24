@@ -54,33 +54,41 @@ export default function SettingsDrawer({
 }: SettingsDrawerProps) {
   const { settings, updateSettings } = useSettings();
   const [view, setView] = useState<View>("main");
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
 
   const savedPassword = (settings.inventoryPassword ?? "").trim();
   const isLocked = savedPassword.length > 0;
 
+  // حقول الإدخال
   const [passwordInput, setPasswordInput] = useState("");
   const [confirmInput, setConfirmInput] = useState("");
   const [oldPasswordInput, setOldPasswordInput] = useState("");
-  const [mode, setMode] = useState<"set" | "change" | "remove">("set");
+
+  // إظهار/إخفاء كل خانة على حدة
+  const [showNew, setShowNew] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [showOld, setShowOld] = useState(false);
+
+  // وضع القفل الحالي
+  const [mode, setMode] = useState<"set" | "change" | "remove" | "idle">("idle");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
+  // إعادة ضبط كل شيء عند فتح/إغلاق الإعدادات أو تغير حالة القفل
   useEffect(() => {
     if (!open) {
       setView("main");
-      setShowPassword(false);
-      setShowConfirm(false);
-      setPasswordInput("");
-      setConfirmInput("");
-      setOldPasswordInput("");
-      setError("");
-      setSuccess("");
-      setMode("set");
-    } else {
-      setMode(isLocked ? "change" : "set");
     }
+    // إعادة تعيين النماذج والحالة
+    setPasswordInput("");
+    setConfirmInput("");
+    setOldPasswordInput("");
+    setShowNew(false);
+    setShowConfirm(false);
+    setShowOld(false);
+    setError("");
+    setSuccess("");
+    // إذا كان مقفلاً نبدأ بوضع idle حتى يختار المستخدم تغيير أو إلغاء
+    setMode("idle");
   }, [open, isLocked]);
 
   const persistPassword = (value: string) => {
@@ -97,6 +105,15 @@ export default function SettingsDrawer({
     );
   };
 
+  const resetFields = () => {
+    setPasswordInput("");
+    setConfirmInput("");
+    setOldPasswordInput("");
+    setShowNew(false);
+    setShowConfirm(false);
+    setShowOld(false);
+  };
+
   const handleLock = () => {
     setError("");
     setSuccess("");
@@ -109,8 +126,8 @@ export default function SettingsDrawer({
       return;
     }
     persistPassword(passwordInput.trim());
-    setPasswordInput("");
-    setConfirmInput("");
+    resetFields();
+    setMode("idle");
     setSuccess("تم قفل إدارة المخزون بنجاح. احتفظ بكلمة السر!");
   };
 
@@ -130,9 +147,8 @@ export default function SettingsDrawer({
       return;
     }
     persistPassword(passwordInput.trim());
-    setOldPasswordInput("");
-    setPasswordInput("");
-    setConfirmInput("");
+    resetFields();
+    setMode("idle");
     setSuccess("تم تغيير كلمة السر بنجاح");
   };
 
@@ -144,10 +160,8 @@ export default function SettingsDrawer({
       return;
     }
     persistPassword("");
-    setOldPasswordInput("");
-    setPasswordInput("");
-    setConfirmInput("");
-    setMode("set");
+    resetFields();
+    setMode("idle");
     setSuccess("تم إلغاء القفل");
   };
 
@@ -230,7 +244,7 @@ export default function SettingsDrawer({
                     {/* تعيين كلمة سر لأول مرة */}
                     <div className="relative">
                       <input
-                        type={showPassword ? "text" : "password"}
+                        type={showNew ? "text" : "password"}
                         value={passwordInput}
                         onChange={(e) => {
                           setPasswordInput(e.target.value);
@@ -244,11 +258,11 @@ export default function SettingsDrawer({
                       />
                       <button
                         type="button"
-                        onClick={() => setShowPassword((v) => !v)}
+                        onClick={() => setShowNew((v) => !v)}
                         className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
                         aria-label="إظهار/إخفاء"
                       >
-                        {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                        {showNew ? <EyeOff size={16} /> : <Eye size={16} />}
                       </button>
                     </div>
                     <div className="relative">
@@ -294,12 +308,13 @@ export default function SettingsDrawer({
                   </>
                 ) : (
                   <>
-                    {/* تغيير أو إلغاء القفل */}
+                    {/* أزرار اختيار الوضع */}
                     <div className="grid grid-cols-2 gap-2 p-1 rounded-lg bg-white/5 border border-gold/15">
                       <button
                         type="button"
                         onClick={() => {
-                          setMode("change");
+                          setMode(mode === "change" ? "idle" : "change");
+                          resetFields();
                           setError("");
                           setSuccess("");
                         }}
@@ -312,7 +327,8 @@ export default function SettingsDrawer({
                       <button
                         type="button"
                         onClick={() => {
-                          setMode("remove");
+                          setMode(mode === "remove" ? "idle" : "remove");
+                          resetFields();
                           setError("");
                           setSuccess("");
                         }}
@@ -324,74 +340,143 @@ export default function SettingsDrawer({
                       </button>
                     </div>
 
-                    <input
-                      type="password"
-                      value={oldPasswordInput}
-                      onChange={(e) => {
-                        setOldPasswordInput(e.target.value);
-                        setError("");
-                        setSuccess("");
-                      }}
-                      placeholder="كلمة السر الحالية"
-                      className={inputClass}
-                      dir="ltr"
-                      autoComplete="current-password"
-                    />
-
                     {mode === "change" && (
                       <>
-                        <input
-                          type="password"
-                          value={passwordInput}
-                          onChange={(e) => {
-                            setPasswordInput(e.target.value);
-                            setError("");
-                            setSuccess("");
-                          }}
-                          placeholder="كلمة السر الجديدة"
-                          className={inputClass}
-                          dir="ltr"
-                          autoComplete="new-password"
-                        />
-                        <input
-                          type="password"
-                          value={confirmInput}
-                          onChange={(e) => {
-                            setConfirmInput(e.target.value);
-                            setError("");
-                            setSuccess("");
-                          }}
-                          placeholder="تأكيد كلمة السر الجديدة"
-                          className={inputClass}
-                          dir="ltr"
-                          autoComplete="new-password"
-                        />
+                        <div className="relative">
+                          <input
+                            type={showOld ? "text" : "password"}
+                            value={oldPasswordInput}
+                            onChange={(e) => {
+                              setOldPasswordInput(e.target.value);
+                              setError("");
+                              setSuccess("");
+                            }}
+                            placeholder="كلمة السر الحالية"
+                            className={`${inputClass} pl-10`}
+                            dir="ltr"
+                            autoComplete="current-password"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowOld((v) => !v)}
+                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
+                            aria-label="إظهار/إخفاء"
+                          >
+                            {showOld ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                        <div className="relative">
+                          <input
+                            type={showNew ? "text" : "password"}
+                            value={passwordInput}
+                            onChange={(e) => {
+                              setPasswordInput(e.target.value);
+                              setError("");
+                              setSuccess("");
+                            }}
+                            placeholder="كلمة السر الجديدة"
+                            className={`${inputClass} pl-10`}
+                            dir="ltr"
+                            autoComplete="new-password"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowNew((v) => !v)}
+                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
+                            aria-label="إظهار/إخفاء"
+                          >
+                            {showNew ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                        <div className="relative">
+                          <input
+                            type={showConfirm ? "text" : "password"}
+                            value={confirmInput}
+                            onChange={(e) => {
+                              setConfirmInput(e.target.value);
+                              setError("");
+                              setSuccess("");
+                            }}
+                            placeholder="تأكيد كلمة السر الجديدة"
+                            className={`${inputClass} pl-10`}
+                            dir="ltr"
+                            autoComplete="new-password"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowConfirm((v) => !v)}
+                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
+                            aria-label="إظهار/إخفاء"
+                          >
+                            {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                        {error && <p className="text-[11px] text-red-400">{error}</p>}
+                        {success && (
+                          <p className="text-[11px] text-emerald-400 flex items-center gap-1">
+                            <Check size={12} /> {success}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleChangePassword}
+                          className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold"
+                        >
+                          تغيير كلمة السر
+                        </button>
                       </>
                     )}
 
-                    {error && <p className="text-[11px] text-red-400">{error}</p>}
-                    {success && (
-                      <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                        <Check size={12} /> {success}
-                      </p>
+                    {mode === "remove" && (
+                      <>
+                        <div className="relative">
+                          <input
+                            type={showOld ? "text" : "password"}
+                            value={oldPasswordInput}
+                            onChange={(e) => {
+                              setOldPasswordInput(e.target.value);
+                              setError("");
+                              setSuccess("");
+                            }}
+                            placeholder="كلمة السر الحالية"
+                            className={`${inputClass} pl-10`}
+                            dir="ltr"
+                            autoComplete="current-password"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowOld((v) => !v)}
+                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
+                            aria-label="إظهار/إخفاء"
+                          >
+                            {showOld ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                        {error && <p className="text-[11px] text-red-400">{error}</p>}
+                        {success && (
+                          <p className="text-[11px] text-emerald-400 flex items-center gap-1">
+                            <Check size={12} /> {success}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleRemoveLock}
+                          className="w-full py-2.5 rounded-xl bg-red-500/20 border border-red-400/30 text-red-300 text-xs font-bold"
+                        >
+                          تأكيد إلغاء القفل
+                        </button>
+                      </>
                     )}
 
-                    {mode === "change" ? (
-                      <button
-                        type="button"
-                        onClick={handleChangePassword}
-                        className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold"
-                      >
-                        تغيير كلمة السر
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={handleRemoveLock}
-                        className="w-full py-2.5 rounded-xl bg-red-500/20 border border-red-400/30 text-red-300 text-xs font-bold"
-                      >
-                        تأكيد إلغاء القفل
-                      </button>
+                    {mode === "idle" && (error || success) && (
+                      <>
+                        {error && <p className="text-[11px] text-red-400">{error}</p>}
+                        {success && (
+                          <p className="text-[11px] text-emerald-400 flex items-center gap-1">
+                            <Check size={12} /> {success}
+                          </p>
+                        )}
+                      </>
                     )}
                   </>
                 )}
