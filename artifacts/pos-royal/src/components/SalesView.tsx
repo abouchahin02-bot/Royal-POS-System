@@ -12,7 +12,6 @@ import {
   Zap,
   ChevronDown,
   Undo2,
-  Volume2,
   Play,
   Building2,
   Check,
@@ -34,7 +33,6 @@ const FOUND_SOUND_STORAGE_KEY = "royal_pos_scan_found_sound_v1";
 const NEW_SOUND_STORAGE_KEY = "royal_pos_scan_new_sound_v1";
 const SCAN_SESSION_STORAGE_KEY = "royal_pos_scan_session_v1";
 
-/* ===================== أصوات مسح الباركود ===================== */
 interface SoundOption { file: string; label: string; description: string; }
 const SOUND_FILES: SoundOption[] = [
   { file: "03_double_beep.mp3", label: "صفير مزدوج", description: "نغمة قصيرة مزدوجة كلاسيكية" },
@@ -249,7 +247,6 @@ export default function SalesView({
     try { const s = window.localStorage.getItem(NEW_SOUND_STORAGE_KEY); if (s && SOUND_FILES.some((x) => x.file === s)) return s; } catch {}
     return DEFAULT_NEW_SOUND;
   });
-  const [showSoundPicker, setShowSoundPicker] = useState(false);
 
   useEffect(() => {
     const onSoundChanged = (event: Event) => {
@@ -307,17 +304,6 @@ export default function SalesView({
   }, []);
 
   useEffect(() => { saveScanSession(getActiveBranchId(), scanSessionItems); }, [scanSessionItems]);
-
-  const chooseFoundSound = (file: string) => {
-    unlockAudioPlayback(); setFoundSoundFile(file);
-    try { window.localStorage.setItem(FOUND_SOUND_STORAGE_KEY, file); } catch {}
-    playMp3Sound(file, "found");
-  };
-  const chooseNewSound = (file: string) => {
-    unlockAudioPlayback(); setNewSoundFile(file);
-    try { window.localStorage.setItem(NEW_SOUND_STORAGE_KEY, file); } catch {}
-    playMp3Sound(file, "new");
-  };
 
   const scheduleQuickAdd = useCallback((barcode: string) => {
     if (quickAddTimerRef.current !== null) window.clearTimeout(quickAddTimerRef.current);
@@ -798,9 +784,6 @@ export default function SalesView({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button type="button" onClick={() => { unlockAudioPlayback(); preloadAudioBuffers(); setShowSoundPicker(true); }} className="p-1.5 rounded-lg bg-gold/10 border border-gold/25 text-gold">
-              <Volume2 size={15} />
-            </button>
             {itemCount > 0 && (
               <div className="px-2.5 py-1 rounded-lg bg-gold/10 border border-gold/25 flex items-center gap-1.5">
                 <ShoppingBag size={12} className="text-gold" />
@@ -933,47 +916,9 @@ export default function SalesView({
       {confirmClearCartOpen && (
         <ConfirmClearCartModal onConfirm={() => { clearCart(); setDiscount(0); setLastCartUndo(null); setConfirmClearCartOpen(false); }} onCancel={() => setConfirmClearCartOpen(false)} />
       )}
-      {showSoundPicker && (
-        <SoundPickerModal foundFile={foundSoundFile} newFile={newSoundFile} onSelectFound={chooseFoundSound} onSelectNew={chooseNewSound} onClose={() => setShowSoundPicker(false)} />
-      )}
       {paymentModalOpen && (
         <PaymentModal total={finalTotal} currency={settings.currency} onConfirm={handlePaymentConfirm} onClose={() => setPaymentModalOpen(false)} />
       )}
-    </div>
-  );
-}
-
-function SoundPickerModal({ foundFile, newFile, onSelectFound, onSelectNew, onClose }: { foundFile: string; newFile: string; onSelectFound: (file: string) => void; onSelectNew: (file: string) => void; onClose: () => void; }) {
-  const [tab, setTab] = useState<"found" | "new">("found");
-  const currentFile = tab === "found" ? foundFile : newFile;
-  const handleSelect = tab === "found" ? onSelectFound : onSelectNew;
-  return (
-    <div className="fixed inset-0 z-[150] flex items-start justify-center p-4 pt-8 overflow-y-auto" dir="rtl">
-      <div className="absolute inset-0 bg-black/80" onClick={onClose} />
-      <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-5 border border-gold/30">
-        <h3 className="text-base font-bold gold-text mb-3">إعدادات صوت الباركود</h3>
-        <div className="grid grid-cols-2 gap-2 mb-3 p-1 rounded-xl bg-white/5 border border-gold/15">
-          <button type="button" onClick={() => setTab("found")} className={`py-2 rounded-lg text-xs font-bold ${tab === "found" ? "gold-gradient text-black" : "text-muted-foreground"}`}>المادة المسجلة</button>
-          <button type="button" onClick={() => setTab("new")} className={`py-2 rounded-lg text-xs font-bold ${tab === "new" ? "gold-gradient text-black" : "text-muted-foreground"}`}>المادة غير المسجلة</button>
-        </div>
-        <div className="space-y-2 max-h-[52vh] overflow-y-auto">
-          {SOUND_FILES.map((sound) => {
-            const isSelected = currentFile === sound.file;
-            return (
-              <div key={sound.file} className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 ${isSelected ? "border-gold bg-gold/10" : "border-white/10 bg-white/[0.03]"}`}>
-                <button type="button" onClick={() => handleSelect(sound.file)} className="flex-1 text-right min-w-0">
-                  <p className="text-xs font-bold text-ivory">{sound.label}</p>
-                  <p className="text-[10px] text-muted-foreground">{sound.description}</p>
-                </button>
-                <button type="button" onClick={() => handleSelect(sound.file)} className="shrink-0 rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1.5 text-[10px] font-bold text-gold flex items-center gap-1">
-                  <Play size={11} /> تجربة
-                </button>
-              </div>
-            );
-          })}
-        </div>
-        <button type="button" onClick={onClose} className="w-full mt-4 py-2.5 rounded-xl gold-gradient text-black font-bold text-sm">تم</button>
-      </div>
     </div>
   );
 }
