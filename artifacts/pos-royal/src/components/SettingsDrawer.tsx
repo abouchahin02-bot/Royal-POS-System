@@ -10,6 +10,9 @@ import {
   Printer,
   ChevronLeft,
   ChevronRight,
+  Lock,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
 import type { AppSettings, Branch } from "../types";
@@ -44,10 +47,13 @@ const inputClass =
 export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }: SettingsDrawerProps) {
   const { settings, updateSettings } = useSettings();
   const [view, setView] = useState<View>("main");
+  const [showPassword, setShowPassword] = useState(false);
 
-  // عند إغلاق الإعدادات نعود إلى الصفحة الرئيسية
   useEffect(() => {
-    if (!open) setView("main");
+    if (!open) {
+      setView("main");
+      setShowPassword(false);
+    }
   }, [open]);
 
   const menu = [
@@ -125,6 +131,38 @@ export default function SettingsDrawer({ open, onClose, branch, onSwitchBranch }
                   className="h-4 w-4 shrink-0 mt-1 accent-[#d4af37]"
                 />
               </label>
+
+              {/* ===== كلمة سر إدارة المخزون ===== */}
+              <div className="rounded-xl border border-gold/20 bg-white/5 p-3.5 space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <Lock size={18} className="text-gold shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-ivory">كلمة سر إدارة المخزون</p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      عند تعيينها، لن تظهر إدارة المنتجات ولا إجمالي التكلفة والبيع إلا بعد إدخالها
+                    </p>
+                  </div>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    value={settings.inventoryPassword ?? ""}
+                    onChange={(e) => updateSettings({ inventoryPassword: e.target.value })}
+                    placeholder="اتركها فارغة لتعطيل القفل"
+                    className={`${inputClass} pl-10`}
+                    dir="ltr"
+                    autoComplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
+                    aria-label="إظهار/إخفاء كلمة السر"
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
 
               <div className="space-y-3">
                 {menu.map(({ id, label, hint, Icon }) => (
