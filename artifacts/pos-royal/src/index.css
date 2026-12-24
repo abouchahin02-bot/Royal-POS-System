@@ -10,9 +10,7 @@
   --ivory: #f5efe0;
 }
 
-html,
-body,
-#root {
+html, body, #root {
   height: 100%;
   margin: 0;
   padding: 0;
@@ -31,13 +29,7 @@ body {
 }
 
 .gold-text {
-  background: linear-gradient(
-    180deg,
-    #fff6c8 0%,
-    #f6d778 35%,
-    #d4af37 65%,
-    #8f6b18 100%
-  );
+  background: linear-gradient(180deg, #fff6c8 0%, #f6d778 35%, #d4af37 65%, #8f6b18 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -47,19 +39,10 @@ body {
 }
 
 .gold-gradient {
-  background: linear-gradient(
-    135deg,
-    #fff6c8 0%,
-    #f9e498 20%,
-    #d4af37 50%,
-    #aa7c11 75%,
-    #f5d77f 100%
-  );
+  background: linear-gradient(135deg, #fff6c8 0%, #f9e498 20%, #d4af37 50%, #aa7c11 75%, #f5d77f 100%);
   color: #1a1304;
   text-shadow: 0 1px 1px rgba(255, 255, 255, 0.55);
-  box-shadow:
-    0 4px 15px rgba(212, 175, 55, 0.5),
-    inset 0 1px 2px rgba(255, 255, 255, 0.8);
+  box-shadow: 0 4px 15px rgba(212, 175, 55, 0.5), inset 0 1px 2px rgba(255, 255, 255, 0.8);
   border: 1px solid #f7e08b;
 }
 
@@ -69,22 +52,14 @@ body {
 }
 
 .glass-card {
-  background: linear-gradient(
-    145deg,
-    rgba(255, 246, 200, 0.06),
-    rgba(20, 16, 8, 0.75)
-  );
+  background: linear-gradient(145deg, rgba(255, 246, 200, 0.06), rgba(20, 16, 8, 0.75));
   border: 1px solid rgba(212, 175, 55, 0.25);
   backdrop-filter: blur(12px);
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
 }
 
 .glass-card-strong {
-  background: linear-gradient(
-    145deg,
-    rgba(30, 24, 12, 0.95),
-    rgba(10, 9, 6, 0.98)
-  );
+  background: linear-gradient(145deg, rgba(30, 24, 12, 0.95), rgba(10, 9, 6, 0.98));
   border: 1px solid rgba(212, 175, 55, 0.35);
   backdrop-filter: blur(16px);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.75);
@@ -95,16 +70,10 @@ body {
   font-feature-settings: "tnum";
 }
 
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 .animate-fade-in { animation: fadeIn 0.2s ease-out both; }
 
-@keyframes slideUp {
-  from { opacity: 0; transform: translateY(18px); }
-  to { opacity: 1; transform: translateY(0); }
-}
+@keyframes slideUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
 .animate-slide-up { animation: slideUp 0.25s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
 .scrollbar-none::-webkit-scrollbar { display: none; }
