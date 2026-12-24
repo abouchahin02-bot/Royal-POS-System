@@ -67,7 +67,6 @@ function readLocalRecord(key: string): LocalRecord | null {
         value: envelope.value,
       };
     }
-    // Existing installations store plain JSON. Treat it as the pre-migration version.
     return { key, updatedAt: 0, value: parsed };
   } catch {
     return null;
@@ -103,17 +102,12 @@ function queueIndexedDbWrite(record: LocalRecord): Promise<void> {
   return next;
 }
 
-/**
- * Restore the IndexedDB mirror before mounting branch-scoped screens. LocalStorage
- * remains the synchronous read path; newer IndexedDB records recover writes that
- * could not fit in LocalStorage.
- */
 export async function hydrateLocalDataFromIndexedDB(): Promise<void> {
   const db = await getIndexedDb();
   if (!db) return;
 
   try {
-    const indexedRecords = await db.getAll(INDEXED_DB_STORE) as LocalRecord[];
+    const indexedRecords = (await db.getAll(INDEXED_DB_STORE)) as LocalRecord[];
     const recordsByKey = new Map<string, LocalRecord>();
     for (const record of indexedRecords) {
       if (record && typeof record.key === "string" && record.key.startsWith(DB_PREFIX)) {
@@ -179,7 +173,7 @@ function safeGet<T>(key: string, fallback: T, branchId?: string): T {
   const record = memoryRecord && (!localRecord || memoryRecord.updatedAt > localRecord.updatedAt)
     ? memoryRecord
     : localRecord;
-  return record ? record.value as T : fallback;
+  return record ? (record.value as T) : fallback;
 }
 
 function safeSet(key: string, value: unknown, branchId?: string) {
@@ -219,7 +213,6 @@ export function getBranches(): Branch[] {
   const stored = safeGet<Branch[]>("branches", []);
   if (stored.length > 0) return stored;
 
-  // Migrate the pre-branch local installation into a named main branch.
   const hasLegacyData = Boolean(
     hasLocalValue(getKey("categories")) ||
     hasLocalValue(getKey("receipts")) ||
@@ -353,7 +346,10 @@ export function saveCart(cart: { items: import("../types").CartItem[] }, branchI
   safeSet("cart", cart, branchId);
 }
 
-export function findProductByBarcode(categories: CatalogCategory[], barcode: string): { product: Product; categoryId: string } | null {
+export function findProductByBarcode(
+  categories: CatalogCategory[],
+  barcode: string,
+): { product: Product; categoryId: string } | null {
   for (const cat of categories) {
     for (const item of cat.items) {
       if (item.barcode === barcode) return { product: item, categoryId: cat.id };
@@ -367,4 +363,79 @@ export function findProductByBarcode(categories: CatalogCategory[], barcode: str
 
 export function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+// ── حذف ونسخ بيانات الفرع ────────────────────────────────────
+
+export function deleteBranchData(branchId: string): void {
+  try {
+    const prefix = `${DB_PREFIX}branch_${branchId}_`;
+    const keysToRemove: string[] = [];
+
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(prefix)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      localStorage.removeItem(key);
+      memoryRecords.delete(key);
+    }
+
+    void (async () => {
+      const db = await getIndexedDb();
+      if (!db) return;
+      try {
+        const all = (await db.getAll(INDEXED_DB_STORE)) as LocalRecord[];
+        for (const rec of all) {
+          if (rec.key && rec.key.startsWith(prefix)) {
+            await db.delete(INDEXED_DB_STORE, rec.key);
+          }
+        }
+      } catch (error) {
+        reportStorageError(error);
+      }
+    })();
+  } catch {
+    // ignore
+  }
+}
+
+export function deleteBranch(branchId: string): Branch[] {
+  const branches = getBranches().filter((b) => b.id !== branchId);
+  saveBranches(branches);
+  deleteBranchData(branchId);
+  if (getActiveBranchId() === branchId) {
+    saveActiveBranchId("");
+  }
+  return branches;
+}
+
+/**
+ * نسخ المنتجات والمتغيرات فقط إلى الفرع الجديد
+ * (بدون الفواتير أو المدينين أو السجل المالي).
+ */
+export function duplicateBranchProductsOnly(
+  sourceBranchId: string,
+  targetBranchId: string,
+): void {
+  // 1) نسخ الفئات والمنتجات والمتغيرات
+  const categories = getCategories(sourceBranchId);
+  saveCategories(structuredClone(categories), targetBranchId);
+  setCategoriesUpdatedAt(Date.now(), targetBranchId);
+
+  // 2) نسخ الإعدادات الأساسية مع إزالة كلمة السر من الفرع الجديد
+  const sourceSettings = getSettings(sourceBranchId);
+  const targetSettings: AppSettings = {
+    ...sourceSettings,
+    inventoryPassword: "",
+  };
+  saveSettings(targetSettings, targetBranchId);
+
+  // 3) الفواتير تبدأ فارغة
+  saveReceipts([], targetBranchId);
+
+  // 4) السلة تبدأ فارغة
+  saveCart({ items: [] }, targetBranchId);
 }
