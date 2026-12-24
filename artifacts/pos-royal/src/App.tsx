@@ -97,6 +97,13 @@ function BranchGate() {
     setActiveBranchId(branch.id);
   }, []);
 
+  const handleSwitchBranch = useCallback((branchId: string) => {
+    const target = branches.find((b) => b.id === branchId);
+    if (!target) return;
+    saveActiveBranchId(target.id);
+    setActiveBranchId(target.id);
+  }, [branches]);
+
   if (!localStorageReady) {
     return (
       <main className="min-h-[100dvh] flex items-center justify-center bg-black text-ivory" dir="rtl">
@@ -125,10 +132,8 @@ function BranchGate() {
       <CartProvider key={activeBranch.id} branchId={activeBranch.id}>
         <BranchWorkspace
           branch={activeBranch}
-          onSwitchBranch={() => {
-            saveActiveBranchId("");
-            setActiveBranchId(null);
-          }}
+          branches={branches}
+          onSwitchBranch={handleSwitchBranch}
         />
       </CartProvider>
     </SettingsProvider>
@@ -137,10 +142,12 @@ function BranchGate() {
 
 function BranchWorkspace({
   branch,
+  branches,
   onSwitchBranch,
 }: {
   branch: Branch;
-  onSwitchBranch: () => void;
+  branches: Branch[];
+  onSwitchBranch: (branchId: string) => void;
 }) {
   const branchId = branch.id;
   const [activeView, setActiveView] = useState<ActiveView>("sales");
@@ -478,7 +485,6 @@ function BranchWorkspace({
         branch={branch}
         onSwitchBranch={() => {
           setSettingsOpen(false);
-          onSwitchBranch();
         }}
       />
 
@@ -491,6 +497,9 @@ function BranchWorkspace({
             externalScannerOpen={salesScannerOpen}
             onExternalScannerClose={() => setSalesScannerOpen(false)}
             onOpenProducts={() => setActiveView("products")}
+            branches={branches}
+            currentBranchId={branchId}
+            onSwitchBranch={onSwitchBranch}
           />
         )}
         {activeView === "products" && (
