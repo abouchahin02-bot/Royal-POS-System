@@ -122,6 +122,7 @@ export interface AppSettings {
   storePhone: string;
   currency: string;
   allowZeroStockSale: boolean;
+  inventoryPassword?: string;
   printer: PrinterSettings;
 }
 
@@ -139,6 +140,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   storePhone: "",
   currency: "ج.م",
   allowZeroStockSale: true,
+  inventoryPassword: "",
   printer: {
     name: "طابعة الفواتير",
     paperWidth: "58mm",
