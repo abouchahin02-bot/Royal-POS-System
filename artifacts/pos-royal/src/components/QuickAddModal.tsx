@@ -13,12 +13,13 @@ interface QuickAddModalProps {
 
 export default function QuickAddModal({ barcode, onSave, onClose }: QuickAddModalProps) {
   const { settings } = useSettings();
+  const hasBarcode = barcode !== "بدون باركود";
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
   const [isWeighted, setIsWeighted] = useState(false);
-  const [saveToCatalog, setSaveToCatalog] = useState(false);
-  const hasBarcode = barcode !== "بدون باركود";
+  // معلَّمة تلقائيًا عند وجود باركود (بعد المسح)
+  const [saveToCatalog, setSaveToCatalog] = useState(hasBarcode);
 
   const numericPrice = parseFloat(price) || 0;
   const numericCost = parseFloat(cost) || 0;
