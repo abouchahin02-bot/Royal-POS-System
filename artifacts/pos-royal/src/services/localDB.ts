@@ -365,7 +365,17 @@ export function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
-// ── حذف ونسخ بيانات الفرع ────────────────────────────────────
+// ── إدارة الفروع: تعديل الاسم، الحذف، النسخ ──────────────────
+
+export function renameBranch(branchId: string, newName: string): Branch[] {
+  const name = newName.trim();
+  if (!name) return getBranches();
+  const branches = getBranches().map((b) =>
+    b.id === branchId ? { ...b, name, updatedAt: Date.now() } : b,
+  );
+  saveBranches(branches);
+  return branches;
+}
 
 export function deleteBranchData(branchId: string): void {
   try {
@@ -412,20 +422,14 @@ export function deleteBranch(branchId: string): Branch[] {
   return branches;
 }
 
-/**
- * نسخ المنتجات والمتغيرات فقط إلى الفرع الجديد
- * (بدون الفواتير أو المدينين أو السجل المالي).
- */
 export function duplicateBranchProductsOnly(
   sourceBranchId: string,
   targetBranchId: string,
 ): void {
-  // 1) نسخ الفئات والمنتجات والمتغيرات
   const categories = getCategories(sourceBranchId);
   saveCategories(structuredClone(categories), targetBranchId);
   setCategoriesUpdatedAt(Date.now(), targetBranchId);
 
-  // 2) نسخ الإعدادات الأساسية مع إزالة كلمة السر من الفرع الجديد
   const sourceSettings = getSettings(sourceBranchId);
   const targetSettings: AppSettings = {
     ...sourceSettings,
@@ -433,9 +437,6 @@ export function duplicateBranchProductsOnly(
   };
   saveSettings(targetSettings, targetBranchId);
 
-  // 3) الفواتير تبدأ فارغة
   saveReceipts([], targetBranchId);
-
-  // 4) السلة تبدأ فارغة
   saveCart({ items: [] }, targetBranchId);
 }
