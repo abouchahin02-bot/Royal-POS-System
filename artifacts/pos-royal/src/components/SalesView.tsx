@@ -701,11 +701,18 @@ export default function SalesView({
   void scanSessionAction;
 
   return (
-    <div className="flex flex-col h-full pb-16" style={{ direction: "rtl" }}>
-      <div className={`glass-card-strong border-b border-gold/20 px-4 pt-3 pb-2 relative ${isSearchDropdownOpen ? "z-[75]" : ""}`}>
+    <div
+      className="flex flex-col h-full pb-16 gap-3 px-2 pt-2 bg-[#0b0d10]"
+      style={{ direction: "rtl" }}
+    >
+      <div
+        className={`glass-card-strong rounded-2xl border border-gold/25 px-4 pt-4 pb-3 relative shadow-lg ${
+          isSearchDropdownOpen ? "z-[75]" : ""
+        }`}
+      >
         <div className="relative flex items-center justify-between gap-2 mb-3">
           {/* اسم المتجر على اليمين */}
-          <h1 className="text-lg font-bold gold-text truncate shrink-0">
+          <h1 className="text-xl font-extrabold gold-text truncate shrink-0 tracking-wide">
             POS ABDE
           </h1>
 
@@ -904,7 +911,13 @@ export default function SalesView({
           </div>
         </div>
 
-        <div className={`relative flex items-center rounded-xl border ${inlineScannerActive ? "border-gold/60 bg-gold/5" : "border-gold/20 bg-white/5"}`}>
+        <div
+          className={`relative flex items-center rounded-2xl border shadow-inner transition-all ${
+            inlineScannerActive
+              ? "border-gold/70 bg-gold/10"
+              : "border-white/10 bg-white/[0.04]"
+          }`}
+        >
           <button onClick={() => { setInlineScannerActive(true); barcodeInputRef.current?.focus(); }} className="flex items-center justify-center w-10 h-10 rounded-r-xl shrink-0">
             <ScanBarcode size={18} />
           </button>
@@ -931,7 +944,7 @@ export default function SalesView({
 
       {isSearchDropdownOpen && <div className="fixed inset-0 z-[70]" onClick={() => setShowSearchDropdown(false)} />}
 
-      <div className="glass-card-strong flex min-h-0 flex-1 flex-col border-t border-gold/20 px-4 py-3">
+      <div className="glass-card-strong flex min-h-0 flex-1 flex-col rounded-2xl border border-gold/20 px-4 py-4 shadow-lg">
         {lastCartUndo && !externalScannerOpen && (
           <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-red-400/30 bg-red-500/10 px-3 py-1.5 shrink-0">
             <span className="text-[11px] text-ivory truncate">تم مسح: <span className="font-bold text-gold">{lastCartUndo.name}</span></span>
