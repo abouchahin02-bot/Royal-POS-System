@@ -84,12 +84,29 @@ function BranchGate() {
     };
   }, []);
 
+  // ✅ الاستماع لتغيّر الفروع (حذف/تعديل/إضافة) من أي مكان في التطبيق
+  useEffect(() => {
+    const onBranchesChanged = () => {
+      const updated = getBranches();
+      setBranches(updated);
+      const active = getActiveBranchId();
+      if (!updated.some((b) => b.id === active)) {
+        setActiveBranchId(updated[0]?.id ?? null);
+      }
+    };
+    window.addEventListener("royal-pos:branches-changed", onBranchesChanged);
+    return () => window.removeEventListener("royal-pos:branches-changed", onBranchesChanged);
+  }, []);
+
   const handleCreate = useCallback(async (name: string) => {
     const branch = await createBranch(name);
     setBranches((current) => [
       ...current.filter((item) => item.id !== branch.id),
       branch,
     ].sort((a, b) => a.createdAt - b.createdAt));
+    window.dispatchEvent(
+      new CustomEvent("royal-pos:branches-changed", { detail: { branchId: branch.id } }),
+    );
     return branch;
   }, []);
 

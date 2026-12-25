@@ -374,6 +374,11 @@ export function renameBranch(branchId: string, newName: string): Branch[] {
     b.id === branchId ? { ...b, name, updatedAt: Date.now() } : b,
   );
   saveBranches(branches);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("royal-pos:branches-changed", { detail: { branchId } }),
+    );
+  }
   return branches;
 }
 
@@ -418,6 +423,11 @@ export function deleteBranch(branchId: string): Branch[] {
   deleteBranchData(branchId);
   if (getActiveBranchId() === branchId) {
     saveActiveBranchId("");
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("royal-pos:branches-changed", { detail: { branchId } }),
+    );
   }
   return branches;
 }

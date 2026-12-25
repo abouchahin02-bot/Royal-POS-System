@@ -250,6 +250,13 @@ export default function SalesView({
     setLocalBranches(getBranches());
   }, []);
 
+  // ✅ الاستماع لحدث تغيّر الفروع (حذف/تعديل/إضافة) لتحديث القائمة فوراً
+  useEffect(() => {
+    const onBranchesChanged = () => refreshBranches();
+    window.addEventListener("royal-pos:branches-changed", onBranchesChanged);
+    return () => window.removeEventListener("royal-pos:branches-changed", onBranchesChanged);
+  }, [refreshBranches]);
+
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
   const [newBranchName, setNewBranchName] = useState("");
   const [isCreatingBranch, setIsCreatingBranch] = useState(false);
@@ -711,12 +718,10 @@ export default function SalesView({
         }`}
       >
         <div className="relative flex items-center justify-between gap-2 mb-3">
-          {/* اسم المتجر على اليمين */}
           <h1 className="text-xl font-extrabold gold-text truncate shrink-0 tracking-wide">
             POS ABDE
           </h1>
 
-          {/* عناصر اليسار: السلة + الإضافة + زر الفرع */}
           <div className="flex items-center gap-2 min-w-0">
             {itemCount > 0 && (
               <div className="px-2.5 py-1 rounded-lg bg-gold/10 border border-gold/25 flex items-center gap-1.5 shrink-0">
@@ -734,7 +739,6 @@ export default function SalesView({
               </button>
             )}
 
-            {/* زر الفرع في أقصى اليسار */}
             <div className="relative shrink-0">
               <button
                 type="button"
@@ -759,7 +763,6 @@ export default function SalesView({
                     className="fixed inset-0 z-[80]"
                     onClick={() => setBranchMenuOpen(false)}
                   />
-                  {/* القائمة المنسدلة بمحاذاة اليمين دائماً */}
                   <div
                     className="fixed right-3 top-16 z-[90] w-64 max-w-[calc(100vw-1.5rem)] max-h-[70vh] overflow-y-auto rounded-2xl border border-gold/40 bg-[#12110d] p-2.5 shadow-2xl space-y-2"
                     style={{ direction: "rtl" }}
