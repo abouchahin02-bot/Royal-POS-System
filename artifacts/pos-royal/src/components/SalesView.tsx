@@ -17,12 +17,20 @@ import {
   Check,
   Pencil,
   CheckCircle2,
+  Copy,
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
 import type { Branch, CatalogCategory, Product, CartItem, PaymentMethod } from "../types";
 import { UNCATEGORIZED_ID, getCartItemTotal } from "../types";
-import { getActiveBranchId, getReceipts } from "../services/localDB";
+import {
+  deleteBranch,
+  duplicateBranchProductsOnly,
+  getActiveBranchId,
+  getReceipts,
+  getBranches,
+  saveBranches,
+} from "../services/localDB";
 import QuickAddModal from "./QuickAddModal";
 import CartItemStrip from "./CartItemStrip";
 import CameraScanner, { type ScanFlyoutData } from "./CameraScanner";
@@ -232,12 +240,21 @@ export default function SalesView({
   const { settings } = useSettings();
   const allowZeroStock = Boolean(settings.allowZeroStockSale);
 
+  const [localBranches, setLocalBranches] = useState<Branch[]>(branches);
+  useEffect(() => {
+    setLocalBranches(branches);
+  }, [branches]);
+
+  const refreshBranches = useCallback(() => {
+    setLocalBranches(getBranches());
+  }, []);
+
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
   const [newBranchName, setNewBranchName] = useState("");
   const [isCreatingBranch, setIsCreatingBranch] = useState(false);
   const [renamingBranchId, setRenamingBranchId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
-  const currentBranch = branches.find((b) => b.id === currentBranchId) ?? branches[0] ?? null;
+  const currentBranch = localBranches.find((b) => b.id === currentBranchId) ?? localBranches[0] ?? null;
 
   const [foundSoundFile, setFoundSoundFile] = useState<string>(() => {
     try { const s = window.localStorage.getItem(FOUND_SOUND_STORAGE_KEY); if (s && SOUND_FILES.some((x) => x.file === s)) return s; } catch {}
@@ -580,6 +597,7 @@ export default function SalesView({
       const created = await onCreateBranch?.(name);
       if (created) {
         setNewBranchName("");
+        refreshBranches();
         if (onSwitchBranch) onSwitchBranch(created.id);
       }
     } finally {
@@ -593,6 +611,32 @@ export default function SalesView({
     onRenameBranch?.(branchId, name);
     setRenamingBranchId(null);
     setRenameValue("");
+    refreshBranches();
+  };
+
+  const handleDuplicateBranchInline = (source: Branch) => {
+    const now = Date.now();
+    const copyId = `${now.toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    const copyBranch: Branch = {
+      id: copyId,
+      name: `${source.name} - نسخة`,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const next = [...getBranches(), copyBranch];
+    saveBranches(next);
+    duplicateBranchProductsOnly(source.id, copyBranch.id);
+    refreshBranches();
+  };
+
+  const handleDeleteBranchInline = (target: Branch) => {
+    if (target.id === currentBranchId) return;
+    const ok = window.confirm(
+      `هل أنت متأكد من حذف الفرع "${target.name}" وجميع بياناته؟ لا يمكن التراجع.`,
+    );
+    if (!ok) return;
+    deleteBranch(target.id);
+    refreshBranches();
   };
 
   const scanSessionPanel = useMemo(() => (
@@ -659,8 +703,8 @@ export default function SalesView({
     <div className="flex flex-col h-full pb-16" style={{ direction: "rtl" }}>
       <div className={`glass-card-strong border-b border-gold/20 px-4 pt-3 pb-2 relative ${isSearchDropdownOpen ? "z-[75]" : ""}`}>
         <div className="flex items-center justify-between gap-2 mb-3">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <h1 className="text-lg font-bold gold-text truncate">{settings.storeName}</h1>
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="text-lg font-bold gold-text truncate">POS ABDE</h1>
 
             <div className="relative shrink-0">
               <button
@@ -680,27 +724,27 @@ export default function SalesView({
               {branchMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-[80]" onClick={() => setBranchMenuOpen(false)} />
-                  <div className="absolute right-0 top-full z-[90] mt-2 w-72 max-h-[65vh] overflow-y-auto rounded-2xl border border-gold/40 bg-[#12110d] p-2.5 shadow-2xl space-y-2">
-                    <p className="text-[10px] font-semibold text-gold px-1">الفروع ({branches.length})</p>
+                  <div className="absolute right-0 top-full z-[90] mt-2 w-80 max-h-[70vh] overflow-y-auto rounded-2xl border border-gold/40 bg-[#12110d] p-3 shadow-2xl space-y-2.5">
+                    <p className="text-[11px] font-semibold text-gold px-1">الفروع ({localBranches.length})</p>
 
-                    <div className="space-y-1.5">
-                      {branches.map((b) => {
+                    <div className="space-y-2">
+                      {localBranches.map((b) => {
                         const isCurrent = b.id === currentBranchId;
                         const isRenaming = renamingBranchId === b.id;
                         return (
                           <div
                             key={b.id}
-                            className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 ${
-                              isCurrent ? "border-gold/50 bg-gold/10" : "border-white/10 bg-white/[0.03]"
+                            className={`rounded-xl border px-2.5 py-2.5 ${
+                              isCurrent ? "border-gold/60 bg-gold/10" : "border-white/10 bg-white/[0.03]"
                             }`}
                           >
                             {isRenaming ? (
-                              <div className="flex flex-1 items-center gap-1.5">
+                              <div className="flex items-center gap-1.5">
                                 <input
                                   type="text"
                                   value={renameValue}
                                   onChange={(e) => setRenameValue(e.target.value)}
-                                  className="h-8 min-w-0 flex-1 rounded-lg border border-gold/40 bg-black/40 px-2 text-xs text-ivory focus:outline-none"
+                                  className="h-9 min-w-0 flex-1 rounded-lg border border-gold/40 bg-black/40 px-2.5 text-xs text-ivory focus:outline-none"
                                   dir="rtl"
                                   autoFocus
                                 />
@@ -722,7 +766,7 @@ export default function SalesView({
                                 </button>
                               </div>
                             ) : (
-                              <>
+                              <div className="flex items-center justify-between gap-2">
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -737,15 +781,35 @@ export default function SalesView({
                                   </span>
                                   {isCurrent && <Check size={13} className="shrink-0 text-gold" />}
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => { setRenamingBranchId(b.id); setRenameValue(b.name); }}
-                                  className="p-1.5 rounded-lg text-muted-foreground hover:text-gold hover:bg-white/5"
-                                  title="تغيير الاسم"
-                                >
-                                  <Pencil size={13} />
-                                </button>
-                              </>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => { setRenamingBranchId(b.id); setRenameValue(b.name); }}
+                                    className="p-1.5 rounded-lg border border-white/10 bg-white/5 text-muted-foreground hover:text-gold"
+                                    title="تغيير الاسم"
+                                  >
+                                    <Pencil size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDuplicateBranchInline(b)}
+                                    className="p-1.5 rounded-lg border border-gold/30 bg-gold/10 text-gold hover:bg-gold/20"
+                                    title="نسخ الفرع (منتجات ومتغيرات فقط)"
+                                  >
+                                    <Copy size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteBranchInline(b)}
+                                    disabled={isCurrent}
+                                    className="p-1.5 rounded-lg border border-red-400/30 bg-red-500/10 text-red-300 hover:bg-red-500/20 disabled:opacity-30"
+                                    title={isCurrent ? "لا يمكن حذف الفرع الحالي" : "حذف الفرع"}
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </div>
+                              </div>
                             )}
                           </div>
                         );
@@ -753,7 +817,7 @@ export default function SalesView({
                     </div>
 
                     {onCreateBranch && (
-                      <div className="border-t border-white/10 pt-2 space-y-1.5">
+                      <div className="border-t border-white/10 pt-2.5 space-y-1.5">
                         <p className="text-[10px] font-semibold text-gold px-1">إضافة فرع جديد</p>
                         <div className="flex gap-1.5">
                           <input
