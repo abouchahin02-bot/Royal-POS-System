@@ -107,7 +107,7 @@ export default function SellProductsPage({
     setSalesCounts(counts);
   }, []);
 
-  // ===== إعادة ترتيب الفئات بالسحب =====
+  // ===== إعادة ترتيب الفئات بالسحب أو بالأزرار =====
   const [draggingCatId, setDraggingCatId] = useState<string | null>(null);
   const tabRefsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const dragRef = useRef<{
@@ -122,6 +122,17 @@ export default function SellProductsPage({
   const categoriesRef = useRef(categories);
   categoriesRef.current = categories;
 
+  const moveCategory = (catId: string, direction: -1 | 1) => {
+    const current = categoriesRef.current;
+    const fromIdx = current.findIndex((c) => c.id === catId);
+    const toIdx = fromIdx + direction;
+    if (fromIdx === -1 || toIdx < 0 || toIdx >= current.length) return;
+    const next = [...current];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    onCategoriesChange(next);
+  };
+
   const handleCategoryPointerDown = (
     catId: string,
     e: React.PointerEvent<HTMLButtonElement>,
@@ -129,6 +140,10 @@ export default function SellProductsPage({
     if (e.pointerType === "mouse" && e.button !== 0) return;
     const startX = e.clientX;
     const startY = e.clientY;
+    const el = e.currentTarget;
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {}
 
     const timer = window.setTimeout(() => {
       if (!dragRef.current || dragRef.current.catId !== catId) return;
@@ -137,10 +152,8 @@ export default function SellProductsPage({
       suppressClickRef.current = true;
       try {
         if (typeof navigator.vibrate === "function") navigator.vibrate(20);
-      } catch {
-        // ignore
-      }
-    }, 450);
+      } catch {}
+    }, 350);
 
     dragRef.current = {
       catId,
@@ -167,13 +180,16 @@ export default function SellProductsPage({
         return;
       }
 
-      // البحث عن الفئة الأخرى الواقعة تحت المؤشر
       let targetId: string | null = null;
-      tabRefsRef.current.forEach((el, id) => {
-        if (id === catId) return;
-        if (!el) return;
-        const rect = el.getBoundingClientRect();
-        if (ev.clientX >= rect.left && ev.clientX < rect.right) {
+      tabRefsRef.current.forEach((btn, id) => {
+        if (id === catId || !btn) return;
+        const rect = btn.getBoundingClientRect();
+        if (
+          ev.clientX >= rect.left - 10 &&
+          ev.clientX <= rect.right + 10 &&
+          ev.clientY >= rect.top - 10 &&
+          ev.clientY <= rect.bottom + 10
+        ) {
           targetId = id;
         }
       });
@@ -192,11 +208,14 @@ export default function SellProductsPage({
       }
     };
 
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
       const state = dragRef.current;
       if (state?.timer != null) {
         window.clearTimeout(state.timer);
       }
+      try {
+        el.releasePointerCapture(ev.pointerId);
+      } catch {}
       dragRef.current = null;
       setDraggingCatId(null);
       window.removeEventListener("pointermove", onMove);
@@ -207,7 +226,7 @@ export default function SellProductsPage({
       }, 250);
     };
 
-    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointermove", onMove, { passive: false });
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
   };
@@ -358,47 +377,70 @@ export default function SellProductsPage({
           الأكثر مبيعاً
         </button>
 
-        {/* الفئات القابلة للسحب */}
-        {categories.map((cat) => {
+        {/* الفئات القابلة للسحب/التحريك */}
+        {categories.map((cat, idx) => {
           const isDragging = draggingCatId === cat.id;
           return (
-            <button
-              key={cat.id}
-              ref={(el) => {
-                if (el) tabRefsRef.current.set(cat.id, el);
-                else tabRefsRef.current.delete(cat.id);
-              }}
-              type="button"
-              onClick={(e) => {
-                if (suppressClickRef.current) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  return;
-                }
-                setSelectedCatId(cat.id);
-              }}
-              onPointerDown={(e) => handleCategoryPointerDown(cat.id, e)}
-              style={{ touchAction: isDragging ? "none" : "manipulation" }}
-              className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all flex items-center gap-1 select-none ${
-                selectedCatId === cat.id
-                  ? "gold-gradient text-black"
-                  : "border border-white/10 bg-white/5 text-muted-foreground"
-              } ${
-                isDragging
-                  ? "ring-2 ring-gold shadow-[0_0_14px_rgba(212,175,55,0.55)] scale-110 z-10 relative opacity-80"
-                  : ""
-              }`}
-            >
-              {cat.isFavorite && (
-                <Star
-                  size={11}
-                  className={selectedCatId === cat.id ? "fill-black text-black" : "fill-gold text-gold"}
-                />
+            <div key={cat.id} className="shrink-0 flex items-center gap-0.5">
+              {idx > 0 && (
+                <button
+                  type="button"
+                  onClick={() => moveCategory(cat.id, -1)}
+                  className="h-7 w-5 flex items-center justify-center text-[11px] text-muted-foreground"
+                  aria-label="تقديم الفئة"
+                >
+                  ‹
+                </button>
               )}
-              <span>
-                {cat.icon} {cat.name}
-              </span>
-            </button>
+
+              <button
+                ref={(el) => {
+                  if (el) tabRefsRef.current.set(cat.id, el);
+                  else tabRefsRef.current.delete(cat.id);
+                }}
+                type="button"
+                onClick={(e) => {
+                  if (suppressClickRef.current) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                  }
+                  setSelectedCatId(cat.id);
+                }}
+                onPointerDown={(e) => handleCategoryPointerDown(cat.id, e)}
+                style={{ touchAction: "manipulation" }}
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all flex items-center gap-1 select-none ${
+                  selectedCatId === cat.id
+                    ? "gold-gradient text-black"
+                    : "border border-white/10 bg-white/5 text-muted-foreground"
+                } ${
+                  isDragging
+                    ? "ring-2 ring-gold shadow-[0_0_14px_rgba(212,175,55,0.55)] scale-110 z-10 relative opacity-80"
+                    : ""
+                }`}
+              >
+                {cat.isFavorite && (
+                  <Star
+                    size={11}
+                    className={selectedCatId === cat.id ? "fill-black text-black" : "fill-gold text-gold"}
+                  />
+                )}
+                <span>
+                  {cat.icon} {cat.name}
+                </span>
+              </button>
+
+              {idx < categories.length - 1 && (
+                <button
+                  type="button"
+                  onClick={() => moveCategory(cat.id, 1)}
+                  className="h-7 w-5 flex items-center justify-center text-[11px] text-muted-foreground"
+                  aria-label="تأخير الفئة"
+                >
+                  ›
+                </button>
+              )}
+            </div>
           );
         })}
 
