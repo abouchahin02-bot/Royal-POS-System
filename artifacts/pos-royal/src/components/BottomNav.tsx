@@ -6,6 +6,7 @@ import {
   MoreHorizontal,
   ScanBarcode,
   Banknote,
+  ShoppingBag,
 } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
 import {
@@ -51,12 +52,18 @@ export default function BottomNav({
     return subscribeScanStats((next) => setStats(next));
   }, []);
 
-  // ✅ مقياس حجم خط الأزرار (منفصل)
   const baseButtonsFont = settings.buttonsFontSize ?? settings.fontSize ?? 14;
   const scale = Math.max(0.75, Math.min(1.6, baseButtonsFont / 14));
   const px = (v: number) => `${(v * scale).toFixed(1)}px`;
 
+  const isSalesView = activeView === "sales";
+
   const handleCenterPress = () => {
+    if (!isSalesView) {
+      // في أي صفحة غير المبيعات: زر السلة ينتقل إلى صفحة المبيعات
+      onNavigate("sales");
+      return;
+    }
     if (!scannerOpen) {
       onOpenScanner?.();
     } else {
@@ -103,6 +110,7 @@ export default function BottomNav({
           );
         })}
 
+        {/* ── الزر المركزي: سلة إذا كنا خارج المبيعات / ماسح إذا كنا داخل المبيعات ── */}
         <div
           className="relative flex items-center justify-center flex-1 min-w-0 h-14 z-30 transition-[margin] duration-300"
           style={{ marginTop: scannerOpen ? "0px" : "-20px" }}
@@ -111,7 +119,13 @@ export default function BottomNav({
             type="button"
             onClick={handleCenterPress}
             data-testid="button-open-scanner"
-            aria-label={scannerOpen ? "العودة إلى السلة" : "فتح ماسح الباركود"}
+            aria-label={
+              !isSalesView
+                ? "الانتقال إلى صفحة المبيعات"
+                : scannerOpen
+                  ? "العودة إلى السلة"
+                  : "فتح ماسح الباركود"
+            }
             className="gold-gradient pointer-events-auto absolute top-0 left-1/2 -translate-x-1/2 flex items-center justify-center overflow-hidden rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95"
             style={{
               width: scannerOpen ? "calc(66.6667vw + 56px)" : "56px",
@@ -119,35 +133,46 @@ export default function BottomNav({
               height: "56px",
             }}
           >
-            <ScanBarcode
-              size={Math.round(24 * scale)}
-              strokeWidth={2.2}
-              className={`absolute text-black transition-all duration-200 ${
-                scannerOpen ? "opacity-0 scale-50" : "opacity-100 scale-100"
-              }`}
-            />
+            {/* إذا كنا خارج صفحة المبيعات: رمز السلة */}
+            {!isSalesView ? (
+              <ShoppingBag
+                size={Math.round(24 * scale)}
+                strokeWidth={2.2}
+                className="text-black"
+              />
+            ) : (
+              <ScanBarcode
+                size={Math.round(24 * scale)}
+                strokeWidth={2.2}
+                className={`absolute text-black transition-all duration-200 ${
+                  scannerOpen ? "opacity-0 scale-50" : "opacity-100 scale-100"
+                }`}
+              />
+            )}
 
-            <div
-              className={`absolute inset-0 z-10 flex items-center justify-between gap-2 px-4 transition-opacity duration-200 ${
-                scannerOpen ? "opacity-100" : "opacity-0 pointer-events-none"
-              }`}
-            >
-              <div className="flex items-center gap-1.5 min-w-0">
-                <ScanBarcode size={18} className="shrink-0 text-black" />
-                <span className="truncate font-extrabold text-black" style={{ fontSize: px(12) }}>
-                  {countLabel}
-                </span>
+            {isSalesView && (
+              <div
+                className={`absolute inset-0 z-10 flex items-center justify-between gap-2 px-4 transition-opacity duration-200 ${
+                  scannerOpen ? "opacity-100" : "opacity-0 pointer-events-none"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <ScanBarcode size={18} className="shrink-0 text-black" />
+                  <span className="truncate font-extrabold text-black" style={{ fontSize: px(12) }}>
+                    {countLabel}
+                  </span>
+                </div>
+
+                <span className="h-5 w-px shrink-0 bg-black/25" />
+
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Banknote size={16} className="shrink-0 text-black" />
+                  <span className="numeric truncate font-extrabold text-black" style={{ fontSize: px(14) }}>
+                    {stats.total.toFixed(2)} {settings.currency}
+                  </span>
+                </div>
               </div>
-
-              <span className="h-5 w-px shrink-0 bg-black/25" />
-
-              <div className="flex items-center gap-1.5 min-w-0">
-                <Banknote size={16} className="shrink-0 text-black" />
-                <span className="numeric truncate font-extrabold text-black" style={{ fontSize: px(14) }}>
-                  {stats.total.toFixed(2)} {settings.currency}
-                </span>
-              </div>
-            </div>
+            )}
           </button>
 
           {!scannerOpen && (
@@ -155,7 +180,7 @@ export default function BottomNav({
               className="absolute top-[60px] font-medium text-gold whitespace-nowrap"
               style={{ fontSize: px(10) }}
             >
-              مسح
+              {isSalesView ? "مسح" : "السلة"}
             </span>
           )}
         </div>
