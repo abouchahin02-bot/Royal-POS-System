@@ -18,22 +18,16 @@ import {
   Search,
   X,
   ClipboardList,
-  Lock,
+  PackagePlus,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { CatalogCategory, Receipt } from "../types";
 import { useSettings } from "../context/SettingsContext";
-import {
-  generateId,
-  getActiveBranchId,
-  getSettings,
-  saveCategories,
-  saveReceipts,
-} from "../services/localDB";
+import { generateId, getActiveBranchId, saveCategories, saveReceipts } from "../services/localDB";
 import { getReceiptNumber } from "../services/invoiceService";
 import InvoiceDetailView from "./InvoiceDetailView";
 import { printReceipt } from "./ReceiptPrinter";
-import InventoryTotals from "./InventoryTotals";
+import StockReceiptPage from "./StockReceiptPage";
 
 interface MorePageProps {
   categories: CatalogCategory[];
@@ -53,89 +47,7 @@ export default function MorePage({
   const [showDebtors, setShowDebtors] = useState(false);
   const [showProducts, setShowProducts] = useState(false);
   const [showOrderReceipt, setShowOrderReceipt] = useState(false);
-
-  // ===== قفل المخزون بكلمة السر =====
-  const branchId = getActiveBranchId();
-
-  const readPassword = () => {
-    const fromSettings = settings.inventoryPassword;
-    const fromDb = branchId ? getSettings(branchId).inventoryPassword : "";
-    return (fromSettings ?? fromDb ?? "").trim();
-  };
-
-  const [inventoryPassword, setInventoryPassword] = useState<string>(() => readPassword());
-  const [inventoryUnlocked, setInventoryUnlocked] = useState<boolean>(() => !readPassword());
-  const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
-  const [passwordInput, setPasswordInput] = useState("");
-  const [passwordError, setPasswordError] = useState("");
-  const [pendingAction, setPendingAction] = useState<"products" | "totals" | null>(null);
-
-  useEffect(() => {
-    const next = (settings.inventoryPassword ?? "").trim();
-    setInventoryPassword(next);
-    setInventoryUnlocked(!next);
-    setPendingAction(null);
-  }, [settings.inventoryPassword]);
-
-  useEffect(() => {
-    const onChange = (event: Event) => {
-      const detail = (event as CustomEvent<{ password?: string; branchId?: string }>).detail;
-      if (detail?.branchId && branchId && detail.branchId !== branchId) return;
-      const next = (detail?.password ?? "").trim();
-      setInventoryPassword(next);
-      setInventoryUnlocked(!next);
-    };
-    window.addEventListener("royal-pos:inventory-password-changed", onChange);
-    return () => window.removeEventListener("royal-pos:inventory-password-changed", onChange);
-  }, [branchId]);
-
-  // إعادة القفل فور إغلاق نافذة إدارة المنتجات
-  useEffect(() => {
-    if (!showProducts) {
-      const current = readPassword();
-      setInventoryUnlocked(!current);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showProducts]);
-
-  const requiredPassword = inventoryPassword;
-  const isInventoryLocked = Boolean(requiredPassword) && !inventoryUnlocked;
-
-  const requestUnlock = (action: "products" | "totals") => {
-    if (!requiredPassword) {
-      if (action === "products") setShowProducts(true);
-      return;
-    }
-    if (inventoryUnlocked) {
-      if (action === "products") setShowProducts(true);
-      return;
-    }
-    setPendingAction(action);
-    setPasswordInput("");
-    setPasswordError("");
-    setShowPasswordPrompt(true);
-  };
-
-  const tryUnlock = () => {
-    if (passwordInput.trim() === requiredPassword) {
-      setInventoryUnlocked(true);
-      setShowPasswordPrompt(false);
-      setPasswordInput("");
-      setPasswordError("");
-      if (pendingAction === "products") {
-        setShowProducts(true);
-      }
-      setPendingAction(null);
-    } else {
-      setPasswordError("كلمة السر غير صحيحة");
-    }
-  };
-
-  const handleLockNow = () => {
-    setShowProducts(false);
-    const current = readPassword();
-    setInventoryUnlocked(!current);
-  };
+  const [showStockReceipt, setShowStockReceipt] = useState(false);
 
   const orderSlipCount = useMemo(
     () => buildOrderSlipItems(categories, Boolean(settings.allowZeroStockSale)).length,
@@ -240,51 +152,20 @@ export default function MorePage({
           </div>
         </div>
 
-        {/* ===== إجمالي التكلفة وإجمالي البيع ===== */}
-        {!isInventoryLocked ? (
-          <InventoryTotals categories={categories} currency={settings.currency} />
-        ) : (
-          <div className="glass-card rounded-xl p-4 border border-gold/20">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-lg bg-gold/10 flex items-center justify-center shrink-0">
-                  <Lock size={19} className="text-gold" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ivory">إجمالي التكلفة والبيع</p>
-                  <p className="text-[10px] text-muted-foreground mt-1">
-                    محمي بكلمة السر — اضغط للعرض
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => requestUnlock("totals")}
-                className="shrink-0 rounded-lg border border-gold/30 bg-gold/10 px-3 py-1.5 text-[11px] font-bold text-gold hover:bg-gold/20"
-              >
-                عرض
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ===== إدارة المنتجات ===== */}
         <button
           type="button"
-          onClick={() => requestUnlock("products")}
+          onClick={() => setShowProducts(true)}
           className="w-full glass-card rounded-xl p-4 text-right hover:border-gold/40 transition-all"
         >
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-lg bg-gold/10 flex items-center justify-center shrink-0">
-                {isInventoryLocked ? <Lock size={19} className="text-gold" /> : <Package size={19} className="text-gold" />}
+                <Package size={19} className="text-gold" />
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-ivory">إدارة المنتجات</p>
                 <p className="text-[10px] text-muted-foreground mt-1">
-                  {isInventoryLocked
-                    ? "محمية بكلمة السر — اضغط للدخول"
-                    : `${totalProducts} منتج · ${categories.length} فئة`}
+                  {totalProducts} منتج · {categories.length} فئة
                 </p>
               </div>
             </div>
@@ -317,6 +198,28 @@ export default function MorePage({
               )}
               <ChevronLeft size={18} className="text-muted-foreground" />
             </div>
+          </div>
+        </button>
+
+        {/* ✅ وصل الاستلام (جديد) */}
+        <button
+          type="button"
+          onClick={() => setShowStockReceipt(true)}
+          className="w-full glass-card rounded-xl p-4 text-right hover:border-emerald-400/40 transition-all"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center shrink-0">
+                <PackagePlus size={19} className="text-emerald-300" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-ivory">وصل الاستلام (إدخال مخزون)</p>
+                <p className="text-[10px] text-muted-foreground mt-1">
+                  إضافة مخزون بالصناديق والوحدات أو بالكيلوغرام
+                </p>
+              </div>
+            </div>
+            <ChevronLeft size={18} className="text-muted-foreground" />
           </div>
         </button>
 
@@ -391,52 +294,6 @@ export default function MorePage({
         </div>
       </div>
 
-      {/* ===== نافذة إدخال كلمة السر ===== */}
-      {showPasswordPrompt && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 animate-fade-in" dir="rtl">
-          <div className="absolute inset-0 bg-black/75" onClick={() => setShowPasswordPrompt(false)} />
-          <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 text-center">
-            <Lock size={30} className="text-gold mx-auto mb-3" />
-            <h3 className="text-base font-bold text-ivory mb-2">إدخال كلمة السر</h3>
-            <p className="text-[11px] text-muted-foreground mb-4">
-              هذه المنطقة محمية. أدخل كلمة السر للمتابعة.
-            </p>
-            <input
-              type="password"
-              value={passwordInput}
-              onChange={(e) => {
-                setPasswordInput(e.target.value);
-                setPasswordError("");
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") tryUnlock();
-              }}
-              placeholder="كلمة السر"
-              className="w-full bg-white/5 border border-gold/25 rounded-xl px-3 py-2.5 text-sm text-ivory text-center focus:outline-none focus:border-gold/60"
-              dir="ltr"
-              autoFocus
-            />
-            {passwordError && <p className="text-[11px] text-red-400 mt-2">{passwordError}</p>}
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setShowPasswordPrompt(false)}
-                className="py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs font-bold text-ivory"
-              >
-                إلغاء
-              </button>
-              <button
-                type="button"
-                onClick={tryUnlock}
-                className="py-2.5 rounded-xl gold-gradient text-black text-xs font-bold"
-              >
-                فتح
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {showConfirmClear && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 animate-fade-in">
           <div className="absolute inset-0 bg-black/70" onClick={() => setShowConfirmClear(false)} />
@@ -477,12 +334,20 @@ export default function MorePage({
         <OrderReceiptPage categories={categories} onClose={() => setShowOrderReceipt(false)} />
       )}
 
+      {showStockReceipt && (
+        <StockReceiptPage
+          categories={categories}
+          onCategoriesChange={onCategoriesChange}
+          onClose={() => setShowStockReceipt(false)}
+        />
+      )}
+
       {showProducts && (
         <div className="fixed inset-0 z-[70] flex flex-col bg-black animate-fade-in" dir="rtl">
           <div className="glass-card-strong border-b border-gold/20 px-4 py-3 flex items-center gap-3 shrink-0">
             <button
               type="button"
-              onClick={handleLockNow}
+              onClick={() => setShowProducts(false)}
               className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-muted-foreground"
               aria-label="العودة"
             >
