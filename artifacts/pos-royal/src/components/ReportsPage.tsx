@@ -1,7 +1,19 @@
-import { useMemo } from "react";
-import { TrendingUp, DollarSign, ShoppingCart, Calendar, HandCoins, UserRound } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  TrendingUp,
+  DollarSign,
+  ShoppingCart,
+  Calendar,
+  HandCoins,
+  UserRound,
+  Lock,
+  Eye,
+  EyeOff,
+  Check,
+} from "lucide-react";
 import type { Receipt, CatalogCategory, Product } from "../types";
 import { useSettings } from "../context/SettingsContext";
+import { getActiveBranchId, getSettings, saveSettings } from "../services/localDB";
 
 interface ReportsPageProps {
   receipts: Receipt[];
@@ -32,7 +44,45 @@ function getStockStatus(product: Product): "out" | "low" | "ok" {
 }
 
 export default function ReportsPage({ receipts, categories }: ReportsPageProps) {
-  const { settings } = useSettings();
+  const { settings, updateSettings } = useSettings();
+  const branchId = getActiveBranchId();
+
+  const requiredPassword = (
+    settings.reportsPassword ??
+    (branchId ? getSettings(branchId).reportsPassword : "") ??
+    ""
+  ).trim();
+
+  const [unlocked, setUnlocked] = useState(!requiredPassword);
+  const [passwordInput, setPasswordInput] = useState("");
+  const [error, setError] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    const onPasswordChanged = () => {
+      const next = (
+        settings.reportsPassword ??
+        (branchId ? getSettings(branchId).reportsPassword : "") ??
+        ""
+      ).trim();
+      setUnlocked(!next);
+      setPasswordInput("");
+      setError("");
+    };
+    window.addEventListener("royal-pos:reports-password-changed", onPasswordChanged);
+    return () =>
+      window.removeEventListener("royal-pos:reports-password-changed", onPasswordChanged);
+  }, [settings.reportsPassword, branchId]);
+
+  const tryUnlock = () => {
+    if (passwordInput.trim() === requiredPassword) {
+      setUnlocked(true);
+      setPasswordInput("");
+      setError("");
+    } else {
+      setError("كلمة السر غير صحيحة");
+    }
+  };
 
   const stats = useMemo(() => {
     const now = new Date();
@@ -62,7 +112,9 @@ export default function ReportsPage({ receipts, categories }: ReportsPageProps) 
         productSales[key].revenue += item.qty * item.price;
       }
     }
-    const topProducts = Object.values(productSales).sort((a, b) => b.revenue - a.revenue).slice(0, 5);
+    const topProducts = Object.values(productSales)
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 5);
 
     const allProducts = categories.flatMap((c) => c.items);
     const totalProducts = allProducts.length;
@@ -94,6 +146,58 @@ export default function ReportsPage({ receipts, categories }: ReportsPageProps) 
       debtors, totalDebt,
     };
   }, [receipts, categories]);
+
+  if (requiredPassword && !unlocked) {
+    return (
+      <div className="flex flex-col h-full pb-16" dir="rtl">
+        <div className="glass-card-strong border-b border-gold/20 px-4 py-3">
+          <h1 className="text-lg font-bold gold-text">التقارير</h1>
+        </div>
+        <div className="flex-1 flex items-center justify-center px-4">
+          <div className="w-full max-w-sm rounded-2xl border border-gold/30 bg-[#11110f]/90 p-5 text-center">
+            <Lock size={30} className="text-gold mx-auto mb-3" />
+            <h3 className="text-base font-bold text-ivory mb-1">التقارير محمية</h3>
+            <p className="text-[11px] text-muted-foreground mb-4">
+              أدخل كلمة السر لعرض صفحة التقارير.
+            </p>
+            <div className="relative">
+              <input
+                type={showPassword ? "text" : "password"}
+                value={passwordInput}
+                onChange={(e) => {
+                  setPasswordInput(e.target.value);
+                  setError("");
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") tryUnlock();
+                }}
+                placeholder="كلمة السر"
+                className="w-full bg-white/5 border border-gold/25 rounded-xl px-3 py-2.5 pl-10 text-sm text-ivory focus:outline-none focus:border-gold/60"
+                dir="ltr"
+                autoFocus
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
+              >
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
+            {error && <p className="text-[11px] text-red-400 mt-2">{error}</p>}
+            <button
+              type="button"
+              onClick={tryUnlock}
+              className="w-full mt-4 py-2.5 rounded-xl gold-gradient text-black text-xs font-bold flex items-center justify-center gap-1.5"
+            >
+              <Check size={14} />
+              فتح التقارير
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col h-full pb-16" dir="rtl">
