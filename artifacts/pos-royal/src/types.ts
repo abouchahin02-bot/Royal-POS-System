@@ -9,6 +9,7 @@ export interface ProductVariant {
   stockAlert?: number;
   expiryDate?: string;
   isWeighted?: boolean;
+  unitsPerBox?: number;
 }
 
 export interface Product {
@@ -26,6 +27,7 @@ export interface Product {
   updatedAt: number;
   expiryDate?: string;
   isWeighted?: boolean;
+  unitsPerBox?: number;
 }
 
 export interface CatalogCategory {
@@ -184,3 +186,30 @@ export const SEED_CATEGORIES: CatalogCategory[] = [
   { id: "food", name: "طعام", icon: "🍔", items: [] },
   { id: "snacks", name: "وجبات خفيفة", icon: "🍫", items: [] },
 ];
+
+/* ===================== وصل الاستلام ===================== */
+
+export interface StockReceiptItem {
+  productId: string;
+  variantId?: string;
+  name: string;
+  isWeighted: boolean;
+  units: number;
+  boxes: number;
+  unitsPerBox: number;
+  total: number;
+  receiveDate: string;
+  expiryDate?: string;
+}
+
+export interface StockReceipt {
+  id: string;
+  receiptNumber: string;
+  supplierName?: string;
+  invoiceNumber?: string;
+  items: StockReceiptItem[];
+  totalUnits: number;
+  note?: string;
+  createdAt: number;
+  branchId: string;
+}
