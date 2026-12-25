@@ -1,4 +1,4 @@
-import type { Branch, CatalogCategory, Receipt, AppSettings, PrinterSettings, Product } from "../types";
+import type { Branch, CatalogCategory, Receipt, AppSettings, PrinterSettings, Product, StockReceipt } from "../types";
 import { DEFAULT_SETTINGS, UNCATEGORIZED_CATEGORY, SEED_CATEGORIES } from "../types";
 import { openDB, type IDBPDatabase } from "idb";
 
@@ -449,4 +449,20 @@ export function duplicateBranchProductsOnly(
 
   saveReceipts([], targetBranchId);
   saveCart({ items: [] }, targetBranchId);
+}
+
+// ── وصل الاستلام (دخول المخزون) ──────────────────────────────
+
+export function getStockReceipts(branchId: string): StockReceipt[] {
+  return safeGet<StockReceipt[]>("stock_receipts", [], branchId);
+}
+
+export function saveStockReceipts(receipts: StockReceipt[], branchId: string) {
+  safeSet("stock_receipts", receipts, branchId);
+}
+
+export function generateStockReceiptNumber(branchId: string): string {
+  const sequence = safeGet<number>("stock_receipt_sequence", 0, branchId) + 1;
+  safeSet("stock_receipt_sequence", sequence, branchId);
+  return `SR-${String(sequence).padStart(4, "0")}`;
 }
