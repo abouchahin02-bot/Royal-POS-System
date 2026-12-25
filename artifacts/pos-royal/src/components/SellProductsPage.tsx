@@ -107,9 +107,11 @@ export default function SellProductsPage({
     setSalesCounts(counts);
   }, []);
 
-  // ===== إعادة ترتيب الفئات بالسحب =====
+  // ===== إعادة ترتيب الفئات بالسحب المطول =====
   const [draggingCatId, setDraggingCatId] = useState<string | null>(null);
-  const tabRefsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [ghostPos, setGhostPos] = useState<{ x: number; y: number } | null>(null);
+  const [ghostLabel, setGhostLabel] = useState<string>("");
+  const tabRefsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const dragRef = useRef<{
     catId: string;
     startX: number;
@@ -117,13 +119,82 @@ export default function SellProductsPage({
     active: boolean;
     timer: number | null;
     lastSwapTarget: string | null;
+    rects: Map<string, DOMRect>;
   } | null>(null);
   const suppressClickRef = useRef(false);
   const categoriesRef = useRef(categories);
   categoriesRef.current = categories;
 
-  const handleCategoryPointerDown = (
-    catId: string,
+  const snapshotRects = () => {
+    const rects = new Map<string, DOMRect>();
+    tabRefsRef.current.forEach((el, id) => {
+      if (el) rects.set(id, el.getBoundingClientRect());
+    });
+    return rects;
+  };
+
+  const activateDrag = (cat: CatalogCategory, x: number, y: number) => {
+    if (!dragRef.current || dragRef.current.catId !== cat.id) return;
+    dragRef.current.active = true;
+    dragRef.current.rects = snapshotRects();
+    setDraggingCatId(cat.id);
+    setGhostLabel(`${cat.icon ? `${cat.icon} ` : ""}${cat.name}`);
+    setGhostPos({ x, y });
+    suppressClickRef.current = true;
+    try {
+      if (typeof navigator.vibrate === "function") navigator.vibrate(20);
+    } catch {}
+  };
+
+  const handleDragMove = (x: number, y: number) => {
+    const state = dragRef.current;
+    if (!state || !state.active) return;
+    setGhostPos({ x, y });
+
+    let targetId: string | null = null;
+    state.rects.forEach((rect, id) => {
+      if (id === state.catId) return;
+      if (
+        x >= rect.left - 10 &&
+        x <= rect.right + 10 &&
+        y >= rect.top - 10 &&
+        y <= rect.bottom + 10
+      ) {
+        targetId = id;
+      }
+    });
+
+    if (targetId && targetId !== state.lastSwapTarget) {
+      const current = categoriesRef.current;
+      const fromIdx = current.findIndex((c) => c.id === state.catId);
+      const toIdx = current.findIndex((c) => c.id === targetId);
+      if (fromIdx !== -1 && toIdx !== -1 && fromIdx !== toIdx) {
+        const next = [...current];
+        const [moved] = next.splice(fromIdx, 1);
+        next.splice(toIdx, 0, moved);
+        onCategoriesChange(next);
+        state.lastSwapTarget = targetId;
+        state.rects = snapshotRects();
+      }
+    }
+  };
+
+  const finishDrag = () => {
+    const state = dragRef.current;
+    if (state?.timer != null) {
+      window.clearTimeout(state.timer);
+    }
+    dragRef.current = null;
+    setDraggingCatId(null);
+    setGhostPos(null);
+    setGhostLabel("");
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 250);
+  };
+
+  const handlePointerDown = (
+    cat: CatalogCategory,
     e: React.PointerEvent<HTMLButtonElement>,
   ) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -131,29 +202,22 @@ export default function SellProductsPage({
     const startY = e.clientY;
 
     const timer = window.setTimeout(() => {
-      if (!dragRef.current || dragRef.current.catId !== catId) return;
-      dragRef.current.active = true;
-      setDraggingCatId(catId);
-      suppressClickRef.current = true;
-      try {
-        if (typeof navigator.vibrate === "function") navigator.vibrate(20);
-      } catch {
-        // ignore
-      }
-    }, 450);
+      activateDrag(cat, startX, startY);
+    }, 350);
 
     dragRef.current = {
-      catId,
+      catId: cat.id,
       startX,
       startY,
       active: false,
       timer,
       lastSwapTarget: null,
+      rects: new Map(),
     };
 
     const onMove = (ev: PointerEvent) => {
       const state = dragRef.current;
-      if (!state || state.catId !== catId) return;
+      if (!state || state.catId !== cat.id) return;
 
       if (!state.active) {
         const dx = Math.abs(ev.clientX - startX);
@@ -163,53 +227,83 @@ export default function SellProductsPage({
             window.clearTimeout(state.timer);
             state.timer = null;
           }
+          return;
         }
         return;
       }
 
-      // البحث عن الفئة الأخرى الواقعة تحت المؤشر
-      let targetId: string | null = null;
-      tabRefsRef.current.forEach((el, id) => {
-        if (id === catId) return;
-        if (!el) return;
-        const rect = el.getBoundingClientRect();
-        if (ev.clientX >= rect.left && ev.clientX < rect.right) {
-          targetId = id;
-        }
-      });
-
-      if (targetId && targetId !== state.lastSwapTarget) {
-        const current = categoriesRef.current;
-        const fromIdx = current.findIndex((c) => c.id === catId);
-        const toIdx = current.findIndex((c) => c.id === targetId);
-        if (fromIdx !== -1 && toIdx !== -1 && fromIdx !== toIdx) {
-          const next = [...current];
-          const [moved] = next.splice(fromIdx, 1);
-          next.splice(toIdx, 0, moved);
-          onCategoriesChange(next);
-          state.lastSwapTarget = targetId;
-        }
-      }
+      ev.preventDefault();
+      handleDragMove(ev.clientX, ev.clientY);
     };
 
     const onUp = () => {
-      const state = dragRef.current;
-      if (state?.timer != null) {
-        window.clearTimeout(state.timer);
-      }
-      dragRef.current = null;
-      setDraggingCatId(null);
+      finishDrag();
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
-      window.setTimeout(() => {
-        suppressClickRef.current = false;
-      }, 250);
     };
 
-    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointermove", onMove, { passive: false });
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
+  };
+
+  // ✅ دعم اللمس (لمتصفحات الهاتف التي قد تتعارض مع Pointer Events)
+  const handleTouchStart = (
+    cat: CatalogCategory,
+    e: React.TouchEvent<HTMLButtonElement>,
+  ) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    const startX = touch.clientX;
+    const startY = touch.clientY;
+
+    const timer = window.setTimeout(() => {
+      activateDrag(cat, startX, startY);
+    }, 350);
+
+    dragRef.current = {
+      catId: cat.id,
+      startX,
+      startY,
+      active: false,
+      timer,
+      lastSwapTarget: null,
+      rects: new Map(),
+    };
+
+    const onMove = (ev: TouchEvent) => {
+      const state = dragRef.current;
+      if (!state || state.catId !== cat.id) return;
+      const t = ev.touches[0];
+      if (!t) return;
+
+      if (!state.active) {
+        const dx = Math.abs(t.clientX - startX);
+        const dy = Math.abs(t.clientY - startY);
+        if (dx > 10 || dy > 10) {
+          if (state.timer !== null) {
+            window.clearTimeout(state.timer);
+            state.timer = null;
+          }
+        }
+        return;
+      }
+
+      ev.preventDefault();
+      handleDragMove(t.clientX, t.clientY);
+    };
+
+    const onEnd = () => {
+      finishDrag();
+      window.removeEventListener("touchmove", onMove);
+      window.removeEventListener("touchend", onEnd);
+      window.removeEventListener("touchcancel", onEnd);
+    };
+
+    window.addEventListener("touchmove", onMove, { passive: false });
+    window.addEventListener("touchend", onEnd);
+    window.addEventListener("touchcancel", onEnd);
   };
 
   const cartQty = useMemo(() => {
@@ -221,7 +315,8 @@ export default function SellProductsPage({
   }, [items]);
 
   const productSoldCount = (p: Product): number => {
-    let total = salesCounts.get(p.id) || 0;
+    let total = 0;
+    total += salesCounts.get(p.id) || 0;
     for (const v of p.variants ?? []) {
       total += salesCounts.get(`${p.id}:${v.id}`) || 0;
     }
@@ -342,9 +437,9 @@ export default function SellProductsPage({
 
       <div
         className="flex gap-2 overflow-x-auto px-4 py-2"
-        style={{ scrollbarWidth: "none" }}
+        style={{ scrollbarWidth: "none", position: "relative" }}
       >
-        {/* الأكثر مبيعاً - دائماً الأول */}
+        {/* الأكثر مبيعاً */}
         <button
           type="button"
           onClick={() => setSelectedCatId(BEST_SELLERS)}
@@ -362,47 +457,52 @@ export default function SellProductsPage({
         {categories.map((cat) => {
           const isDragging = draggingCatId === cat.id;
           return (
-            <button
+            <div
               key={cat.id}
               ref={(el) => {
                 if (el) tabRefsRef.current.set(cat.id, el);
                 else tabRefsRef.current.delete(cat.id);
               }}
-              type="button"
-              onClick={(e) => {
-                if (suppressClickRef.current) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  return;
-                }
-                setSelectedCatId(cat.id);
-              }}
-              onPointerDown={(e) => handleCategoryPointerDown(cat.id, e)}
-              style={{ touchAction: isDragging ? "none" : "manipulation" }}
-              className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all flex items-center gap-1 select-none ${
-                selectedCatId === cat.id
-                  ? "gold-gradient text-black"
-                  : "border border-white/10 bg-white/5 text-muted-foreground"
-              } ${
-                isDragging
-                  ? "ring-2 ring-gold shadow-[0_0_14px_rgba(212,175,55,0.55)] scale-110 z-10 relative opacity-80"
-                  : ""
-              }`}
+              className="shrink-0 flex items-center"
             >
-              {cat.isFavorite && (
-                <Star
-                  size={11}
-                  className={selectedCatId === cat.id ? "fill-black text-black" : "fill-gold text-gold"}
-                />
-              )}
-              <span>
-                {cat.icon} {cat.name}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  if (suppressClickRef.current) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                  }
+                  setSelectedCatId(cat.id);
+                }}
+                onPointerDown={(e) => handlePointerDown(cat, e)}
+                onTouchStart={(e) => handleTouchStart(cat, e)}
+                style={{ touchAction: "manipulation" }}
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all flex items-center gap-1 select-none ${
+                  selectedCatId === cat.id
+                    ? "gold-gradient text-black"
+                    : "border border-white/10 bg-white/5 text-muted-foreground"
+                } ${
+                  isDragging
+                    ? "ring-2 ring-gold shadow-[0_0_14px_rgba(212,175,55,0.55)] scale-110 z-10 relative opacity-80"
+                    : ""
+                }`}
+              >
+                {cat.isFavorite && (
+                  <Star
+                    size={11}
+                    className={selectedCatId === cat.id ? "fill-black text-black" : "fill-gold text-gold"}
+                  />
+                )}
+                <span>
+                  {cat.icon} {cat.name}
+                </span>
+              </button>
+            </div>
           );
         })}
 
-        {/* الكل - دائماً الأخير */}
+        {/* الكل */}
         <button
           type="button"
           onClick={() => setSelectedCatId(null)}
@@ -414,6 +514,21 @@ export default function SellProductsPage({
         >
           الكل
         </button>
+
+        {/* نسخة عائمة أثناء السحب */}
+        {draggingCatId && ghostPos && (
+          <div
+            className="fixed z-[999] pointer-events-none rounded-lg border border-gold/60 bg-[#11110f]/95 px-3 py-1.5 text-xs font-bold text-gold shadow-[0_8px_24px_rgba(0,0,0,0.6)]"
+            style={{
+              left: ghostPos.x,
+              top: ghostPos.y,
+              transform: "translate(-50%, -130%)",
+              direction: "rtl",
+            }}
+          >
+            {ghostLabel}
+          </div>
+        )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2">
