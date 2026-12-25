@@ -51,6 +51,11 @@ export default function BottomNav({
     return subscribeScanStats((next) => setStats(next));
   }, []);
 
+  // ✅ مقياس حجم خط الأزرار (منفصل)
+  const baseButtonsFont = settings.buttonsFontSize ?? settings.fontSize ?? 14;
+  const scale = Math.max(0.75, Math.min(1.6, baseButtonsFont / 14));
+  const px = (v: number) => `${(v * scale).toFixed(1)}px`;
+
   const handleCenterPress = () => {
     if (!scannerOpen) {
       onOpenScanner?.();
@@ -89,14 +94,15 @@ export default function BottomNav({
                 isActive ? "text-gold" : "text-muted-foreground hover:text-ivory"
               } ${scannerOpen ? "opacity-0 pointer-events-none" : ""}`}
             >
-              <Icon size={20} strokeWidth={isActive ? 2.5 : 1.5} />
-              <span className="text-[10px] font-medium">{item.label}</span>
+              <Icon size={Math.round(20 * scale)} strokeWidth={isActive ? 2.5 : 1.5} />
+              <span className="font-medium" style={{ fontSize: px(10) }}>
+                {item.label}
+              </span>
               {isActive && <div className="w-1 h-1 rounded-full bg-gold mt-0.5" />}
             </button>
           );
         })}
 
-        {/* ── زر المسح الذهبي / الشريط الموسّع ── */}
         <div
           className="relative flex items-center justify-center flex-1 min-w-0 h-14 z-30 transition-[margin] duration-300"
           style={{ marginTop: scannerOpen ? "0px" : "-20px" }}
@@ -114,7 +120,7 @@ export default function BottomNav({
             }}
           >
             <ScanBarcode
-              size={24}
+              size={Math.round(24 * scale)}
               strokeWidth={2.2}
               className={`absolute text-black transition-all duration-200 ${
                 scannerOpen ? "opacity-0 scale-50" : "opacity-100 scale-100"
@@ -128,7 +134,7 @@ export default function BottomNav({
             >
               <div className="flex items-center gap-1.5 min-w-0">
                 <ScanBarcode size={18} className="shrink-0 text-black" />
-                <span className="truncate text-xs font-extrabold text-black">
+                <span className="truncate font-extrabold text-black" style={{ fontSize: px(12) }}>
                   {countLabel}
                 </span>
               </div>
@@ -137,7 +143,7 @@ export default function BottomNav({
 
               <div className="flex items-center gap-1.5 min-w-0">
                 <Banknote size={16} className="shrink-0 text-black" />
-                <span className="numeric truncate text-sm font-extrabold text-black">
+                <span className="numeric truncate font-extrabold text-black" style={{ fontSize: px(14) }}>
                   {stats.total.toFixed(2)} {settings.currency}
                 </span>
               </div>
@@ -145,7 +151,10 @@ export default function BottomNav({
           </button>
 
           {!scannerOpen && (
-            <span className="absolute top-[60px] text-[10px] font-medium text-gold whitespace-nowrap">
+            <span
+              className="absolute top-[60px] font-medium text-gold whitespace-nowrap"
+              style={{ fontSize: px(10) }}
+            >
               مسح
             </span>
           )}
@@ -162,8 +171,10 @@ export default function BottomNav({
                 isActive ? "text-gold" : "text-muted-foreground hover:text-ivory"
               } ${scannerOpen ? "opacity-0 pointer-events-none" : ""}`}
             >
-              <Icon size={20} strokeWidth={isActive ? 2.5 : 1.5} />
-              <span className="text-[10px] font-medium">{item.label}</span>
+              <Icon size={Math.round(20 * scale)} strokeWidth={isActive ? 2.5 : 1.5} />
+              <span className="font-medium" style={{ fontSize: px(10) }}>
+                {item.label}
+              </span>
               {isActive && <div className="w-1 h-1 rounded-full bg-gold mt-0.5" />}
             </button>
           );

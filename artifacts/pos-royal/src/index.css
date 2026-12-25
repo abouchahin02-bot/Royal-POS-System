@@ -245,3 +245,13 @@ select, option {
   body > *:not(#receipt-print) { display: none; }
   #receipt-print, #receipt-print * { color: #000000 !important; }
 }
+
+/* ===== تطبيق الخط المختار من الإعدادات على كل التطبيق ===== */
+html, body, #root {
+  --app-font: var(--selected-font, "Cairo", "Tajawal", sans-serif);
+  font-family: var(--app-font) !important;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
+}
