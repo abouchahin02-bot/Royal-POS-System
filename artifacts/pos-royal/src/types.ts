@@ -128,6 +128,14 @@ export interface AppSettings {
   printer: PrinterSettings;
 }
 
+export const FONT_FAMILIES: Record<AppSettings["fontFamily"], string> = {
+  cairo: '"Cairo", sans-serif',
+  tajawal: '"Tajawal", sans-serif',
+  naskh: '"Amiri", serif',
+  kufi: '"Reem Kufi", sans-serif',
+  ruqaa: '"Aref Ruqaa", serif',
+};
+
 export interface Branch {
   id: string;
   name: string;
