@@ -752,9 +752,9 @@ export default function SalesView({
                     className="fixed inset-0 z-[80]"
                     onClick={() => setBranchMenuOpen(false)}
                   />
-                  {/* القائمة المنسدلة بمحاذاة اليمين */}
+                  {/* القائمة المنسدلة بمحاذاة اليمين دائماً */}
                   <div
-                    className="absolute right-0 top-full z-[90] mt-2 w-64 max-w-[calc(100vw-1.5rem)] max-h-[70vh] overflow-y-auto rounded-2xl border border-gold/40 bg-[#12110d] p-2.5 shadow-2xl space-y-2"
+                    className="fixed right-3 top-16 z-[90] w-64 max-w-[calc(100vw-1.5rem)] max-h-[70vh] overflow-y-auto rounded-2xl border border-gold/40 bg-[#12110d] p-2.5 shadow-2xl space-y-2"
                     style={{ direction: "rtl" }}
                   >
                     <p className="text-[11px] font-semibold text-gold px-1">
