@@ -227,3 +227,41 @@ html, body {
 #root > div:first-child {
   background: radial-gradient(120% 80% at 50% 0%, #14684c 0%, #0b4632 45%, #06291e 100%) !important;
 }
+
+
+/* ===== الإطاران في شاشة البيع: زجاج شفاف ===== */
+.glass-card-strong.shadow-lg {
+  background: rgba(255, 255, 255, 0.11);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 240, 176, 0.4);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 8px 24px rgba(0, 0, 0, 0.18);
+  color: #fff8e1;
+}
+.glass-card-strong.shadow-lg :is(.text-ivory, .text-ivory\/80, input) { color: #fff8e1; }
+.glass-card-strong.shadow-lg :is(.text-muted-foreground, input::placeholder) { color: rgba(255, 248, 225, 0.75); }
+.glass-card-strong.shadow-lg .text-gold { color: #ffdc73; }
+.glass-card-strong.shadow-lg .gold-text {
+  background: linear-gradient(135deg, #e3b23c 0%, #fff0b3 50%, #e3b23c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.glass-card-strong.shadow-lg h1 { font-size: 1.1rem; }
+
+/* القوائم المنسدلة داخل الإطار تبقى كريمية بنص داكن */
+.glass-card-strong.shadow-lg .bg-\[\#12110d\] :is(.text-ivory, input) { color: #3d2a08; }
+.glass-card-strong.shadow-lg .bg-\[\#12110d\] .text-gold { color: #8f640c; }
+.glass-card-strong.shadow-lg .bg-\[\#12110d\] :is(.text-muted-foreground, input::placeholder) { color: rgba(61, 42, 8, 0.7); }
+
+/* ===== أزرار الشريط السفلي ذهبية ===== */
+:is(nav, [class*="bottom-0"]) button:not(.rounded-full):not(.gold-gradient):not(:has(.rounded-full)):not(:has(.gold-gradient)) {
+  background: var(--gold-metal);
+  border-radius: 16px;
+  min-width: 58px;
+  padding-block: 6px;
+  color: #241700;
+  box-shadow: inset 0 1px 0 rgba(255, 250, 220, 0.8), inset 0 -2px 0 rgba(111, 76, 7, 0.45), 0 3px 8px rgba(0, 0, 0, 0.18);
+}
+:is(nav, [class*="bottom-0"]) button:not(.rounded-full):not(.gold-gradient):not(:has(.rounded-full)):not(:has(.gold-gradient)) * {
+  color: #241700 !important;
+}
