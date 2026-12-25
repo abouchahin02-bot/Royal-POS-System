@@ -41,6 +41,7 @@ const FOUND_SOUND_STORAGE_KEY = "royal_pos_scan_found_sound_v1";
 const NEW_SOUND_STORAGE_KEY = "royal_pos_scan_new_sound_v1";
 const SCAN_SESSION_STORAGE_KEY = "royal_pos_scan_session_v1";
 
+/* ===================== أصوات مسح الباركود ===================== */
 interface SoundOption { file: string; label: string; description: string; }
 const SOUND_FILES: SoundOption[] = [
   { file: "03_double_beep.mp3", label: "صفير مزدوج", description: "نغمة قصيرة مزدوجة كلاسيكية" },
@@ -702,10 +703,31 @@ export default function SalesView({
   return (
     <div className="flex flex-col h-full pb-16" style={{ direction: "rtl" }}>
       <div className={`glass-card-strong border-b border-gold/20 px-4 pt-3 pb-2 relative ${isSearchDropdownOpen ? "z-[75]" : ""}`}>
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <h1 className="text-lg font-bold gold-text truncate">POS ABDE</h1>
+        <div className="relative flex items-center justify-between gap-2 mb-3">
+          {/* اسم المتجر على اليمين */}
+          <h1 className="text-lg font-bold gold-text truncate shrink-0">
+            POS ABDE
+          </h1>
 
+          {/* عناصر اليسار: السلة + الإضافة + زر الفرع */}
+          <div className="flex items-center gap-2 min-w-0">
+            {itemCount > 0 && (
+              <div className="px-2.5 py-1 rounded-lg bg-gold/10 border border-gold/25 flex items-center gap-1.5 shrink-0">
+                <ShoppingBag size={12} className="text-gold" />
+                <span className="text-sm font-bold text-gold numeric">{itemCount}</span>
+              </div>
+            )}
+            {onOpenProducts && items.length > 0 && (
+              <button
+                type="button"
+                onClick={onOpenProducts}
+                className="px-3 py-1.5 rounded-lg gold-gradient text-black text-xs font-bold flex items-center gap-1 shrink-0"
+              >
+                <Plus size={14} /> إضافة
+              </button>
+            )}
+
+            {/* زر الفرع في أقصى اليسار */}
             <div className="relative shrink-0">
               <button
                 type="button"
@@ -718,33 +740,47 @@ export default function SalesView({
                 <span className="text-xs font-bold max-w-[110px] truncate">
                   {currentBranch?.name ?? "الفرع"}
                 </span>
-                <ChevronDown size={14} className={`transition-transform ${branchMenuOpen ? "rotate-180" : ""}`} />
+                <ChevronDown
+                  size={14}
+                  className={`transition-transform ${branchMenuOpen ? "rotate-180" : ""}`}
+                />
               </button>
 
               {branchMenuOpen && (
                 <>
-                  <div className="fixed inset-0 z-[80]" onClick={() => setBranchMenuOpen(false)} />
-                  <div className="absolute right-0 top-full z-[90] mt-2 w-80 max-h-[70vh] overflow-y-auto rounded-2xl border border-gold/40 bg-[#12110d] p-3 shadow-2xl space-y-2.5">
-                    <p className="text-[11px] font-semibold text-gold px-1">الفروع ({localBranches.length})</p>
+                  <div
+                    className="fixed inset-0 z-[80]"
+                    onClick={() => setBranchMenuOpen(false)}
+                  />
+                  {/* القائمة المنسدلة بمحاذاة اليمين */}
+                  <div
+                    className="absolute right-0 top-full z-[90] mt-2 w-64 max-w-[calc(100vw-1.5rem)] max-h-[70vh] overflow-y-auto rounded-2xl border border-gold/40 bg-[#12110d] p-2.5 shadow-2xl space-y-2"
+                    style={{ direction: "rtl" }}
+                  >
+                    <p className="text-[11px] font-semibold text-gold px-1">
+                      الفروع ({localBranches.length})
+                    </p>
 
-                    <div className="space-y-2">
+                    <div className="space-y-1.5">
                       {localBranches.map((b) => {
                         const isCurrent = b.id === currentBranchId;
                         const isRenaming = renamingBranchId === b.id;
                         return (
                           <div
                             key={b.id}
-                            className={`rounded-xl border px-2.5 py-2.5 ${
-                              isCurrent ? "border-gold/60 bg-gold/10" : "border-white/10 bg-white/[0.03]"
+                            className={`rounded-xl border px-2 py-2 ${
+                              isCurrent
+                                ? "border-gold/60 bg-gold/10"
+                                : "border-white/10 bg-white/[0.03]"
                             }`}
                           >
                             {isRenaming ? (
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1">
                                 <input
                                   type="text"
                                   value={renameValue}
                                   onChange={(e) => setRenameValue(e.target.value)}
-                                  className="h-9 min-w-0 flex-1 rounded-lg border border-gold/40 bg-black/40 px-2.5 text-xs text-ivory focus:outline-none"
+                                  className="h-8 min-w-0 flex-1 rounded-lg border border-gold/40 bg-black/40 px-2 text-xs text-ivory focus:outline-none"
                                   dir="rtl"
                                   autoFocus
                                 />
@@ -754,59 +790,75 @@ export default function SalesView({
                                   className="p-1.5 rounded-lg bg-gold text-black"
                                   title="حفظ"
                                 >
-                                  <CheckCircle2 size={14} />
+                                  <CheckCircle2 size={13} />
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => { setRenamingBranchId(null); setRenameValue(""); }}
+                                  onClick={() => {
+                                    setRenamingBranchId(null);
+                                    setRenameValue("");
+                                  }}
                                   className="p-1.5 rounded-lg bg-white/10 text-muted-foreground"
                                   title="إلغاء"
                                 >
-                                  <X size={14} />
+                                  <X size={13} />
                                 </button>
                               </div>
                             ) : (
-                              <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center justify-between gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setBranchMenuOpen(false);
                                     if (!isCurrent) onSwitchBranch?.(b.id);
                                   }}
-                                  className="flex min-w-0 flex-1 items-center gap-2 text-right"
+                                  className="flex min-w-0 flex-1 items-center gap-1.5 text-right"
                                 >
-                                  <Building2 size={14} className="shrink-0 text-gold" />
-                                  <span className={`truncate text-xs font-bold ${isCurrent ? "text-gold" : "text-ivory"}`}>
+                                  <Building2 size={13} className="shrink-0 text-gold" />
+                                  <span
+                                    className={`truncate text-[11px] font-bold ${
+                                      isCurrent ? "text-gold" : "text-ivory"
+                                    }`}
+                                  >
                                     {b.name}
                                   </span>
-                                  {isCurrent && <Check size={13} className="shrink-0 text-gold" />}
+                                  {isCurrent && (
+                                    <Check size={12} className="shrink-0 text-gold" />
+                                  )}
                                 </button>
 
                                 <div className="flex items-center gap-1 shrink-0">
                                   <button
                                     type="button"
-                                    onClick={() => { setRenamingBranchId(b.id); setRenameValue(b.name); }}
-                                    className="p-1.5 rounded-lg border border-white/10 bg-white/5 text-muted-foreground hover:text-gold"
+                                    onClick={() => {
+                                      setRenamingBranchId(b.id);
+                                      setRenameValue(b.name);
+                                    }}
+                                    className="p-1 rounded-md border border-white/10 bg-white/5 text-muted-foreground hover:text-gold"
                                     title="تغيير الاسم"
                                   >
-                                    <Pencil size={13} />
+                                    <Pencil size={12} />
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleDuplicateBranchInline(b)}
-                                    className="p-1.5 rounded-lg border border-gold/30 bg-gold/10 text-gold hover:bg-gold/20"
+                                    className="p-1 rounded-md border border-gold/30 bg-gold/10 text-gold hover:bg-gold/20"
                                     title="نسخ الفرع (منتجات ومتغيرات فقط)"
                                   >
-                                    <Copy size={13} />
+                                    <Copy size={12} />
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteBranchInline(b)}
                                     disabled={isCurrent}
-                                    className="p-1.5 rounded-lg border border-red-400/30 bg-red-500/10 text-red-300 hover:bg-red-500/20 disabled:opacity-30"
-                                    title={isCurrent ? "لا يمكن حذف الفرع الحالي" : "حذف الفرع"}
+                                    className="p-1 rounded-md border border-red-400/30 bg-red-500/10 text-red-300 hover:bg-red-500/20 disabled:opacity-30"
+                                    title={
+                                      isCurrent
+                                        ? "لا يمكن حذف الفرع الحالي"
+                                        : "حذف الفرع"
+                                    }
                                   >
-                                    <Trash2 size={13} />
+                                    <Trash2 size={12} />
                                   </button>
                                 </div>
                               </div>
@@ -817,25 +869,29 @@ export default function SalesView({
                     </div>
 
                     {onCreateBranch && (
-                      <div className="border-t border-white/10 pt-2.5 space-y-1.5">
-                        <p className="text-[10px] font-semibold text-gold px-1">إضافة فرع جديد</p>
-                        <div className="flex gap-1.5">
+                      <div className="border-t border-white/10 pt-2 space-y-1.5">
+                        <p className="text-[10px] font-semibold text-gold px-1">
+                          إضافة فرع جديد
+                        </p>
+                        <div className="flex gap-1">
                           <input
                             type="text"
                             value={newBranchName}
                             onChange={(e) => setNewBranchName(e.target.value)}
-                            onKeyDown={(e) => { if (e.key === "Enter") void handleCreateBranchInline(); }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") void handleCreateBranchInline();
+                            }}
                             placeholder="اسم الفرع الجديد"
-                            className="h-9 min-w-0 flex-1 rounded-xl border border-gold/30 bg-black/40 px-2.5 text-xs text-ivory placeholder:text-muted-foreground/50 focus:outline-none focus:border-gold"
+                            className="h-8 min-w-0 flex-1 rounded-xl border border-gold/30 bg-black/40 px-2 text-[11px] text-ivory placeholder:text-muted-foreground/50 focus:outline-none focus:border-gold"
                             dir="rtl"
                           />
                           <button
                             type="button"
                             onClick={() => void handleCreateBranchInline()}
                             disabled={!newBranchName.trim() || isCreatingBranch}
-                            className="shrink-0 rounded-xl gold-gradient px-3 text-black text-xs font-bold flex items-center gap-1 disabled:opacity-40"
+                            className="shrink-0 rounded-xl gold-gradient px-2.5 text-black text-[11px] font-bold flex items-center gap-1 disabled:opacity-40"
                           >
-                            <Plus size={14} />
+                            <Plus size={13} />
                             إضافة
                           </button>
                         </div>
@@ -845,20 +901,6 @@ export default function SalesView({
                 </>
               )}
             </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {itemCount > 0 && (
-              <div className="px-2.5 py-1 rounded-lg bg-gold/10 border border-gold/25 flex items-center gap-1.5">
-                <ShoppingBag size={12} className="text-gold" />
-                <span className="text-sm font-bold text-gold numeric">{itemCount}</span>
-              </div>
-            )}
-            {onOpenProducts && items.length > 0 && (
-              <button type="button" onClick={onOpenProducts} className="px-3 py-1.5 rounded-lg gold-gradient text-black text-xs font-bold flex items-center gap-1">
-                <Plus size={14} /> إضافة
-              </button>
-            )}
           </div>
         </div>
 
