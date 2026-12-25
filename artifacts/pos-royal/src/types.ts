@@ -116,8 +116,10 @@ export interface PrinterSettings {
 }
 
 export interface AppSettings {
-  fontFamily: "cairo" | "tajawal";
+  fontFamily: "cairo" | "tajawal" | "naskh" | "kufi" | "ruqaa";
   fontSize: number;
+  productsFontSize: number;
+  buttonsFontSize: number;
   storeName: string;
   storePhone: string;
   currency: string;
@@ -136,6 +138,8 @@ export interface Branch {
 export const DEFAULT_SETTINGS: AppSettings = {
   fontFamily: "cairo",
   fontSize: 14,
+  productsFontSize: 14,
+  buttonsFontSize: 14,
   storeName: "Royal POS",
   storePhone: "",
   currency: "ج.م",
@@ -166,22 +170,7 @@ export const UNCATEGORIZED_CATEGORY: CatalogCategory = {
 };
 
 export const SEED_CATEGORIES: CatalogCategory[] = [
-  {
-    id: "drinks",
-    name: "مشروبات",
-    icon: "🥤",
-    items: [],
-  },
-  {
-    id: "food",
-    name: "طعام",
-    icon: "🍔",
-    items: [],
-  },
-  {
-    id: "snacks",
-    name: "وجبات خفيفة",
-    icon: "🍫",
-    items: [],
-  },
+  { id: "drinks", name: "مشروبات", icon: "🥤", items: [] },
+  { id: "food", name: "طعام", icon: "🍔", items: [] },
+  { id: "snacks", name: "وجبات خفيفة", icon: "🍫", items: [] },
 ];
