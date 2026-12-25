@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Aref+Ruqaa:wght@400;700&family=Cairo:wght@400;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Aref+Ruqaa:wght@400;700&family=Cairo:wght@400;600;700;800&family=Tajawal:wght@400;700&family=Reem+Kufi:wght@400;700&display=swap");
 @import "tailwindcss";
 @import "tw-animate-css";
 
@@ -24,12 +24,13 @@
   --color-accent-foreground: var(--accent-fg-val);
   --color-destructive: var(--destructive-val);
   --color-destructive-foreground: var(--destructive-fg-val);
-  --color-gold: #ffdc73;
+  --color-gold: var(--t-gold);
   --color-gold-light: #fff0b3;
   --color-gold-dark: #d9a62e;
   --color-deep-black: #000000;
-  --color-charcoal: #0b4632;
-  --color-ivory: #fff8e1;
+  --color-charcoal: var(--t-mid);
+  --color-ivory: var(--t-text);
+  --color-white: var(--t-tint);
 
   --font-sans: var(--app-font);
   --font-mono: "Inter", monospace;
@@ -41,21 +42,21 @@
 }
 
 :root {
-  --bg-val: #0b4632;
-  --fg-val: #fff8e1;
+  --bg-val: var(--t-mid);
+  --fg-val: var(--t-text);
   --border-val: rgba(255, 240, 176, 0.3);
-  --input-val: #0f4a35;
+  --input-val: var(--t-panel);
   --ring-val: #e3b23c;
-  --card-val: rgba(255, 255, 255, 0.11);
-  --card-fg-val: #fff8e1;
-  --popover-val: #0f4a35;
-  --popover-fg-val: #fff8e1;
+  --card-val: var(--t-glass);
+  --card-fg-val: var(--t-text);
+  --popover-val: var(--t-panel);
+  --popover-fg-val: var(--t-text);
   --primary-val: #e3b23c;
   --primary-fg-val: #241700;
-  --secondary-val: #13573f;
-  --secondary-fg-val: #fff8e1;
-  --muted-val: #13573f;
-  --muted-fg-val: rgba(255, 248, 225, 0.75);
+  --secondary-val: var(--t-panel);
+  --secondary-fg-val: var(--t-text);
+  --muted-val: var(--t-panel);
+  --muted-fg-val: var(--t-muted);
   --accent-val: #d9a62e;
   --accent-fg-val: #241700;
   --destructive-val: #dc2626;
@@ -69,8 +70,27 @@
   --font-size-base: 14px;
 
   --gold-metal: linear-gradient(135deg, #a8740f 0%, #e3b23c 25%, #fff0b3 48%, #d9a62e 70%, #9c6a0b 100%);
-  --royal-green: radial-gradient(120% 80% at 50% 0%, #14684c 0%, #0b4632 45%, #06291e 100%);
+  --royal-green: radial-gradient(120% 80% at 50% 0%, var(--t-top) 0%, var(--t-mid) 45%, var(--t-base) 100%);
 }
+
+
+/* ===== الثيمات ===== */
+:root {
+  --t-top: #14684c; --t-mid: #0b4632; --t-base: #06291e; --t-panel: #0f4a35;
+  --t-text: #fff8e1; --t-muted: rgba(255, 248, 225, 0.75); --t-gold: #ffdc73;
+  --t-title: #e3b23c; --t-title-light: #fff0b3; --t-tint: #ffffff;
+  --t-glass: rgba(255, 255, 255, 0.11);
+}
+:root[data-app-theme="navy"] { --t-top: #1d4a8a; --t-mid: #102c59; --t-base: #07162f; --t-panel: #13325f; }
+:root[data-app-theme="maroon"] { --t-top: #8a2341; --t-mid: #5a1129; --t-base: #2e0714; --t-panel: #651730; }
+:root[data-app-theme="black"] { --t-top: #222222; --t-mid: #0d0d0d; --t-base: #000000; --t-panel: #161616; }
+:root[data-app-theme="cream"] {
+  --t-top: #fffaf0; --t-mid: #f4e6c4; --t-base: #e6cf9c; --t-panel: #fbf2da;
+  --t-text: #3d2a08; --t-muted: rgba(61, 42, 8, 0.72); --t-gold: #8f640c;
+  --t-title: #6f4c07; --t-title-light: #b8860b; --t-tint: #6b4a0e;
+  --t-glass: rgba(255, 252, 240, 0.65);
+}
+.bg-red-500.text-white, .bg-red-600.text-white, .bg-emerald-600.text-white, .bg-green-600.text-white { color: #ffffff; }
 
 @layer base {
   * {
@@ -92,7 +112,7 @@
 }
 
 html, body {
-  background: #06291e;
+  background: var(--t-base);
 }
 #root > div:first-child {
   background: var(--royal-green) !important;
@@ -108,7 +128,7 @@ button { font-family: var(--button-font); }
 
 /* ===== الزجاج الأخضر في كل الصفحات ===== */
 .glass-card, .glass-card-strong {
-  background: rgba(255, 255, 255, 0.11);
+  background: var(--t-glass);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border: 1px solid rgba(255, 240, 176, 0.35);
@@ -117,24 +137,24 @@ button { font-family: var(--button-font); }
 
 /* النوافذ والقائمة الجانبية: أقل شفافية حتى يبقى النص واضحاً */
 .glass-card-strong:is(.relative, .absolute, .fixed, .h-full):not(.shadow-lg) {
-  background: rgba(13, 66, 48, 0.95);
+  background: color-mix(in srgb, var(--t-panel) 95%, transparent);
 }
 
 /* إطار الشريط السفلي */
 nav, :is(nav, [class*="bottom-0"]):is(.glass-card, .glass-card-strong) {
-  background: rgba(12, 60, 43, 0.88) !important;
+  background: color-mix(in srgb, var(--t-panel) 90%, transparent) !important;
   border-color: rgba(255, 240, 176, 0.35) !important;
 }
 
 /* شاشة المسح والخلفيات الداكنة المكتوبة داخل الملفات */
 [class*="bg-[#0"], [class*="bg-[#1"], .fixed.inset-0.bg-black {
-  background-color: #0b4632 !important;
+  background-color: var(--t-mid) !important;
 }
 .from-\[\#1a1710\] { background: rgba(255, 255, 255, 0.1); }
 
 select, option {
-  background-color: #0f4a35 !important;
-  color: #fff8e1;
+  background-color: var(--t-panel) !important;
+  color: var(--t-text);
 }
 
 .gold-gradient {
@@ -144,7 +164,7 @@ select, option {
 }
 .bg-gold { background-image: var(--gold-metal); }
 .gold-text {
-  background: linear-gradient(135deg, #e3b23c 0%, #fff0b3 50%, #e3b23c 100%);
+  background: linear-gradient(135deg, var(--t-title) 0%, var(--t-title-light) 50%, var(--t-title) 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
