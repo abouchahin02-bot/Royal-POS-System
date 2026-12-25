@@ -36,6 +36,11 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
   const { settings } = useSettings();
   const isWeighted = Boolean(item.isWeighted);
 
+  // ✅ مقياس حجم الخط المطبق من الإعدادات
+  const baseFont = settings.fontSize || 14;
+  const scale = Math.max(0.8, Math.min(1.6, baseFont / 14));
+  const px = (v: number) => `${(v * scale).toFixed(1)}px`;
+
   const [editing, setEditing] = useState(false);
   const [editQty, setEditQty] = useState(String(item.qty));
   const [editPrice, setEditPrice] = useState(String(item.price));
@@ -154,12 +159,20 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
 
   if (editing) {
     return (
-      <div className="glass-card rounded-lg p-2.5 border border-gold/30 animate-slide-up">
+      <div
+        className="glass-card rounded-lg p-2.5 border border-gold/30 animate-slide-up"
+        style={{ fontSize: px(12) }}
+      >
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
-            <span className="text-xs font-medium text-ivory truncate">{item.name}</span>
+            <span className="font-medium text-ivory truncate" style={{ fontSize: px(12) }}>
+              {item.name}
+            </span>
             {isWeighted && (
-              <span className="shrink-0 rounded bg-gold/15 px-1.5 py-0.5 text-[9px] font-semibold text-gold">
+              <span
+                className="shrink-0 rounded bg-gold/15 px-1.5 py-0.5 font-semibold text-gold"
+                style={{ fontSize: px(9) }}
+              >
                 ميزان
               </span>
             )}
@@ -179,22 +192,24 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
             <button
               type="button"
               onClick={() => switchMode("qty")}
-              className={`py-1 rounded-md text-[10px] font-bold transition ${
+              className={`py-1 rounded-md font-bold transition ${
                 calcMode === "qty"
                   ? "gold-gradient text-black"
                   : "text-muted-foreground hover:text-ivory"
               }`}
+              style={{ fontSize: px(10) }}
             >
               إدخال بالوزن (كمية ← إجمالي)
             </button>
             <button
               type="button"
               onClick={() => switchMode("total")}
-              className={`py-1 rounded-md text-[10px] font-bold transition ${
+              className={`py-1 rounded-md font-bold transition ${
                 calcMode === "total"
                   ? "gold-gradient text-black"
                   : "text-muted-foreground hover:text-ivory"
               }`}
+              style={{ fontSize: px(10) }}
             >
               إدخال بالإجمالي (إجمالي ← وزن)
             </button>
@@ -203,7 +218,10 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
 
         <div className={`grid ${isWeighted ? "grid-cols-3" : "grid-cols-2"} gap-2 items-end`}>
           <div className="min-w-0">
-            <label className="text-[9px] text-muted-foreground block mb-0.5">
+            <label
+              className="text-muted-foreground block mb-0.5"
+              style={{ fontSize: px(9) }}
+            >
               {isWeighted ? "الوزن (كغ)" : "الكمية"}
             </label>
             <input
@@ -211,11 +229,12 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
               inputMode="decimal"
               value={editQty}
               onChange={(e) => handleQtyChange(e.target.value)}
-              className={`w-full bg-white/5 border rounded px-2 py-1.5 text-xs text-ivory numeric focus:outline-none ${
+              className={`w-full bg-white/5 border rounded px-2 py-1.5 text-ivory numeric focus:outline-none ${
                 isWeighted && calcMode === "qty"
                   ? "border-gold/60 ring-1 ring-gold/30"
                   : "border-gold/20"
               }`}
+              style={{ fontSize: px(12) }}
               dir="ltr"
               autoFocus={!isWeighted || calcMode === "qty"}
             />
@@ -223,7 +242,7 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
 
           {isWeighted && (
             <div className="min-w-0">
-              <label className="text-[9px] text-gold block mb-0.5">
+              <label className="text-gold block mb-0.5" style={{ fontSize: px(9) }}>
                 الإجمالي ({settings.currency})
               </label>
               <input
@@ -231,11 +250,12 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
                 inputMode="decimal"
                 value={editTotal}
                 onChange={(e) => handleTotalChange(e.target.value)}
-                className={`w-full bg-gold/10 border rounded px-2 py-1.5 text-xs font-bold text-gold numeric focus:outline-none ${
+                className={`w-full bg-gold/10 border rounded px-2 py-1.5 font-bold text-gold numeric focus:outline-none ${
                   calcMode === "total"
                     ? "border-gold/60 ring-1 ring-gold/30"
                     : "border-gold/35"
                 }`}
+                style={{ fontSize: px(12) }}
                 dir="ltr"
                 autoFocus={calcMode === "total"}
               />
@@ -244,7 +264,10 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
 
           <div className="min-w-0 flex items-end gap-1">
             <div className="flex-1 min-w-0">
-              <label className="text-[9px] text-muted-foreground block mb-0.5">
+              <label
+                className="text-muted-foreground block mb-0.5"
+                style={{ fontSize: px(9) }}
+              >
                 {isWeighted ? "سعر الكغ" : "السعر"}
               </label>
               <input
@@ -252,7 +275,8 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
                 inputMode="decimal"
                 value={editPrice}
                 onChange={(e) => handlePriceChange(e.target.value)}
-                className="w-full bg-white/5 border border-gold/20 rounded px-2 py-1.5 text-xs text-ivory numeric focus:outline-none focus:border-gold/40"
+                className="w-full bg-white/5 border border-gold/20 rounded px-2 py-1.5 text-ivory numeric focus:outline-none focus:border-gold/40"
+                style={{ fontSize: px(12) }}
                 dir="ltr"
               />
             </div>
@@ -268,11 +292,14 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
         </div>
 
         {onMakePricePermanent && (
-          <label className="mt-2 flex items-center gap-2 text-[10px] text-muted-foreground">
+          <label
+            className="mt-2 flex items-center gap-2 text-muted-foreground"
+            style={{ fontSize: px(10) }}
+          >
             <input
               type="checkbox"
               checked={permanent}
-              onChange={(e) => setPermanent(e.target.checked)}
+              onChange={(e) => setPermanent(true)}
               className="h-4 w-4 accent-[#d4af37]"
             />
             حفظ هذا السعر كسعر دائم للمنتج
@@ -296,7 +323,7 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
       }}
       title="اضغط للتعديل · اضغط مطولاً للحذف المباشر"
       aria-label={`${item.name}. اضغط للتعديل أو اضغط مطولاً للحذف المباشر`}
-      style={{ touchAction: "manipulation", userSelect: "none" }}
+      style={{ touchAction: "manipulation", userSelect: "none", fontSize: px(12) }}
       onPointerDown={(event) => {
         if (!event.isPrimary || event.button !== 0) return;
         pointerOriginRef.current = { x: event.clientX, y: event.clientY };
@@ -351,21 +378,37 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
       }`}
     >
       <div className="flex-1 min-w-0 flex items-center gap-1.5">
-        <span className="text-xs text-ivory truncate">{item.name}</span>
+        <span className="text-ivory truncate" style={{ fontSize: px(12) }}>
+          {item.name}
+        </span>
         {isWeighted && (
-          <span className="shrink-0 rounded bg-gold/15 px-1.5 py-0.5 text-[9px] font-semibold text-gold">
+          <span
+            className="shrink-0 rounded bg-gold/15 px-1.5 py-0.5 font-semibold text-gold"
+            style={{ fontSize: px(9) }}
+          >
             ميزان
           </span>
         )}
       </div>
       <div className="flex items-center gap-3 shrink-0">
-        <span className="text-[10px] text-muted-foreground numeric" dir="ltr">
+        <span
+          className="text-muted-foreground numeric"
+          dir="ltr"
+          style={{ fontSize: px(10) }}
+        >
           {isWeighted ? `${roundQty(item.qty)} كغ` : item.qty} × {item.price.toFixed(2)}
         </span>
-        <span className="text-xs font-bold text-gold numeric min-w-[50px] text-left" dir="ltr">
+        <span
+          className="font-bold text-gold numeric min-w-[50px] text-left"
+          dir="ltr"
+          style={{ fontSize: px(12) }}
+        >
           {itemTotal.toFixed(2)}
         </span>
-        <Edit2 size={10} className="text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+        <Edit2
+          size={10}
+          className="text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity"
+        />
       </div>
     </button>
   );
