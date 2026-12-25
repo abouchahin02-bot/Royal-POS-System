@@ -107,11 +107,10 @@ export default function SellProductsPage({
     setSalesCounts(counts);
   }, []);
 
-  // ===== إعادة ترتيب الفئات بالسحب المطول والإفلات داخل الإطار =====
+  // ===== إعادة ترتيب الفئات بالسحب المطول =====
   const [draggingCatId, setDraggingCatId] = useState<string | null>(null);
   const [ghostPos, setGhostPos] = useState<{ x: number; y: number } | null>(null);
   const [ghostLabel, setGhostLabel] = useState<string>("");
-  const containerRef = useRef<HTMLDivElement>(null);
   const tabRefsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const dragRef = useRef<{
     catId: string;
@@ -119,24 +118,12 @@ export default function SellProductsPage({
     startY: number;
     active: boolean;
     timer: number | null;
-    pointerId: number;
     lastSwapTarget: string | null;
     rects: Map<string, DOMRect>;
   } | null>(null);
   const suppressClickRef = useRef(false);
   const categoriesRef = useRef(categories);
   categoriesRef.current = categories;
-
-  const moveCategory = (catId: string, direction: -1 | 1) => {
-    const current = categoriesRef.current;
-    const fromIdx = current.findIndex((c) => c.id === catId);
-    const toIdx = fromIdx + direction;
-    if (fromIdx === -1 || toIdx < 0 || toIdx >= current.length) return;
-    const next = [...current];
-    const [moved] = next.splice(fromIdx, 1);
-    next.splice(toIdx, 0, moved);
-    onCategoriesChange(next);
-  };
 
   const snapshotRects = () => {
     const rects = new Map<string, DOMRect>();
@@ -146,51 +133,154 @@ export default function SellProductsPage({
     return rects;
   };
 
-  const handleCategoryPointerDown = (
+  const activateDrag = (cat: CatalogCategory, x: number, y: number) => {
+    if (!dragRef.current || dragRef.current.catId !== cat.id) return;
+    dragRef.current.active = true;
+    dragRef.current.rects = snapshotRects();
+    setDraggingCatId(cat.id);
+    setGhostLabel(`${cat.icon ? `${cat.icon} ` : ""}${cat.name}`);
+    setGhostPos({ x, y });
+    suppressClickRef.current = true;
+    try {
+      if (typeof navigator.vibrate === "function") navigator.vibrate(20);
+    } catch {}
+  };
+
+  const handleDragMove = (x: number, y: number) => {
+    const state = dragRef.current;
+    if (!state || !state.active) return;
+    setGhostPos({ x, y });
+
+    let targetId: string | null = null;
+    state.rects.forEach((rect, id) => {
+      if (id === state.catId) return;
+      if (
+        x >= rect.left - 10 &&
+        x <= rect.right + 10 &&
+        y >= rect.top - 10 &&
+        y <= rect.bottom + 10
+      ) {
+        targetId = id;
+      }
+    });
+
+    if (targetId && targetId !== state.lastSwapTarget) {
+      const current = categoriesRef.current;
+      const fromIdx = current.findIndex((c) => c.id === state.catId);
+      const toIdx = current.findIndex((c) => c.id === targetId);
+      if (fromIdx !== -1 && toIdx !== -1 && fromIdx !== toIdx) {
+        const next = [...current];
+        const [moved] = next.splice(fromIdx, 1);
+        next.splice(toIdx, 0, moved);
+        onCategoriesChange(next);
+        state.lastSwapTarget = targetId;
+        state.rects = snapshotRects();
+      }
+    }
+  };
+
+  const finishDrag = () => {
+    const state = dragRef.current;
+    if (state?.timer != null) {
+      window.clearTimeout(state.timer);
+    }
+    dragRef.current = null;
+    setDraggingCatId(null);
+    setGhostPos(null);
+    setGhostLabel("");
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 250);
+  };
+
+  const handlePointerDown = (
     cat: CatalogCategory,
     e: React.PointerEvent<HTMLButtonElement>,
   ) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    const catId = cat.id;
     const startX = e.clientX;
     const startY = e.clientY;
-    const pointerId = e.pointerId;
-    const el = e.currentTarget;
-    try {
-      el.setPointerCapture(pointerId);
-    } catch {}
 
     const timer = window.setTimeout(() => {
-      if (!dragRef.current || dragRef.current.catId !== catId) return;
-      dragRef.current.active = true;
-      dragRef.current.rects = snapshotRects();
-      setDraggingCatId(catId);
-      setGhostLabel(`${cat.icon ? `${cat.icon} ` : ""}${cat.name}`);
-      setGhostPos({ x: startX, y: startY });
-      suppressClickRef.current = true;
-      try {
-        if (typeof navigator.vibrate === "function") navigator.vibrate(20);
-      } catch {}
+      activateDrag(cat, startX, startY);
     }, 350);
 
     dragRef.current = {
-      catId,
+      catId: cat.id,
       startX,
       startY,
       active: false,
       timer,
-      pointerId,
       lastSwapTarget: null,
       rects: new Map(),
     };
 
     const onMove = (ev: PointerEvent) => {
       const state = dragRef.current;
-      if (!state || state.catId !== catId) return;
+      if (!state || state.catId !== cat.id) return;
 
       if (!state.active) {
         const dx = Math.abs(ev.clientX - startX);
         const dy = Math.abs(ev.clientY - startY);
+        if (dx > 10 || dy > 10) {
+          if (state.timer !== null) {
+            window.clearTimeout(state.timer);
+            state.timer = null;
+          }
+          return;
+        }
+        return;
+      }
+
+      ev.preventDefault();
+      handleDragMove(ev.clientX, ev.clientY);
+    };
+
+    const onUp = () => {
+      finishDrag();
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  // ✅ دعم اللمس (لمتصفحات الهاتف التي قد تتعارض مع Pointer Events)
+  const handleTouchStart = (
+    cat: CatalogCategory,
+    e: React.TouchEvent<HTMLButtonElement>,
+  ) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    const startX = touch.clientX;
+    const startY = touch.clientY;
+
+    const timer = window.setTimeout(() => {
+      activateDrag(cat, startX, startY);
+    }, 350);
+
+    dragRef.current = {
+      catId: cat.id,
+      startX,
+      startY,
+      active: false,
+      timer,
+      lastSwapTarget: null,
+      rects: new Map(),
+    };
+
+    const onMove = (ev: TouchEvent) => {
+      const state = dragRef.current;
+      if (!state || state.catId !== cat.id) return;
+      const t = ev.touches[0];
+      if (!t) return;
+
+      if (!state.active) {
+        const dx = Math.abs(t.clientX - startX);
+        const dy = Math.abs(t.clientY - startY);
         if (dx > 10 || dy > 10) {
           if (state.timer !== null) {
             window.clearTimeout(state.timer);
@@ -201,60 +291,19 @@ export default function SellProductsPage({
       }
 
       ev.preventDefault();
-      setGhostPos({ x: ev.clientX, y: ev.clientY });
-
-      // فحص أي فئة يقع تحتها المؤشر من بين اللقطات المخزنة
-      let targetId: string | null = null;
-      state.rects.forEach((rect, id) => {
-        if (id === catId) return;
-        if (
-          ev.clientX >= rect.left - 8 &&
-          ev.clientX <= rect.right + 8 &&
-          ev.clientY >= rect.top - 8 &&
-          ev.clientY <= rect.bottom + 8
-        ) {
-          targetId = id;
-        }
-      });
-
-      if (targetId && targetId !== state.lastSwapTarget) {
-        const current = categoriesRef.current;
-        const fromIdx = current.findIndex((c) => c.id === catId);
-        const toIdx = current.findIndex((c) => c.id === targetId);
-        if (fromIdx !== -1 && toIdx !== -1 && fromIdx !== toIdx) {
-          const next = [...current];
-          const [moved] = next.splice(fromIdx, 1);
-          next.splice(toIdx, 0, moved);
-          onCategoriesChange(next);
-          state.lastSwapTarget = targetId;
-          state.rects = snapshotRects();
-        }
-      }
+      handleDragMove(t.clientX, t.clientY);
     };
 
-    const onUp = () => {
-      const state = dragRef.current;
-      if (state?.timer != null) {
-        window.clearTimeout(state.timer);
-      }
-      try {
-        el.releasePointerCapture(pointerId);
-      } catch {}
-      dragRef.current = null;
-      setDraggingCatId(null);
-      setGhostPos(null);
-      setGhostLabel("");
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      window.setTimeout(() => {
-        suppressClickRef.current = false;
-      }, 250);
+    const onEnd = () => {
+      finishDrag();
+      window.removeEventListener("touchmove", onMove);
+      window.removeEventListener("touchend", onEnd);
+      window.removeEventListener("touchcancel", onEnd);
     };
 
-    window.addEventListener("pointermove", onMove, { passive: false });
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("touchmove", onMove, { passive: false });
+    window.addEventListener("touchend", onEnd);
+    window.addEventListener("touchcancel", onEnd);
   };
 
   const cartQty = useMemo(() => {
@@ -387,7 +436,6 @@ export default function SellProductsPage({
       </div>
 
       <div
-        ref={containerRef}
         className="flex gap-2 overflow-x-auto px-4 py-2"
         style={{ scrollbarWidth: "none", position: "relative" }}
       >
@@ -405,8 +453,8 @@ export default function SellProductsPage({
           الأكثر مبيعاً
         </button>
 
-        {/* الفئات القابلة للسحب/التحريك */}
-        {categories.map((cat, idx) => {
+        {/* الفئات القابلة للسحب */}
+        {categories.map((cat) => {
           const isDragging = draggingCatId === cat.id;
           return (
             <div
@@ -415,19 +463,8 @@ export default function SellProductsPage({
                 if (el) tabRefsRef.current.set(cat.id, el);
                 else tabRefsRef.current.delete(cat.id);
               }}
-              className="shrink-0 flex items-center gap-0.5"
+              className="shrink-0 flex items-center"
             >
-              {idx > 0 && (
-                <button
-                  type="button"
-                  onClick={() => moveCategory(cat.id, -1)}
-                  className="h-7 w-5 flex items-center justify-center text-[11px] text-muted-foreground"
-                  aria-label="تقديم الفئة"
-                >
-                  ‹
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={(e) => {
@@ -438,7 +475,8 @@ export default function SellProductsPage({
                   }
                   setSelectedCatId(cat.id);
                 }}
-                onPointerDown={(e) => handleCategoryPointerDown(cat, e)}
+                onPointerDown={(e) => handlePointerDown(cat, e)}
+                onTouchStart={(e) => handleTouchStart(cat, e)}
                 style={{ touchAction: "manipulation" }}
                 className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-all flex items-center gap-1 select-none ${
                   selectedCatId === cat.id
@@ -460,17 +498,6 @@ export default function SellProductsPage({
                   {cat.icon} {cat.name}
                 </span>
               </button>
-
-              {idx < categories.length - 1 && (
-                <button
-                  type="button"
-                  onClick={() => moveCategory(cat.id, 1)}
-                  className="h-7 w-5 flex items-center justify-center text-[11px] text-muted-foreground"
-                  aria-label="تأخير الفئة"
-                >
-                  ›
-                </button>
-              )}
             </div>
           );
         })}
