@@ -106,6 +106,9 @@ export default function ProductFormModal({
   const [stockAlert, setStockAlert] = useState(product ? numStr(product.stockAlert) : "");
   const [expiryDate, setExpiryDate] = useState(product?.expiryDate || "");
   const [isWeighted, setIsWeighted] = useState(Boolean(product?.isWeighted));
+  const [unitsPerBox, setUnitsPerBox] = useState(
+    product?.unitsPerBox ? numStr(product.unitsPerBox) : "",
+  );
   const [categoryId, setCategoryId] = useState(product?.categoryId || categories[0]?.id || "");
   const [imageUrl, setImageUrl] = useState<string | undefined>(product?.imageUrl);
   const [variants, setVariants] = useState<ProductVariant[]>(product?.variants ?? []);
@@ -120,6 +123,7 @@ export default function ProductFormModal({
   const [vStockAlert, setVStockAlert] = useState("");
   const [vExpiry, setVExpiry] = useState("");
   const [vWeighted, setVWeighted] = useState(false);
+  const [vUnitsPerBox, setVUnitsPerBox] = useState("");
 
   const [scannerTarget, setScannerTarget] = useState<ScanTarget>(null);
 
@@ -146,6 +150,7 @@ export default function ProductFormModal({
     stockAlert: parseFloat(cleanNumber(vStockAlert)) || 5,
     expiryDate: validDate(vExpiry),
     isWeighted: vWeighted,
+    unitsPerBox: parseFloat(cleanNumber(vUnitsPerBox)) || 0,
   });
 
   const resetVariantForm = () => {
@@ -158,6 +163,7 @@ export default function ProductFormModal({
     setVStockAlert("");
     setVExpiry("");
     setVWeighted(false);
+    setVUnitsPerBox("");
   };
 
   const addVariant = () => {
@@ -195,6 +201,11 @@ export default function ProductFormModal({
       variants: finalVariants,
       createdAt: product?.createdAt || Date.now(),
       updatedAt: Date.now(),
+      unitsPerBox: hasVariantsMode
+        ? undefined
+        : isWeighted
+          ? undefined
+          : parseFloat(cleanNumber(unitsPerBox)) || 0,
     });
   };
 
@@ -330,6 +341,15 @@ export default function ProductFormModal({
                     placeholder="5"
                   />
                 </div>
+                {!isWeighted && (
+                  <Field
+                    label="عدد الوحدات في الصندوق"
+                    value={unitsPerBox}
+                    onChange={setUnitsPerBox}
+                    type="number"
+                    placeholder="مثال: 25"
+                  />
+                )}
                 <Field label="نهاية الصلاحية" value={expiryDate} onChange={setExpiryDate} type="date" />
               </>
             )}
@@ -384,6 +404,15 @@ export default function ProductFormModal({
                     />
                     متغير بالوزن / ميزان (كسر)
                   </label>
+                  {!vWeighted && (
+                    <Field
+                      label="عدد الوحدات في الصندوق"
+                      value={vUnitsPerBox}
+                      onChange={setVUnitsPerBox}
+                      type="number"
+                      placeholder="مثال: 25"
+                    />
+                  )}
                   <div className="grid grid-cols-2 gap-2">
                     <Field
                       label="تنبيه المخزون"
@@ -438,6 +467,7 @@ function VariantRow({
   const [cost, setCost] = useState(numStr(variant.cost));
   const [stock, setStock] = useState(numStr(variant.stock));
   const [alertLevel, setAlertLevel] = useState(numStr(variant.stockAlert ?? 5));
+  const [unitsPerBox, setUnitsPerBox] = useState(numStr(variant.unitsPerBox ?? 0));
   const lowStock = variant.stock <= (variant.stockAlert ?? 5);
 
   return (
@@ -522,6 +552,18 @@ function VariantRow({
             />
             متغير بالوزن / ميزان (كسر)
           </label>
+          {!variant.isWeighted && (
+            <Field
+              label="عدد الوحدات في الصندوق"
+              value={unitsPerBox}
+              onChange={(val) => {
+                setUnitsPerBox(val);
+                onChange({ ...variant, unitsPerBox: parseFloat(cleanNumber(val)) || 0 });
+              }}
+              type="number"
+              placeholder="مثال: 25"
+            />
+          )}
           <div className="grid grid-cols-2 gap-2">
             <Field
               label="تنبيه المخزون"
