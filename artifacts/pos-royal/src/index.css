@@ -218,3 +218,12 @@ button {
 @media print {
   body > *:not(#receipt-print) { display: none; }
 }
+
+
+/* خلفية خضراء ملكية خلف البطاقات الكريمية */
+html, body {
+  background: #06291e;
+}
+#root > div:first-child {
+  background: radial-gradient(120% 80% at 50% 0%, #14684c 0%, #0b4632 45%, #06291e 100%) !important;
+}
