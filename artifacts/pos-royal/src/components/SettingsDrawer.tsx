@@ -16,6 +16,7 @@ import {
   Check,
   Volume2,
   Play,
+  BarChart3,
 } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
 import type { AppSettings, Branch } from "../types";
@@ -84,6 +85,19 @@ export default function SettingsDrawer({
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
+  // ✅ قفل صفحة التقارير
+  const savedReportsPassword = (settings.reportsPassword ?? "").trim();
+  const isReportsLocked = savedReportsPassword.length > 0;
+  const [reportsPasswordInput, setReportsPasswordInput] = useState("");
+  const [reportsConfirmInput, setReportsConfirmInput] = useState("");
+  const [reportsOldPasswordInput, setReportsOldPasswordInput] = useState("");
+  const [reportsMode, setReportsMode] = useState<"set" | "change" | "remove" | "idle">("idle");
+  const [reportsError, setReportsError] = useState("");
+  const [reportsSuccess, setReportsSuccess] = useState("");
+  const [showReportsNew, setShowReportsNew] = useState(false);
+  const [showReportsConfirm, setShowReportsConfirm] = useState(false);
+  const [showReportsOld, setShowReportsOld] = useState(false);
+
   const [foundSoundFile, setFoundSoundFile] = useState<string>(() => {
     try {
       const s = window.localStorage.getItem(FOUND_SOUND_STORAGE_KEY);
@@ -111,7 +125,16 @@ export default function SettingsDrawer({
     setError("");
     setSuccess("");
     setMode("idle");
-  }, [open, isLocked]);
+    setReportsPasswordInput("");
+    setReportsConfirmInput("");
+    setReportsOldPasswordInput("");
+    setShowReportsNew(false);
+    setShowReportsConfirm(false);
+    setShowReportsOld(false);
+    setReportsError("");
+    setReportsSuccess("");
+    setReportsMode("idle");
+  }, [open, isLocked, isReportsLocked]);
 
   const persistPassword = (value: string) => {
     updateSettings({ inventoryPassword: value });
@@ -127,6 +150,20 @@ export default function SettingsDrawer({
     );
   };
 
+  const persistReportsPassword = (value: string) => {
+    updateSettings({ reportsPassword: value });
+    const branchId = branch.id || getActiveBranchId();
+    if (branchId) {
+      const current = getSettings(branchId);
+      saveSettings({ ...current, reportsPassword: value }, branchId);
+    }
+    window.dispatchEvent(
+      new CustomEvent("royal-pos:reports-password-changed", {
+        detail: { password: value, branchId },
+      }),
+    );
+  };
+
   const resetFields = () => {
     setPasswordInput("");
     setConfirmInput("");
@@ -134,6 +171,15 @@ export default function SettingsDrawer({
     setShowNew(false);
     setShowConfirm(false);
     setShowOld(false);
+  };
+
+  const resetReportsFields = () => {
+    setReportsPasswordInput("");
+    setReportsConfirmInput("");
+    setReportsOldPasswordInput("");
+    setShowReportsNew(false);
+    setShowReportsConfirm(false);
+    setShowReportsOld(false);
   };
 
   const handleLock = () => {
@@ -187,6 +233,57 @@ export default function SettingsDrawer({
     setSuccess("تم إلغاء القفل");
   };
 
+  const handleReportsLock = () => {
+    setReportsError("");
+    setReportsSuccess("");
+    if (reportsPasswordInput.trim().length < 1) {
+      setReportsError("أدخل كلمة سر أولاً");
+      return;
+    }
+    if (reportsPasswordInput.trim() !== reportsConfirmInput.trim()) {
+      setReportsError("كلمة السر وتأكيد كلمة السر غير متطابقين");
+      return;
+    }
+    persistReportsPassword(reportsPasswordInput.trim());
+    resetReportsFields();
+    setReportsMode("idle");
+    setReportsSuccess("تم قفل صفحة التقارير بنجاح");
+  };
+
+  const handleReportsChangePassword = () => {
+    setReportsError("");
+    setReportsSuccess("");
+    if (reportsOldPasswordInput.trim() !== savedReportsPassword) {
+      setReportsError("كلمة السر الحالية غير صحيحة");
+      return;
+    }
+    if (reportsPasswordInput.trim().length < 1) {
+      setReportsError("أدخل كلمة السر الجديدة");
+      return;
+    }
+    if (reportsPasswordInput.trim() !== reportsConfirmInput.trim()) {
+      setReportsError("كلمة السر الجديدة وتأكيدها غير متطابقين");
+      return;
+    }
+    persistReportsPassword(reportsPasswordInput.trim());
+    resetReportsFields();
+    setReportsMode("idle");
+    setReportsSuccess("تم تغيير كلمة سر التقارير");
+  };
+
+  const handleReportsRemoveLock = () => {
+    setReportsError("");
+    setReportsSuccess("");
+    if (reportsOldPasswordInput.trim() !== savedReportsPassword) {
+      setReportsError("كلمة السر الحالية غير صحيحة");
+      return;
+    }
+    persistReportsPassword("");
+    resetReportsFields();
+    setReportsMode("idle");
+    setReportsSuccess("تم إلغاء قفل التقارير");
+  };
+
   const chooseFoundSound = (file: string) => {
     setFoundSoundFile(file);
     try { window.localStorage.setItem(FOUND_SOUND_STORAGE_KEY, file); } catch {}
@@ -207,7 +304,7 @@ export default function SettingsDrawer({
     {
       id: "store" as const,
       label: titles.store,
-      hint: "البيع عند نفاد المخزون، قفل المخزون",
+      hint: "البيع عند نفاد المخزون، قفل المخزون، قفل التقارير",
       Icon: Store,
     },
     {
@@ -303,6 +400,7 @@ export default function SettingsDrawer({
                 />
               </label>
 
+              {/* قفل إدارة المخزون */}
               <div className="rounded-xl border border-gold/20 bg-white/5 p-3.5 space-y-3">
                 <div className="flex items-center gap-2.5">
                   <Lock
@@ -379,9 +477,6 @@ export default function SettingsDrawer({
                       <Lock size={14} />
                       تأكيد كلمة السر والقفل
                     </button>
-                    <p className="text-[10px] text-amber-400/90 leading-5">
-                      ⚠️ احتفظ بكلمة السر في مكان آمن. في حال نسيانها لن تتمكن من فتح الإدارة، ولا يمكن إزالة القفل إلا بإعادة تثبيت التطبيق من جديد.
-                    </p>
                   </>
                 ) : (
                   <>
@@ -539,15 +634,242 @@ export default function SettingsDrawer({
                         </button>
                       </>
                     )}
+                  </>
+                )}
+              </div>
 
-                    {mode === "idle" && (error || success) && (
+              {/* ✅ قفل صفحة التقارير */}
+              <div className="rounded-xl border border-gold/20 bg-white/5 p-3.5 space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <BarChart3
+                    size={18}
+                    className={isReportsLocked ? "text-emerald-400 shrink-0" : "text-gold shrink-0"}
+                  />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-ivory">قفل صفحة التقارير</p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      {isReportsLocked
+                        ? "صفحة التقارير محمية بكلمة سر حالياً"
+                        : "عند تعيين كلمة سر، لن تُفتح صفحة التقارير إلا بعد إدخالها"}
+                    </p>
+                  </div>
+                </div>
+
+                {!isReportsLocked ? (
+                  <>
+                    <div className="relative">
+                      <input
+                        type={showReportsNew ? "text" : "password"}
+                        value={reportsPasswordInput}
+                        onChange={(e) => {
+                          setReportsPasswordInput(e.target.value);
+                          setReportsError("");
+                          setReportsSuccess("");
+                        }}
+                        placeholder="كلمة السر"
+                        className={`${inputClass} pl-10`}
+                        dir="ltr"
+                        autoComplete="new-password"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowReportsNew((v) => !v)}
+                        className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
+                      >
+                        {showReportsNew ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <input
+                        type={showReportsConfirm ? "text" : "password"}
+                        value={reportsConfirmInput}
+                        onChange={(e) => {
+                          setReportsConfirmInput(e.target.value);
+                          setReportsError("");
+                          setReportsSuccess("");
+                        }}
+                        placeholder="تأكيد كلمة السر"
+                        className={`${inputClass} pl-10`}
+                        dir="ltr"
+                        autoComplete="new-password"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowReportsConfirm((v) => !v)}
+                        className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
+                      >
+                        {showReportsConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
+                    {reportsError && <p className="text-[11px] text-red-400">{reportsError}</p>}
+                    {reportsSuccess && (
+                      <p className="text-[11px] text-emerald-400 flex items-center gap-1">
+                        <Check size={12} /> {reportsSuccess}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleReportsLock}
+                      className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold flex items-center justify-center gap-1.5"
+                    >
+                      <Lock size={14} />
+                      تأكيد كلمة السر والقفل
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-2 p-1 rounded-lg bg-white/5 border border-gold/15">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReportsMode(reportsMode === "change" ? "idle" : "change");
+                          resetReportsFields();
+                          setReportsError("");
+                          setReportsSuccess("");
+                        }}
+                        className={`py-1.5 rounded-md text-[11px] font-bold ${
+                          reportsMode === "change"
+                            ? "gold-gradient text-black"
+                            : "text-muted-foreground"
+                        }`}
+                      >
+                        تغيير كلمة السر
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReportsMode(reportsMode === "remove" ? "idle" : "remove");
+                          resetReportsFields();
+                          setReportsError("");
+                          setReportsSuccess("");
+                        }}
+                        className={`py-1.5 rounded-md text-[11px] font-bold ${
+                          reportsMode === "remove"
+                            ? "bg-red-500/20 text-red-300"
+                            : "text-muted-foreground"
+                        }`}
+                      >
+                        إلغاء القفل
+                      </button>
+                    </div>
+
+                    {reportsMode === "change" && (
                       <>
-                        {error && <p className="text-[11px] text-red-400">{error}</p>}
-                        {success && (
+                        <div className="relative">
+                          <input
+                            type={showReportsOld ? "text" : "password"}
+                            value={reportsOldPasswordInput}
+                            onChange={(e) => {
+                              setReportsOldPasswordInput(e.target.value);
+                              setReportsError("");
+                              setReportsSuccess("");
+                            }}
+                            placeholder="كلمة السر الحالية"
+                            className={`${inputClass} pl-10`}
+                            dir="ltr"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowReportsOld((v) => !v)}
+                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
+                          >
+                            {showReportsOld ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                        <div className="relative">
+                          <input
+                            type={showReportsNew ? "text" : "password"}
+                            value={reportsPasswordInput}
+                            onChange={(e) => {
+                              setReportsPasswordInput(e.target.value);
+                              setReportsError("");
+                              setReportsSuccess("");
+                            }}
+                            placeholder="كلمة السر الجديدة"
+                            className={`${inputClass} pl-10`}
+                            dir="ltr"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowReportsNew((v) => !v)}
+                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
+                          >
+                            {showReportsNew ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                        <div className="relative">
+                          <input
+                            type={showReportsConfirm ? "text" : "password"}
+                            value={reportsConfirmInput}
+                            onChange={(e) => {
+                              setReportsConfirmInput(e.target.value);
+                              setReportsError("");
+                              setReportsSuccess("");
+                            }}
+                            placeholder="تأكيد كلمة السر الجديدة"
+                            className={`${inputClass} pl-10`}
+                            dir="ltr"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowReportsConfirm((v) => !v)}
+                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
+                          >
+                            {showReportsConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                        {reportsError && <p className="text-[11px] text-red-400">{reportsError}</p>}
+                        {reportsSuccess && (
                           <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                            <Check size={12} /> {success}
+                            <Check size={12} /> {reportsSuccess}
                           </p>
                         )}
+                        <button
+                          type="button"
+                          onClick={handleReportsChangePassword}
+                          className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold"
+                        >
+                          تغيير كلمة السر
+                        </button>
+                      </>
+                    )}
+
+                    {reportsMode === "remove" && (
+                      <>
+                        <div className="relative">
+                          <input
+                            type={showReportsOld ? "text" : "password"}
+                            value={reportsOldPasswordInput}
+                            onChange={(e) => {
+                              setReportsOldPasswordInput(e.target.value);
+                              setReportsError("");
+                              setReportsSuccess("");
+                            }}
+                            placeholder="كلمة السر الحالية"
+                            className={`${inputClass} pl-10`}
+                            dir="ltr"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowReportsOld((v) => !v)}
+                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
+                          >
+                            {showReportsOld ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+                        {reportsError && <p className="text-[11px] text-red-400">{reportsError}</p>}
+                        {reportsSuccess && (
+                          <p className="text-[11px] text-emerald-400 flex items-center gap-1">
+                            <Check size={12} /> {reportsSuccess}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleReportsRemoveLock}
+                          className="w-full py-2.5 rounded-xl bg-red-500/20 border border-red-400/30 text-red-300 text-xs font-bold"
+                        >
+                          تأكيد إلغاء القفل
+                        </button>
                       </>
                     )}
                   </>
@@ -623,7 +945,6 @@ export default function SettingsDrawer({
                 </div>
               </div>
 
-              {/* حجم خط المنتجات */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-gold">
@@ -652,7 +973,6 @@ export default function SettingsDrawer({
                 </div>
               </div>
 
-              {/* حجم خط الأزرار */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-gold">
