@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Aref+Ruqaa:wght@400;700&family=Cairo:wght@400;600;700;800&family=Tajawal:wght@400;700&family=Reem+Kufi:wght@400;700&display=swap");
 @import "tailwindcss";
 @import "tw-animate-css";
 
@@ -23,12 +24,13 @@
   --color-accent-foreground: var(--accent-fg-val);
   --color-destructive: var(--destructive-val);
   --color-destructive-foreground: var(--destructive-fg-val);
-  --color-gold: #d4af37;
-  --color-gold-light: #f0d060;
-  --color-gold-dark: #c5a028;
+  --color-gold: var(--t-gold);
+  --color-gold-light: #fff0b3;
+  --color-gold-dark: #d9a62e;
   --color-deep-black: #000000;
-  --color-charcoal: #0a0a0a;
-  --color-ivory: #f5f5dc;
+  --color-charcoal: var(--t-mid);
+  --color-ivory: var(--t-text);
+  --color-white: var(--t-tint);
 
   --font-sans: var(--app-font);
   --font-mono: "Inter", monospace;
@@ -40,31 +42,55 @@
 }
 
 :root {
-  --bg-val: #000000;
-  --fg-val: #f5f5dc;
-  --border-val: rgba(212, 175, 55, 0.3);
-  --input-val: #111111;
-  --ring-val: #d4af37;
-  --card-val: rgba(17, 17, 17, 0.7);
-  --card-fg-val: #f5f5dc;
-  --popover-val: #0a0a0a;
-  --popover-fg-val: #f5f5dc;
-  --primary-val: #d4af37;
-  --primary-fg-val: #000000;
-  --secondary-val: #1a1a1a;
-  --secondary-fg-val: #f5f5dc;
-  --muted-val: #1a1a1a;
-  --muted-fg-val: rgba(245, 245, 220, 0.6);
-  --accent-val: #c5a028;
-  --accent-fg-val: #000000;
+  --bg-val: var(--t-mid);
+  --fg-val: var(--t-text);
+  --border-val: rgba(255, 240, 176, 0.3);
+  --input-val: var(--t-panel);
+  --ring-val: #e3b23c;
+  --card-val: var(--t-glass);
+  --card-fg-val: var(--t-text);
+  --popover-val: var(--t-panel);
+  --popover-fg-val: var(--t-text);
+  --primary-val: #e3b23c;
+  --primary-fg-val: #241700;
+  --secondary-val: var(--t-panel);
+  --secondary-fg-val: var(--t-text);
+  --muted-val: var(--t-panel);
+  --muted-fg-val: var(--t-muted);
+  --accent-val: #d9a62e;
+  --accent-fg-val: #241700;
   --destructive-val: #dc2626;
   --destructive-fg-val: #ffffff;
 
   --app-font: "Cairo", "Tajawal", sans-serif;
+  --title-font: "Aref Ruqaa", "Amiri", serif;
+  --button-font: "Amiri", "Cairo", serif;
   --numeric-font: "Inter", "Cairo", system-ui, sans-serif;
   --radius: 0.75rem;
   --font-size-base: 14px;
+
+  --gold-metal: linear-gradient(135deg, #a8740f 0%, #e3b23c 25%, #fff0b3 48%, #d9a62e 70%, #9c6a0b 100%);
+  --royal-green: radial-gradient(120% 80% at 50% 0%, var(--t-top) 0%, var(--t-mid) 45%, var(--t-base) 100%);
 }
+
+
+/* ===== الثيمات ===== */
+:root {
+  --t-top: #14684c; --t-mid: #0b4632; --t-base: #06291e; --t-panel: #0f4a35;
+  --t-text: #fff8e1; --t-muted: rgba(255, 248, 225, 0.75); --t-gold: #ffdc73;
+  --t-title: #e3b23c; --t-title-light: #fff0b3; --t-tint: #ffffff;
+  --t-glass: rgba(255, 255, 255, 0.11);
+}
+:root[data-app-theme="navy"] { --t-top: #1d4a8a; --t-mid: #102c59; --t-base: #07162f; --t-panel: #13325f; }
+:root[data-app-theme="maroon"] { --t-top: #8a2341; --t-mid: #5a1129; --t-base: #2e0714; --t-panel: #651730; }
+:root[data-app-theme="black"] { --t-top: #222222; --t-mid: #0d0d0d; --t-base: #000000; --t-panel: #161616; }
+:root[data-app-theme="cream"] {
+  --t-top: #fffaf0; --t-mid: #f4e6c4; --t-base: #e6cf9c; --t-panel: #fbf2da;
+  --t-text: #3d2a08; --t-muted: rgba(61, 42, 8, 0.72); --t-gold: #8f640c;
+  --t-title: #6f4c07; --t-title-light: #b8860b; --t-tint: #6b4a0e;
+  --t-glass: rgba(255, 252, 240, 0.65);
+}
+.bg-red-500.text-white, .bg-red-600.text-white, .bg-emerald-600.text-white, .bg-green-600.text-white { color: #ffffff; }
 
 @layer base {
   * {
@@ -85,43 +111,69 @@
   }
 }
 
+html, body {
+  background: var(--t-base);
+}
+#root > div:first-child {
+  background: var(--royal-green) !important;
+}
+
+h1, h2, h3 { font-family: var(--title-font); }
+button { font-family: var(--button-font); }
+
 .num, .price, .numeric, input[type="number"], [data-numeric] {
   font-family: var(--numeric-font) !important;
   font-variant-numeric: tabular-nums;
 }
 
-.glass-card {
-  background: rgba(17, 17, 17, 0.6);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(212, 175, 55, 0.15);
+/* ===== الزجاج الأخضر في كل الصفحات ===== */
+.glass-card, .glass-card-strong {
+  background: var(--t-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 240, 176, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 24px rgba(0, 0, 0, 0.18);
 }
 
-.glass-card-strong {
-  background: rgba(17, 17, 17, 0.8);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1px solid rgba(212, 175, 55, 0.25);
+/* النوافذ والقائمة الجانبية: أقل شفافية حتى يبقى النص واضحاً */
+.glass-card-strong:is(.relative, .absolute, .fixed, .h-full):not(.shadow-lg) {
+  background: color-mix(in srgb, var(--t-panel) 95%, transparent);
+}
+
+/* إطار الشريط السفلي */
+nav, :is(nav, [class*="bottom-0"]):is(.glass-card, .glass-card-strong) {
+  background: color-mix(in srgb, var(--t-panel) 90%, transparent) !important;
+  border-color: rgba(255, 240, 176, 0.35) !important;
+}
+
+/* شاشة المسح والخلفيات الداكنة المكتوبة داخل الملفات */
+[class*="bg-[#0"], [class*="bg-[#1"], .fixed.inset-0.bg-black {
+  background-color: var(--t-mid) !important;
+}
+.from-\[\#1a1710\] { background: rgba(255, 255, 255, 0.1); }
+
+select, option {
+  background-color: var(--t-panel) !important;
+  color: var(--t-text);
 }
 
 .gold-gradient {
-  background: linear-gradient(135deg, #d4af37 0%, #f0d060 40%, #c5a028 100%);
+  background: var(--gold-metal);
+  color: #241700;
+  box-shadow: inset 0 1px 0 rgba(255, 250, 220, 0.8), inset 0 -2px 0 rgba(111, 76, 7, 0.45), 0 3px 8px rgba(0, 0, 0, 0.2);
 }
-
+.bg-gold { background-image: var(--gold-metal); }
 .gold-text {
-  background: linear-gradient(135deg, #d4af37 0%, #f0d060 50%, #c5a028 100%);
+  background: linear-gradient(135deg, var(--t-title) 0%, var(--t-title-light) 50%, var(--t-title) 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
-
-.gold-border {
-  border: 1px solid rgba(212, 175, 55, 0.4);
-}
-
+.gold-border { border: 1px solid rgba(255, 240, 176, 0.5); }
 .gold-glow {
-  box-shadow: 0 0 20px rgba(212, 175, 55, 0.15), 0 0 40px rgba(212, 175, 55, 0.05);
+  box-shadow: 0 0 20px rgba(227, 178, 60, 0.25), 0 0 40px rgba(227, 178, 60, 0.1);
 }
+.glass-card-strong.shadow-lg h1 { font-size: 1.1rem; }
 
 @keyframes shimmer {
   0% { background-position: -200% center; }
@@ -129,8 +181,8 @@
 }
 
 @keyframes pulse-gold {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(212, 175, 55, 0.4); }
-  50% { box-shadow: 0 0 0 8px rgba(212, 175, 55, 0); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(184, 134, 11, 0.4); }
+  50% { box-shadow: 0 0 0 8px rgba(184, 134, 11, 0); }
 }
 
 @keyframes slide-up {
@@ -157,7 +209,7 @@
 }
 
 .shimmer-gold {
-  background: linear-gradient(90deg, #d4af37 0%, #f0d060 30%, #d4af37 60%, #c5a028 100%);
+  background: linear-gradient(90deg, #7a5408 0%, #c99a2e 30%, #7a5408 60%, #6f4c07 100%);
   background-size: 200% auto;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -172,10 +224,24 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(212, 175, 55, 0.3);
+  background: rgba(143, 100, 12, 0.45);
   border-radius: 4px;
+}
+
+/* ===== أزرار الشريط السفلي ذهبية ===== */
+:is(nav, [class*="bottom-0"]) button:not(.rounded-full):not(.gold-gradient):not(:has(.rounded-full)):not(:has(.gold-gradient)) {
+  background: var(--gold-metal);
+  border-radius: 16px;
+  margin-inline: 3px;
+  padding-block: 6px;
+  color: #241700;
+  box-shadow: inset 0 1px 0 rgba(255, 250, 220, 0.8), inset 0 -2px 0 rgba(111, 76, 7, 0.45), 0 3px 8px rgba(0, 0, 0, 0.18);
+}
+:is(nav, [class*="bottom-0"]) button:not(.rounded-full):not(.gold-gradient):not(:has(.rounded-full)):not(:has(.gold-gradient)) * {
+  color: #241700 !important;
 }
 
 @media print {
   body > *:not(#receipt-print) { display: none; }
+  #receipt-print, #receipt-print * { color: #000000 !important; }
 }

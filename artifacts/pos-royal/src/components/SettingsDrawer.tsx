@@ -1,21 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
-  X,
-  Type,
-  Maximize2,
-  Store,
-  GitBranch,
-  Phone,
-  PackageCheck,
-  Printer,
-  ChevronLeft,
-  ChevronRight,
-  Lock,
-  Eye,
-  EyeOff,
-  Check,
-  Volume2,
-  Play,
+  X, Type, Maximize2, Store, GitBranch, Phone, PackageCheck, Printer,
+  ChevronLeft, ChevronRight, Lock, Eye, EyeOff, Check, Volume2, Play, Palette,
 } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
 import type { AppSettings, Branch } from "../types";
@@ -29,7 +15,7 @@ interface SettingsDrawerProps {
   onSwitchBranch: () => void;
 }
 
-type View = "main" | "general" | "printer" | "store" | "sounds";
+type View = "main" | "general" | "printer" | "store" | "sounds" | "themes";
 
 const titles: Record<View, string> = {
   main: "الإعدادات",
@@ -37,7 +23,31 @@ const titles: Record<View, string> = {
   general: "إعدادات عامة",
   printer: "إعدادات الطابعة",
   sounds: "إعدادات صوت الماسح",
+  themes: "الثيمات",
 };
+
+/* ===================== الثيمات ===================== */
+const THEME_STORAGE_KEY = "royal_pos_theme_v1";
+const themes = [
+  { id: "green", label: "الأخضر الملكي", colors: ["#14684c", "#06291e"] },
+  { id: "navy", label: "الأزرق الليلي", colors: ["#1d4a8a", "#07162f"] },
+  { id: "maroon", label: "العنابي", colors: ["#8a2341", "#2e0714"] },
+  { id: "black", label: "الأسود والذهبي", colors: ["#222222", "#000000"] },
+  { id: "cream", label: "الكريمي الفاتح", colors: ["#fffaf0", "#e6cf9c"] },
+];
+
+function loadTheme(): string {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved && themes.some((t) => t.id === saved)) return saved;
+  } catch {}
+  return "green";
+}
+function applyTheme(id: string) {
+  document.documentElement.setAttribute("data-app-theme", id);
+}
+// يطبَّق الثيم المحفوظ عند فتح التطبيق
+applyTheme(loadTheme());
 
 const fonts = [
   { id: "cairo", label: "Cairo", family: '"Cairo", sans-serif' },
@@ -58,17 +68,62 @@ const SOUND_FILES = [
   { file: "10_produit_inconnu.mp3", label: "منتج غير معروف", description: "تنبيه المادة غير المسجلة" },
 ];
 
+function loadSound(key: string, fallback: string): string {
+  try {
+    const s = window.localStorage.getItem(key);
+    if (s && SOUND_FILES.some((x) => x.file === s)) return s;
+  } catch {}
+  return fallback;
+}
+
 const inputClass =
   "w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2 text-sm text-ivory focus:outline-none focus:border-gold/50";
+const cardClass =
+  "flex w-full items-center justify-between gap-3 rounded-xl border border-gold/20 bg-white/5 p-3.5 text-right transition-colors hover:border-gold/40";
 
-export default function SettingsDrawer({
-  open,
-  onClose,
-  branch,
-  onSwitchBranch,
-}: SettingsDrawerProps) {
+function PasswordField({ value, onChange, placeholder, current = false }: {
+  value: string; onChange: (v: string) => void; placeholder: string; current?: boolean;
+}) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative">
+      <input
+        type={show ? "text" : "password"}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className={`${inputClass} pl-10`}
+        dir="ltr"
+        autoComplete={current ? "current-password" : "new-password"}
+      />
+      <button
+        type="button"
+        onClick={() => setShow((v) => !v)}
+        className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
+        aria-label="إظهار/إخفاء"
+      >
+        {show ? <EyeOff size={16} /> : <Eye size={16} />}
+      </button>
+    </div>
+  );
+}
+
+function Field({ title, icon, children }: { title: string; icon?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 text-gold">
+        {icon}
+        <span className="text-sm font-semibold">{title}</span>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export default function SettingsDrawer({ open, onClose, branch }: SettingsDrawerProps) {
   const { settings, updateSettings } = useSettings();
   const [view, setView] = useState<View>("main");
+  const [theme, setTheme] = useState<string>(loadTheme);
 
   const savedPassword = (settings.inventoryPassword ?? "").trim();
   const isLocked = savedPassword.length > 0;
@@ -76,41 +131,33 @@ export default function SettingsDrawer({
   const [passwordInput, setPasswordInput] = useState("");
   const [confirmInput, setConfirmInput] = useState("");
   const [oldPasswordInput, setOldPasswordInput] = useState("");
-  const [showNew, setShowNew] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [showOld, setShowOld] = useState(false);
-  const [mode, setMode] = useState<"set" | "change" | "remove" | "idle">("idle");
+  const [mode, setMode] = useState<"change" | "remove" | "idle">("idle");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const [foundSoundFile, setFoundSoundFile] = useState<string>(() => {
-    try {
-      const s = window.localStorage.getItem(FOUND_SOUND_STORAGE_KEY);
-      if (s && SOUND_FILES.some((x) => x.file === s)) return s;
-    } catch {}
-    return "03_double_beep.mp3";
-  });
-  const [newSoundFile, setNewSoundFile] = useState<string>(() => {
-    try {
-      const s = window.localStorage.getItem(NEW_SOUND_STORAGE_KEY);
-      if (s && SOUND_FILES.some((x) => x.file === s)) return s;
-    } catch {}
-    return "10_produit_inconnu.mp3";
-  });
+  const [foundSoundFile, setFoundSoundFile] = useState(() => loadSound(FOUND_SOUND_STORAGE_KEY, "03_double_beep.mp3"));
+  const [newSoundFile, setNewSoundFile] = useState(() => loadSound(NEW_SOUND_STORAGE_KEY, "10_produit_inconnu.mp3"));
   const [soundTab, setSoundTab] = useState<"found" | "new">("found");
 
-  useEffect(() => {
-    if (!open) setView("main");
+  const resetFields = () => {
     setPasswordInput("");
     setConfirmInput("");
     setOldPasswordInput("");
-    setShowNew(false);
-    setShowConfirm(false);
-    setShowOld(false);
+  };
+
+  useEffect(() => {
+    if (!open) setView("main");
+    resetFields();
     setError("");
     setSuccess("");
     setMode("idle");
   }, [open, isLocked]);
+
+  const typed = (setter: (v: string) => void) => (v: string) => {
+    setter(v);
+    setError("");
+    setSuccess("");
+  };
 
   const persistPassword = (value: string) => {
     updateSettings({ inventoryPassword: value });
@@ -120,114 +167,90 @@ export default function SettingsDrawer({
       saveSettings({ ...current, inventoryPassword: value }, branchId);
     }
     window.dispatchEvent(
-      new CustomEvent("royal-pos:inventory-password-changed", {
-        detail: { password: value, branchId },
-      }),
+      new CustomEvent("royal-pos:inventory-password-changed", { detail: { password: value, branchId } }),
     );
   };
 
-  const resetFields = () => {
-    setPasswordInput("");
-    setConfirmInput("");
-    setOldPasswordInput("");
-    setShowNew(false);
-    setShowConfirm(false);
-    setShowOld(false);
+  const finish = (message: string) => {
+    resetFields();
+    setMode("idle");
+    setSuccess(message);
   };
 
   const handleLock = () => {
     setError("");
     setSuccess("");
-    if (passwordInput.trim().length < 1) {
-      setError("أدخل كلمة سر أولاً");
-      return;
-    }
-    if (passwordInput.trim() !== confirmInput.trim()) {
-      setError("كلمة السر وتأكيد كلمة السر غير متطابقين");
-      return;
-    }
+    if (passwordInput.trim().length < 1) return setError("أدخل كلمة سر أولاً");
+    if (passwordInput.trim() !== confirmInput.trim()) return setError("كلمة السر وتأكيد كلمة السر غير متطابقين");
     persistPassword(passwordInput.trim());
-    resetFields();
-    setMode("idle");
-    setSuccess("تم قفل إدارة المخزون بنجاح. احتفظ بكلمة السر!");
+    finish("تم قفل إدارة المخزون بنجاح. احتفظ بكلمة السر!");
   };
 
   const handleChangePassword = () => {
     setError("");
     setSuccess("");
-    if (oldPasswordInput.trim() !== savedPassword) {
-      setError("كلمة السر الحالية غير صحيحة");
-      return;
-    }
-    if (passwordInput.trim().length < 1) {
-      setError("أدخل كلمة السر الجديدة");
-      return;
-    }
-    if (passwordInput.trim() !== confirmInput.trim()) {
-      setError("كلمة السر الجديدة وتأكيدها غير متطابقين");
-      return;
-    }
+    if (oldPasswordInput.trim() !== savedPassword) return setError("كلمة السر الحالية غير صحيحة");
+    if (passwordInput.trim().length < 1) return setError("أدخل كلمة السر الجديدة");
+    if (passwordInput.trim() !== confirmInput.trim()) return setError("كلمة السر الجديدة وتأكيدها غير متطابقين");
     persistPassword(passwordInput.trim());
-    resetFields();
-    setMode("idle");
-    setSuccess("تم تغيير كلمة السر بنجاح");
+    finish("تم تغيير كلمة السر بنجاح");
   };
 
   const handleRemoveLock = () => {
     setError("");
     setSuccess("");
-    if (oldPasswordInput.trim() !== savedPassword) {
-      setError("كلمة السر الحالية غير صحيحة");
-      return;
-    }
+    if (oldPasswordInput.trim() !== savedPassword) return setError("كلمة السر الحالية غير صحيحة");
     persistPassword("");
-    resetFields();
-    setMode("idle");
-    setSuccess("تم إلغاء القفل");
+    finish("تم إلغاء القفل");
   };
 
-  const chooseFoundSound = (file: string) => {
-    setFoundSoundFile(file);
-    try { window.localStorage.setItem(FOUND_SOUND_STORAGE_KEY, file); } catch {}
-    window.dispatchEvent(
-      new CustomEvent("royal-pos:scan-sound-changed", { detail: { kind: "found", file } }),
-    );
+  const chooseTheme = (id: string) => {
+    setTheme(id);
+    applyTheme(id);
+    try { window.localStorage.setItem(THEME_STORAGE_KEY, id); } catch {}
   };
 
-  const chooseNewSound = (file: string) => {
-    setNewSoundFile(file);
-    try { window.localStorage.setItem(NEW_SOUND_STORAGE_KEY, file); } catch {}
-    window.dispatchEvent(
-      new CustomEvent("royal-pos:scan-sound-changed", { detail: { kind: "new", file } }),
-    );
+  const chooseSound = (file: string) => {
+    const kind = soundTab;
+    (kind === "found" ? setFoundSoundFile : setNewSoundFile)(file);
+    try {
+      window.localStorage.setItem(kind === "found" ? FOUND_SOUND_STORAGE_KEY : NEW_SOUND_STORAGE_KEY, file);
+    } catch {}
+    window.dispatchEvent(new CustomEvent("royal-pos:scan-sound-changed", { detail: { kind, file } }));
+  };
+
+  const playSound = (file: string) => {
+    try {
+      const audio = new Audio(new URL(file, window.location.href).href);
+      audio.volume = 1;
+      void audio.play().catch(() => {});
+    } catch {}
   };
 
   const menu = [
-    {
-      id: "store" as const,
-      label: titles.store,
-      hint: "البيع عند نفاد المخزون، قفل المخزون",
-      Icon: Store,
-    },
-    {
-      id: "general" as const,
-      label: titles.general,
-      hint: "الاسم، الهاتف، العملة، الخط، صوت الماسح",
-      Icon: GitBranch,
-    },
-    {
-      id: "printer" as const,
-      label: titles.printer,
-      hint: "إضافة الطابعات واختبارها",
-      Icon: Printer,
-    },
+    { id: "store" as const, hint: "البيع عند نفاد المخزون، قفل المخزون", Icon: Store },
+    { id: "general" as const, hint: "الاسم، الهاتف، العملة، الخط، صوت الماسح", Icon: GitBranch },
+    { id: "themes" as const, hint: "تغيير خلفية التطبيق وألوانه", Icon: Palette },
+    { id: "printer" as const, hint: "إضافة الطابعات واختبارها", Icon: Printer },
   ];
+
+  const messages = (
+    <>
+      {error && <p className="text-[11px] text-red-400">{error}</p>}
+      {success && (
+        <p className="text-[11px] text-emerald-400 flex items-center gap-1">
+          <Check size={12} /> {success}
+        </p>
+      )}
+    </>
+  );
+
+  const tabClass = (active: boolean) =>
+    `py-2 rounded-lg text-xs font-bold ${active ? "gold-gradient text-black" : "text-muted-foreground"}`;
 
   return (
     <>
-      {open && (
-        <div className="fixed inset-0 bg-black/60 z-[60] animate-fade-in" onClick={onClose} />
-      )}
+      {open && <div className="fixed inset-0 bg-black/60 z-[60] animate-fade-in" onClick={onClose} />}
       <div
         className={`fixed top-0 right-0 h-full w-[300px] max-w-[85vw] z-[70] glass-card-strong border-l border-gold/30 transition-transform duration-300 ease-out ${
           open ? "translate-x-0" : "translate-x-full"
@@ -237,21 +260,13 @@ export default function SettingsDrawer({
         <div className="flex items-center justify-between p-4 border-b border-gold/20">
           <div className="flex items-center gap-1">
             {view !== "main" && (
-              <button
-                onClick={() => setView("main")}
-                className="p-1 rounded-lg hover:bg-white/5 text-gold"
-                aria-label="رجوع"
-              >
+              <button onClick={() => setView("main")} className="p-1 rounded-lg hover:bg-white/5 text-gold" aria-label="رجوع">
                 <ChevronRight size={22} />
               </button>
             )}
             <h2 className="text-lg font-bold gold-text">{titles[view]}</h2>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-lg hover:bg-white/5 text-muted-foreground"
-            aria-label="إغلاق"
-          >
+          <button onClick={onClose} className="p-2 rounded-lg hover:bg-white/5 text-muted-foreground" aria-label="إغلاق">
             <X size={20} />
           </button>
         </div>
@@ -259,20 +274,38 @@ export default function SettingsDrawer({
         <div key={view} className="p-4 space-y-6 overflow-y-auto h-[calc(100%-64px)]">
           {view === "main" && (
             <div className="space-y-3">
-              {menu.map(({ id, label, hint, Icon }) => (
-                <button
-                  key={id}
-                  onClick={() => setView(id)}
-                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-gold/20 bg-white/5 p-3.5 text-right transition-colors hover:border-gold/40"
-                >
+              {menu.map(({ id, hint, Icon }) => (
+                <button key={id} onClick={() => setView(id)} className={cardClass}>
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Icon size={18} className="text-gold shrink-0" />
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-ivory">{label}</p>
+                      <p className="text-sm font-semibold text-ivory">{titles[id]}</p>
                       <p className="text-[11px] text-muted-foreground mt-0.5">{hint}</p>
                     </div>
                   </div>
                   <ChevronLeft size={18} className="text-gold shrink-0" />
+                </button>
+              ))}
+            </div>
+          )}
+
+          {view === "themes" && (
+            <div className="space-y-3">
+              {themes.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => chooseTheme(t.id)}
+                  className={`${cardClass} ${theme === t.id ? "!border-gold !bg-gold/10" : ""}`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span
+                      className="h-10 w-10 shrink-0 rounded-full border-2 border-gold/60"
+                      style={{ background: `linear-gradient(160deg, ${t.colors[0]}, ${t.colors[1]})` }}
+                    />
+                    <span className="text-sm font-semibold text-ivory">{t.label}</span>
+                  </div>
+                  {theme === t.id && <Check size={18} className="text-gold shrink-0" />}
                 </button>
               ))}
             </div>
@@ -284,30 +317,21 @@ export default function SettingsDrawer({
                 <div className="flex items-start gap-2.5 min-w-0">
                   <PackageCheck size={18} className="text-gold shrink-0 mt-0.5" />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ivory">
-                      البيع عند نفاد المخزون
-                    </p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      السماح بإتمام البيع حتى لو كان المخزون صفر
-                    </p>
+                    <p className="text-sm font-semibold text-ivory">البيع عند نفاد المخزون</p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">السماح بإتمام البيع حتى لو كان المخزون صفر</p>
                   </div>
                 </div>
                 <input
                   type="checkbox"
                   checked={Boolean(settings.allowZeroStockSale)}
-                  onChange={(e) =>
-                    updateSettings({ allowZeroStockSale: e.target.checked })
-                  }
+                  onChange={(e) => updateSettings({ allowZeroStockSale: e.target.checked })}
                   className="h-4 w-4 shrink-0 mt-1 accent-[#d4af37]"
                 />
               </label>
 
               <div className="rounded-xl border border-gold/20 bg-white/5 p-3.5 space-y-3">
                 <div className="flex items-center gap-2.5">
-                  <Lock
-                    size={18}
-                    className={isLocked ? "text-emerald-400 shrink-0" : "text-gold shrink-0"}
-                  />
+                  <Lock size={18} className={isLocked ? "text-emerald-400 shrink-0" : "text-gold shrink-0"} />
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-ivory">قفل إدارة المخزون</p>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
@@ -320,58 +344,9 @@ export default function SettingsDrawer({
 
                 {!isLocked ? (
                   <>
-                    <div className="relative">
-                      <input
-                        type={showNew ? "text" : "password"}
-                        value={passwordInput}
-                        onChange={(e) => {
-                          setPasswordInput(e.target.value);
-                          setError("");
-                          setSuccess("");
-                        }}
-                        placeholder="كلمة السر"
-                        className={`${inputClass} pl-10`}
-                        dir="ltr"
-                        autoComplete="new-password"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowNew((v) => !v)}
-                        className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                        aria-label="إظهار/إخفاء"
-                      >
-                        {showNew ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
-                    <div className="relative">
-                      <input
-                        type={showConfirm ? "text" : "password"}
-                        value={confirmInput}
-                        onChange={(e) => {
-                          setConfirmInput(e.target.value);
-                          setError("");
-                          setSuccess("");
-                        }}
-                        placeholder="تأكيد كلمة السر"
-                        className={`${inputClass} pl-10`}
-                        dir="ltr"
-                        autoComplete="new-password"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowConfirm((v) => !v)}
-                        className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                        aria-label="إظهار/إخفاء"
-                      >
-                        {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
-                    {error && <p className="text-[11px] text-red-400">{error}</p>}
-                    {success && (
-                      <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                        <Check size={12} /> {success}
-                      </p>
-                    )}
+                    <PasswordField value={passwordInput} onChange={typed(setPasswordInput)} placeholder="كلمة السر" />
+                    <PasswordField value={confirmInput} onChange={typed(setConfirmInput)} placeholder="تأكيد كلمة السر" />
+                    {messages}
                     <button
                       type="button"
                       onClick={handleLock}
@@ -389,171 +364,39 @@ export default function SettingsDrawer({
                     <div className="grid grid-cols-2 gap-2 p-1 rounded-lg bg-white/5 border border-gold/15">
                       <button
                         type="button"
-                        onClick={() => {
-                          setMode(mode === "change" ? "idle" : "change");
-                          resetFields();
-                          setError("");
-                          setSuccess("");
-                        }}
-                        className={`py-1.5 rounded-md text-[11px] font-bold ${
-                          mode === "change" ? "gold-gradient text-black" : "text-muted-foreground"
-                        }`}
+                        onClick={() => { setMode(mode === "change" ? "idle" : "change"); resetFields(); setError(""); setSuccess(""); }}
+                        className={tabClass(mode === "change")}
                       >
                         تغيير كلمة السر
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setMode(mode === "remove" ? "idle" : "remove");
-                          resetFields();
-                          setError("");
-                          setSuccess("");
-                        }}
-                        className={`py-1.5 rounded-md text-[11px] font-bold ${
-                          mode === "remove" ? "bg-red-500/20 text-red-300" : "text-muted-foreground"
-                        }`}
+                        onClick={() => { setMode(mode === "remove" ? "idle" : "remove"); resetFields(); setError(""); setSuccess(""); }}
+                        className={`py-2 rounded-lg text-xs font-bold ${mode === "remove" ? "bg-red-500/20 text-red-300" : "text-muted-foreground"}`}
                       >
                         إلغاء القفل
                       </button>
                     </div>
 
+                    {mode !== "idle" && (
+                      <PasswordField value={oldPasswordInput} onChange={typed(setOldPasswordInput)} placeholder="كلمة السر الحالية" current />
+                    )}
                     {mode === "change" && (
                       <>
-                        <div className="relative">
-                          <input
-                            type={showOld ? "text" : "password"}
-                            value={oldPasswordInput}
-                            onChange={(e) => {
-                              setOldPasswordInput(e.target.value);
-                              setError("");
-                              setSuccess("");
-                            }}
-                            placeholder="كلمة السر الحالية"
-                            className={`${inputClass} pl-10`}
-                            dir="ltr"
-                            autoComplete="current-password"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowOld((v) => !v)}
-                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                            aria-label="إظهار/إخفاء"
-                          >
-                            {showOld ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
-                        </div>
-                        <div className="relative">
-                          <input
-                            type={showNew ? "text" : "password"}
-                            value={passwordInput}
-                            onChange={(e) => {
-                              setPasswordInput(e.target.value);
-                              setError("");
-                              setSuccess("");
-                            }}
-                            placeholder="كلمة السر الجديدة"
-                            className={`${inputClass} pl-10`}
-                            dir="ltr"
-                            autoComplete="new-password"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowNew((v) => !v)}
-                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                            aria-label="إظهار/إخفاء"
-                          >
-                            {showNew ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
-                        </div>
-                        <div className="relative">
-                          <input
-                            type={showConfirm ? "text" : "password"}
-                            value={confirmInput}
-                            onChange={(e) => {
-                              setConfirmInput(e.target.value);
-                              setError("");
-                              setSuccess("");
-                            }}
-                            placeholder="تأكيد كلمة السر الجديدة"
-                            className={`${inputClass} pl-10`}
-                            dir="ltr"
-                            autoComplete="new-password"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowConfirm((v) => !v)}
-                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                            aria-label="إظهار/إخفاء"
-                          >
-                            {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
-                        </div>
-                        {error && <p className="text-[11px] text-red-400">{error}</p>}
-                        {success && (
-                          <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                            <Check size={12} /> {success}
-                          </p>
-                        )}
-                        <button
-                          type="button"
-                          onClick={handleChangePassword}
-                          className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold"
-                        >
-                          تغيير كلمة السر
-                        </button>
+                        <PasswordField value={passwordInput} onChange={typed(setPasswordInput)} placeholder="كلمة السر الجديدة" />
+                        <PasswordField value={confirmInput} onChange={typed(setConfirmInput)} placeholder="تأكيد كلمة السر الجديدة" />
                       </>
                     )}
-
+                    {messages}
+                    {mode === "change" && (
+                      <button type="button" onClick={handleChangePassword} className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold">
+                        تغيير كلمة السر
+                      </button>
+                    )}
                     {mode === "remove" && (
-                      <>
-                        <div className="relative">
-                          <input
-                            type={showOld ? "text" : "password"}
-                            value={oldPasswordInput}
-                            onChange={(e) => {
-                              setOldPasswordInput(e.target.value);
-                              setError("");
-                              setSuccess("");
-                            }}
-                            placeholder="كلمة السر الحالية"
-                            className={`${inputClass} pl-10`}
-                            dir="ltr"
-                            autoComplete="current-password"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowOld((v) => !v)}
-                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                            aria-label="إظهار/إخفاء"
-                          >
-                            {showOld ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
-                        </div>
-                        {error && <p className="text-[11px] text-red-400">{error}</p>}
-                        {success && (
-                          <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                            <Check size={12} /> {success}
-                          </p>
-                        )}
-                        <button
-                          type="button"
-                          onClick={handleRemoveLock}
-                          className="w-full py-2.5 rounded-xl bg-red-500/20 border border-red-400/30 text-red-300 text-xs font-bold"
-                        >
-                          تأكيد إلغاء القفل
-                        </button>
-                      </>
-                    )}
-
-                    {mode === "idle" && (error || success) && (
-                      <>
-                        {error && <p className="text-[11px] text-red-400">{error}</p>}
-                        {success && (
-                          <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                            <Check size={12} /> {success}
-                          </p>
-                        )}
-                      </>
+                      <button type="button" onClick={handleRemoveLock} className="w-full py-2.5 rounded-xl bg-red-500/20 border border-red-400/30 text-red-300 text-xs font-bold">
+                        تأكيد إلغاء القفل
+                      </button>
                     )}
                   </>
                 )}
@@ -563,60 +406,21 @@ export default function SettingsDrawer({
 
           {view === "general" && (
             <>
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-gold">
-                  <Store size={16} />
-                  <span className="text-sm font-semibold">اسم المتجر</span>
-                </div>
-                <input
-                  type="text"
-                  value={settings.storeName}
-                  onChange={(e) => updateSettings({ storeName: e.target.value })}
-                  className={inputClass}
-                  dir="rtl"
-                />
-              </div>
-
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-gold">
-                  <Phone size={16} />
-                  <span className="text-sm font-semibold">هاتف المتجر</span>
-                </div>
-                <input
-                  type="tel"
-                  value={settings.storePhone}
-                  onChange={(e) => updateSettings({ storePhone: e.target.value })}
-                  className={inputClass}
-                  dir="ltr"
-                  placeholder="رقم هاتف المتجر"
-                />
-              </div>
-
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-gold">
-                  <span className="text-sm font-semibold">العملة</span>
-                </div>
-                <input
-                  type="text"
-                  value={settings.currency}
-                  onChange={(e) => updateSettings({ currency: e.target.value })}
-                  className={inputClass}
-                  dir="rtl"
-                />
-              </div>
-
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-gold">
-                  <Type size={16} />
-                  <span className="text-sm font-semibold">نوع الخط</span>
-                </div>
+              <Field title="اسم المتجر" icon={<Store size={16} />}>
+                <input type="text" value={settings.storeName} onChange={(e) => updateSettings({ storeName: e.target.value })} className={inputClass} dir="rtl" />
+              </Field>
+              <Field title="هاتف المتجر" icon={<Phone size={16} />}>
+                <input type="tel" value={settings.storePhone} onChange={(e) => updateSettings({ storePhone: e.target.value })} className={inputClass} dir="ltr" placeholder="رقم هاتف المتجر" />
+              </Field>
+              <Field title="العملة">
+                <input type="text" value={settings.currency} onChange={(e) => updateSettings({ currency: e.target.value })} className={inputClass} dir="rtl" />
+              </Field>
+              <Field title="نوع الخط" icon={<Type size={16} />}>
                 <div className="grid grid-cols-2 gap-2">
                   {fonts.map(({ id, label, family }) => (
                     <button
                       key={id}
-                      onClick={() =>
-                        updateSettings({ fontFamily: id as AppSettings["fontFamily"] })
-                      }
+                      onClick={() => updateSettings({ fontFamily: id as AppSettings["fontFamily"] })}
                       className={`py-2.5 px-3 rounded-lg text-sm transition-all border ${
                         String(settings.fontFamily) === id
                           ? "border-gold bg-gold/10 text-gold"
@@ -628,7 +432,7 @@ export default function SettingsDrawer({
                     </button>
                   ))}
                 </div>
-              </div>
+              </Field>
 
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -636,9 +440,7 @@ export default function SettingsDrawer({
                     <Maximize2 size={16} />
                     <span className="text-sm font-semibold">حجم الخط</span>
                   </div>
-                  <span className="text-xs numeric text-muted-foreground">
-                    {settings.fontSize}px
-                  </span>
+                  <span className="text-xs numeric text-muted-foreground">{settings.fontSize}px</span>
                 </div>
                 <input
                   type="range"
@@ -656,18 +458,12 @@ export default function SettingsDrawer({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setView("sounds")}
-                className="flex w-full items-center justify-between gap-3 rounded-xl border border-gold/20 bg-white/5 p-3.5 text-right transition-colors hover:border-gold/40"
-              >
+              <button type="button" onClick={() => setView("sounds")} className={cardClass}>
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Volume2 size={18} className="text-gold shrink-0" />
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-ivory">إعدادات صوت الماسح</p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      اختيار نغمات المسح للمنتج المسجل وغير المسجل
-                    </p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">اختيار نغمات المسح للمنتج المسجل وغير المسجل</p>
                   </div>
                 </div>
                 <ChevronLeft size={18} className="text-gold shrink-0" />
@@ -678,68 +474,31 @@ export default function SettingsDrawer({
           {view === "sounds" && (
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-white/5 border border-gold/15">
-                <button
-                  type="button"
-                  onClick={() => setSoundTab("found")}
-                  className={`py-2 rounded-lg text-xs font-bold ${
-                    soundTab === "found"
-                      ? "gold-gradient text-black"
-                      : "text-muted-foreground"
-                  }`}
-                >
+                <button type="button" onClick={() => setSoundTab("found")} className={tabClass(soundTab === "found")}>
                   المادة المسجلة
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setSoundTab("new")}
-                  className={`py-2 rounded-lg text-xs font-bold ${
-                    soundTab === "new"
-                      ? "gold-gradient text-black"
-                      : "text-muted-foreground"
-                  }`}
-                >
+                <button type="button" onClick={() => setSoundTab("new")} className={tabClass(soundTab === "new")}>
                   المادة غير المسجلة
                 </button>
               </div>
 
               <div className="space-y-2 max-h-[52vh] overflow-y-auto">
                 {SOUND_FILES.map((sound) => {
-                  const currentFile = soundTab === "found" ? foundSoundFile : newSoundFile;
-                  const isSelected = currentFile === sound.file;
+                  const isSelected = (soundTab === "found" ? foundSoundFile : newSoundFile) === sound.file;
                   return (
                     <div
                       key={sound.file}
                       className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 ${
-                        isSelected
-                          ? "border-gold bg-gold/10"
-                          : "border-white/10 bg-white/[0.03]"
+                        isSelected ? "border-gold bg-gold/10" : "border-white/10 bg-white/[0.03]"
                       }`}
                     >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          soundTab === "found"
-                            ? chooseFoundSound(sound.file)
-                            : chooseNewSound(sound.file)
-                        }
-                        className="flex-1 text-right min-w-0"
-                      >
+                      <button type="button" onClick={() => chooseSound(sound.file)} className="flex-1 text-right min-w-0">
                         <p className="text-xs font-bold text-ivory">{sound.label}</p>
-                        <p className="text-[10px] text-muted-foreground">
-                          {sound.description}
-                        </p>
+                        <p className="text-[10px] text-muted-foreground">{sound.description}</p>
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          try {
-                            const audio = new Audio(
-                              new URL(sound.file, window.location.href).href,
-                            );
-                            audio.volume = 1;
-                            void audio.play().catch(() => {});
-                          } catch {}
-                        }}
+                        onClick={() => playSound(sound.file)}
                         className="shrink-0 rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1.5 text-[10px] font-bold text-gold flex items-center gap-1"
                       >
                         <Play size={11} /> تجربة
