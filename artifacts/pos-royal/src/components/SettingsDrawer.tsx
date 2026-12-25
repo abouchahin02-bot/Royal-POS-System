@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
 import type { AppSettings, Branch } from "../types";
+import { FONT_FAMILIES } from "../types";
 import { getActiveBranchId, getSettings, saveSettings } from "../services/localDB";
 import PrinterManagement from "./PrinterManagement";
 
@@ -39,12 +40,12 @@ const titles: Record<View, string> = {
   sounds: "إعدادات صوت الماسح",
 };
 
-const fonts = [
-  { id: "cairo", label: "Cairo", family: '"Cairo", sans-serif' },
-  { id: "tajawal", label: "Tajawal", family: '"Tajawal", sans-serif' },
-  { id: "naskh", label: "النسخ", family: '"Amiri", serif' },
-  { id: "kufi", label: "الكوفي", family: '"Reem Kufi", sans-serif' },
-  { id: "ruqaa", label: "الرقعة", family: '"Aref Ruqaa", serif' },
+const fonts: { id: AppSettings["fontFamily"]; label: string }[] = [
+  { id: "cairo", label: "Cairo" },
+  { id: "tajawal", label: "Tajawal" },
+  { id: "naskh", label: "النسخ" },
+  { id: "kufi", label: "الكوفي" },
+  { id: "ruqaa", label: "الرقعة" },
 ];
 
 const FOUND_SOUND_STORAGE_KEY = "royal_pos_scan_found_sound_v1";
@@ -338,7 +339,6 @@ export default function SettingsDrawer({
                         type="button"
                         onClick={() => setShowNew((v) => !v)}
                         className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                        aria-label="إظهار/إخفاء"
                       >
                         {showNew ? <EyeOff size={16} /> : <Eye size={16} />}
                       </button>
@@ -361,7 +361,6 @@ export default function SettingsDrawer({
                         type="button"
                         onClick={() => setShowConfirm((v) => !v)}
                         className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                        aria-label="إظهار/إخفاء"
                       >
                         {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
                       </button>
@@ -607,18 +606,16 @@ export default function SettingsDrawer({
                   <span className="text-sm font-semibold">نوع الخط</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  {fonts.map(({ id, label, family }) => (
+                  {fonts.map(({ id, label }) => (
                     <button
                       key={id}
-                      onClick={() =>
-                        updateSettings({ fontFamily: id as AppSettings["fontFamily"] })
-                      }
+                      onClick={() => updateSettings({ fontFamily: id })}
                       className={`py-2.5 px-3 rounded-lg text-sm transition-all border ${
                         String(settings.fontFamily) === id
                           ? "border-gold bg-gold/10 text-gold"
                           : "border-white/10 bg-white/5 text-muted-foreground hover:border-gold/30"
                       }`}
-                      style={{ fontFamily: family }}
+                      style={{ fontFamily: FONT_FAMILIES[id] }}
                     >
                       {label}
                     </button>
@@ -626,7 +623,7 @@ export default function SettingsDrawer({
                 </div>
               </div>
 
-              {/* ✅ سلايدر 1: حجم خط المنتجات */}
+              {/* حجم خط المنتجات */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-gold">
@@ -655,7 +652,7 @@ export default function SettingsDrawer({
                 </div>
               </div>
 
-              {/* ✅ سلايدر 2: حجم خط الأزرار */}
+              {/* حجم خط الأزرار */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-gold">
@@ -710,9 +707,7 @@ export default function SettingsDrawer({
                   type="button"
                   onClick={() => setSoundTab("found")}
                   className={`py-2 rounded-lg text-xs font-bold ${
-                    soundTab === "found"
-                      ? "gold-gradient text-black"
-                      : "text-muted-foreground"
+                    soundTab === "found" ? "gold-gradient text-black" : "text-muted-foreground"
                   }`}
                 >
                   المادة المسجلة
@@ -721,9 +716,7 @@ export default function SettingsDrawer({
                   type="button"
                   onClick={() => setSoundTab("new")}
                   className={`py-2 rounded-lg text-xs font-bold ${
-                    soundTab === "new"
-                      ? "gold-gradient text-black"
-                      : "text-muted-foreground"
+                    soundTab === "new" ? "gold-gradient text-black" : "text-muted-foreground"
                   }`}
                 >
                   المادة غير المسجلة
