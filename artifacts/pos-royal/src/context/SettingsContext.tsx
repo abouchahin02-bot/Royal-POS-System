@@ -33,10 +33,10 @@ export function SettingsProvider({
     );
   };
 
-  // ✅ تطبيق نوع الخط على كل التطبيق
+  // ✅ تطبيق الخط المختار على كل التطبيق
   useEffect(() => {
     const font = FONT_FAMILIES[settings.fontFamily] ?? '"Cairo", sans-serif';
-    document.documentElement.style.setProperty("--app-font-family", font);
+    document.documentElement.style.setProperty("--selected-font", font);
     document.body.style.fontFamily = font;
   }, [settings.fontFamily]);
 
