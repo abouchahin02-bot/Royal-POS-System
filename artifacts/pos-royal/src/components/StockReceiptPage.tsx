@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import {
   ArrowRight,
   Search,
@@ -13,6 +13,8 @@ import {
   Layers,
   X,
   ChevronDown,
+  ClipboardList,
+  ChevronUp,
 } from "lucide-react";
 import type { CatalogCategory, Product, ProductVariant, StockReceipt, StockReceiptItem } from "../types";
 import { UNCATEGORIZED_ID } from "../types";
@@ -88,6 +90,17 @@ export default function StockReceiptPage({
   const [error, setError] = useState("");
 
   const [showAddProductModal, setShowAddProductModal] = useState(false);
+
+  // ✅ سجل وصلات الاستلام المحفوظة
+  const [receiptsHistory, setReceiptsHistory] = useState<StockReceipt[]>(() =>
+    getStockReceipts(branchId),
+  );
+  const [expandedReceiptId, setExpandedReceiptId] = useState<string | null>(null);
+
+  // تحديث السجل عند فتح الصفحة
+  useEffect(() => {
+    setReceiptsHistory(getStockReceipts(branchId));
+  }, [branchId]);
 
   const filteredProducts = useMemo(() => {
     const list: { product: Product; categoryId: string }[] = [];
@@ -255,12 +268,29 @@ export default function StockReceiptPage({
       branchId,
     };
     const existing = getStockReceipts(branchId);
-    saveStockReceipts([receipt, ...existing], branchId);
+    const nextReceipts = [receipt, ...existing];
+    saveStockReceipts(nextReceipts, branchId);
 
+    // ✅ تحديث السجل فوراً وإشعار المزامنة
+    setReceiptsHistory(nextReceipts);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("royal-pos:stock-receipt-saved", { detail: { branchId } }),
+      );
+    }
+
+    // تفريغ النموذج بعد الحفظ
+    setItems([]);
+    setSupplierName("");
+    setInvoiceNumber("");
     setSaved(true);
-    setTimeout(() => {
-      onClose();
-    }, 900);
+    setTimeout(() => setSaved(false), 1200);
+  };
+
+  const handleDeleteReceiptFromHistory = (receiptId: string) => {
+    const next = receiptsHistory.filter((r) => r.id !== receiptId);
+    setReceiptsHistory(next);
+    saveStockReceipts(next, branchId);
   };
 
   const handleSaveNewProduct = (newProduct: Product) => {
@@ -554,7 +584,6 @@ export default function StockReceiptPage({
               </div>
             )}
 
-            {/* ✅ إطار المجموع: يعرض 10 كغ (وزن الكيس × عدد الأكياس) باتجاه صحيح */}
             <div className="flex items-center justify-between rounded-xl bg-gold/10 border border-gold/25 px-3 py-2">
               <span className="text-[11px] text-muted-foreground">المجموع</span>
               <span className="text-base font-bold text-gold" dir="ltr">
@@ -588,10 +617,10 @@ export default function StockReceiptPage({
 
         {error && <p className="text-[11px] text-red-400">{error}</p>}
 
-        {/* جدول الوصل */}
+        {/* جدول الوصل الحالي */}
         {items.length > 0 && (
           <div className="glass-card rounded-2xl border border-gold/25 p-3 space-y-2">
-            <p className="text-xs font-bold text-gold">تفاصيل الوصل</p>
+            <p className="text-xs font-bold text-gold">تفاصيل الوصل الحالي</p>
             <div className="space-y-1.5">
               {items.map((it, i) => (
                 <div
@@ -619,6 +648,74 @@ export default function StockReceiptPage({
                   </button>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* ✅ سجل وصلات الاستلام المحفوظة */}
+        {receiptsHistory.length > 0 && (
+          <div className="glass-card rounded-2xl border border-gold/25 p-3 space-y-2">
+            <p className="text-xs font-bold text-gold flex items-center gap-1.5">
+              <ClipboardList size={14} />
+              سجل وصلات الاستلام ({toLatinDigits(String(receiptsHistory.length))})
+            </p>
+            <div className="space-y-1.5">
+              {receiptsHistory.map((r) => {
+                const isExpanded = expandedReceiptId === r.id;
+                return (
+                  <div
+                    key={r.id}
+                    className="rounded-xl border border-white/10 bg-white/[0.03] overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setExpandedReceiptId(isExpanded ? null : r.id)}
+                      className="w-full flex items-center justify-between gap-2 p-2.5 text-right"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-gold numeric">{r.receiptNumber}</p>
+                        <p className="text-[9px] text-muted-foreground numeric mt-0.5">
+                          {new Date(r.createdAt).toLocaleString("ar-DZ")} · {r.items.length} صنف · {roundQty(r.totalUnits)} إجمالي
+                        </p>
+                        {r.supplierName && (
+                          <p className="text-[9px] text-muted-foreground">المورد: {r.supplierName}</p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteReceiptFromHistory(r.id);
+                          }}
+                          className="p-1 text-red-400/70"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                        {isExpanded ? <ChevronUp size={15} className="text-muted-foreground" /> : <ChevronDown size={15} className="text-muted-foreground" />}
+                      </div>
+                    </button>
+                    {isExpanded && (
+                      <div className="border-t border-white/10 px-2.5 py-2 space-y-1.5">
+                        {r.items.map((it, idx) => (
+                          <div key={idx} className="rounded-lg bg-black/20 px-2 py-1.5">
+                            <p className="text-[10px] font-semibold text-ivory">{it.name}</p>
+                            <p className="text-[9px] text-muted-foreground numeric">
+                              {it.isWeighted
+                                ? `${it.boxes} كيس × ${it.unitsPerBox} كغ = ${it.total} كغ`
+                                : `${it.boxes} صندوق × ${it.unitsPerBox} + ${it.units} = ${it.total} وحدة`}
+                            </p>
+                            <p className="text-[9px] text-muted-foreground numeric">
+                              استلام: {it.receiveDate}
+                              {it.expiryDate ? ` · صلاحية: ${it.expiryDate}` : ""}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
