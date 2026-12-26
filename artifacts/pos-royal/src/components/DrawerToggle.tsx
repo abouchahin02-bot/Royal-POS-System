@@ -19,6 +19,11 @@ function clampTop(value: number) {
   return Math.min(Math.max(value, minTop), maxTop);
 }
 
+interface AndroidPrintBridge {
+  setHandleDragging?: (dragging: boolean) => void;
+  setGestureExclusion?: (left: number, top: number, right: number, bottom: number) => void;
+}
+
 export default function DrawerToggle({ onClick }: DrawerToggleProps) {
   const [top, setTop] = useState<number>(() => {
     try {
@@ -34,49 +39,41 @@ export default function DrawerToggle({ onClick }: DrawerToggleProps) {
   const topRef = useRef(top);
   topRef.current = top;
   const btnRef = useRef<HTMLButtonElement>(null);
-  const dragStateRef = useRef<{
-    active: boolean;
-    startY: number;
-    startTop: number;
-    moved: boolean;
-  } | null>(null);
 
-  const api = (window as unknown as {
-    AndroidPrint?: {
-      setHandleDragging?: (d: boolean) => void;
-      setGestureExclusion?: (l: number, t: number, r: number, b: number) => void;
-    };
-  }).AndroidPrint;
+  const bridge = (window as unknown as { AndroidPrint?: AndroidPrintBridge }).AndroidPrint;
 
   const updateGestureExclusion = () => {
     const el = btnRef.current;
-    if (!el || !api?.setGestureExclusion) return;
+    if (!el || !bridge?.setGestureExclusion) return;
     const rect = el.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
-    const left = Math.round((rect.left - 4) * dpr);
-    const topPx = Math.round((rect.top - 4) * dpr);
-    const right = Math.round((rect.right + 4) * dpr);
-    const bottom = Math.round((rect.bottom + 4) * dpr);
-    api.setGestureExclusion(left, topPx, right, bottom);
+    const pad = 10;
+    const left = Math.round((rect.left - pad) * dpr);
+    const topPx = Math.round((rect.top - pad) * dpr);
+    const right = Math.round((rect.right + pad) * dpr);
+    const bottom = Math.round((rect.bottom + pad) * dpr);
+    bridge.setGestureExclusion(left, topPx, right, bottom);
   };
 
   useEffect(() => {
     updateGestureExclusion();
     const onResize = () => {
       setTop((cur) => clampTop(cur));
-      setTimeout(updateGestureExclusion, 50);
+      window.setTimeout(updateGestureExclusion, 50);
     };
     window.addEventListener("resize", onResize);
     window.addEventListener("orientationchange", onResize);
     return () => {
       window.removeEventListener("resize", onResize);
       window.removeEventListener("orientationchange", onResize);
-      api?.setGestureExclusion?.(0, 0, 0, 0);
+      bridge?.setGestureExclusion?.(0, 0, 0, 0);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     updateGestureExclusion();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [top]);
 
   const persistTop = (value: number) => {
@@ -89,54 +86,67 @@ export default function DrawerToggle({ onClick }: DrawerToggleProps) {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+
+    // منع أي سلوك افتراضي (تمرير، إيماءة رجوع، تحديد نص...)
     e.preventDefault();
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
 
     const startY = e.clientY;
     const startTop = topRef.current;
-    dragStateRef.current = { active: true, startY, startTop, moved: false };
+    let moved = false;
+
     setDragging(true);
-    api?.setHandleDragging?.(true);
+    bridge?.setHandleDragging?.(true);
 
-    const onMove = (ev: PointerEvent) => {
-      const st = dragStateRef.current;
-      if (!st?.active) return;
-
-      const dy = ev.clientY - st.startY;
-      if (!st.moved && Math.abs(dy) > 4) {
-        st.moved = true;
+    const handleMove = (ev: PointerEvent) => {
+      // نستخدم الإحداثي العمودي فقط؛ الحركة الأفقية تُتجاهل تماماً
+      const dy = ev.clientY - startY;
+      if (!moved && Math.abs(dy) > 6) {
+        moved = true;
       }
-
-      if (st.moved) {
+      if (moved) {
         if (ev.cancelable) ev.preventDefault();
-        const nextTop = clampTop(st.startTop + dy);
+        ev.stopPropagation();
+        const nextTop = clampTop(startTop + dy);
         topRef.current = nextTop;
         setTop(nextTop);
       }
     };
 
     const finish = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleUp);
+      window.removeEventListener("touchmove", handleTouchMove as EventListener);
 
-      const st = dragStateRef.current;
-      dragStateRef.current = null;
       setDragging(false);
-      api?.setHandleDragging?.(false);
+      bridge?.setHandleDragging?.(false);
 
-      if (st?.moved) {
+      if (moved) {
         persistTop(topRef.current);
         updateGestureExclusion();
       } else {
+        // ضغطة واحدة فقط (بدون سحب) → فتح الإعدادات
         onClick();
       }
     };
 
-    const onUp = () => finish();
+    const handleUp = () => finish();
 
-    window.addEventListener("pointermove", onMove, { passive: false });
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onUp);
+    const handleTouchMove = (ev: TouchEvent) => {
+      // منع WebView/النظام من اعتبار السحب إيماءة رجوع أو تمرير
+      if (ev.cancelable) ev.preventDefault();
+    };
+
+    window.addEventListener("pointermove", handleMove, { passive: false });
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleUp);
+    window.addEventListener("touchmove", handleTouchMove, { passive: false });
   };
 
   return (
@@ -144,13 +154,20 @@ export default function DrawerToggle({ onClick }: DrawerToggleProps) {
       ref={btnRef}
       type="button"
       onPointerDown={handlePointerDown}
-      onClick={(e) => e.preventDefault()}
-      style={{ top: `${top}px`, touchAction: "none" }}
-      className={`fixed right-0 z-[55] group select-none transition-transform duration-150 ${
+      onContextMenu={(e) => e.preventDefault()}
+      draggable={false}
+      style={{
+        top: `${top}px`,
+        touchAction: "none",
+        WebkitUserSelect: "none",
+        userSelect: "none",
+        WebkitTouchCallout: "none",
+      }}
+      className={`fixed right-0 z-[55] group select-none ${
         dragging ? "scale-105" : ""
-      }`}
-      aria-label="فتح الإعدادات (اسحب للأعلى أو للأسفل لتغيير الموضع)"
-      title="اسحب لتغيير موضع المقبض"
+      } transition-transform duration-150`}
+      aria-label="فتح الإعدادات (اضغط للفتح أو اسحب للأعلى/الأسفل لتغيير الموضع)"
+      title="اضغط للفتح · اسحب للأعلى/الأسفل لتغيير الموضع"
     >
       <div className="relative flex items-center justify-center w-7 h-14 rounded-l-xl overflow-hidden">
         <div className="absolute inset-0 gold-gradient opacity-80 group-hover:opacity-100 transition-opacity" />
