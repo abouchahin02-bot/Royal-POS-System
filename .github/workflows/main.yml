@@ -127,6 +127,7 @@ jobs:
 
           import android.Manifest;
           import android.content.pm.PackageManager;
+          import android.graphics.Rect;
           import android.os.Build;
           import android.os.Bundle;
           import android.print.PrintAttributes;
@@ -135,8 +136,20 @@ jobs:
           import android.webkit.JavascriptInterface;
           import android.webkit.WebView;
           import com.getcapacitor.BridgeActivity;
+          import java.util.ArrayList;
+          import java.util.List;
 
           public class MainActivity extends BridgeActivity {
+              private boolean isDraggingHandle = false;
+
+              @Override
+              public void onBackPressed() {
+                  if (isDraggingHandle) {
+                      return;
+                  }
+                  super.onBackPressed();
+              }
+
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
@@ -151,6 +164,25 @@ jobs:
               }
 
               public class PrintBridge {
+                  @JavascriptInterface
+                  public void setHandleDragging(boolean dragging) {
+                      isDraggingHandle = dragging;
+                  }
+
+                  @JavascriptInterface
+                  public void setGestureExclusion(final int left, final int top, final int right, final int bottom) {
+                      runOnUiThread(new Runnable() {
+                          @Override
+                          public void run() {
+                              if (Build.VERSION.SDK_INT >= 29) {
+                                  List<Rect> rects = new ArrayList<>();
+                                  rects.add(new Rect(left, top, right, bottom));
+                                  getWindow().getDecorView().setSystemGestureExclusionRects(rects);
+                              }
+                          }
+                      });
+                  }
+
                   @JavascriptInterface
                   public String sendRaw(String host, int port, String dataBase64) {
                       try {
