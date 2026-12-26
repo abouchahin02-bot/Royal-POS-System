@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { X, Plus, ChevronDown, Check } from "lucide-react";
+import { X, Plus, ChevronDown, Check, ScanBarcode } from "lucide-react";
 import type { CatalogCategory, Product, ProductVariant } from "../types";
 import { UNCATEGORIZED_ID } from "../types";
 import { generateId } from "../services/localDB";
@@ -139,8 +139,8 @@ export default function QuickAddModal({
           </button>
         </div>
 
-        {/* الأزرار العلوية للتبديل */}
-        <div className="flex rounded-xl border border-gold/25 p-1 bg-black/40 mb-4">
+        {/* ✅ الأزرار العلوية للتبديل بلون أزرار التطبيق الذهبية */}
+        <div className="flex rounded-xl border border-gold/30 p-1 bg-black/40 mb-4">
           <button
             type="button"
             onClick={() => setMode("new-product")}
