@@ -129,6 +129,8 @@ export interface AppSettings {
   inventoryPassword?: string;
   reportsPassword?: string;
   printer: PrinterSettings;
+  // ✅ إضافة الثيم
+  appTheme?: "green" | "navy" | "maroon" | "black" | "cream";
 }
 
 export const FONT_FAMILIES: Record<AppSettings["fontFamily"], string> = {
@@ -171,6 +173,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     ],
     defaultPrinterId: "system-default",
   },
+  // ✅ القيمة الافتراضية للثيم (الأخضر الملكي)
+  appTheme: "green",
 };
 
 export const UNCATEGORIZED_ID = "uncategorized";

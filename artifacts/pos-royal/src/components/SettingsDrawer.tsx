@@ -17,6 +17,7 @@ import {
   Volume2,
   Play,
   BarChart3,
+  Palette,
 } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
 import type { AppSettings, Branch } from "../types";
@@ -31,7 +32,7 @@ interface SettingsDrawerProps {
   onSwitchBranch: () => void;
 }
 
-type View = "main" | "general" | "printer" | "store" | "sounds";
+type View = "main" | "general" | "printer" | "store" | "sounds" | "themes";
 
 const titles: Record<View, string> = {
   main: "الإعدادات",
@@ -39,6 +40,7 @@ const titles: Record<View, string> = {
   general: "إعدادات عامة",
   printer: "إعدادات الطابعة",
   sounds: "إعدادات صوت الماسح",
+  themes: "الثيمات",
 };
 
 const fonts: { id: AppSettings["fontFamily"]; label: string }[] = [
@@ -47,6 +49,18 @@ const fonts: { id: AppSettings["fontFamily"]; label: string }[] = [
   { id: "naskh", label: "النسخ" },
   { id: "kufi", label: "الكوفي" },
   { id: "ruqaa", label: "الرقعة" },
+];
+
+const themes: {
+  id: NonNullable<AppSettings["appTheme"]>;
+  label: string;
+  preview: string;
+}[] = [
+  { id: "green", label: "الأخضر الملكي (الافتراضي)", preview: "linear-gradient(135deg,#14684c,#0b4632,#06291e)" },
+  { id: "navy", label: "الكحلي الملكي", preview: "linear-gradient(135deg,#1d4a8a,#102c59,#07162f)" },
+  { id: "maroon", label: "العنابي الملكي", preview: "linear-gradient(135deg,#8a2341,#5a1129,#2e0714)" },
+  { id: "black", label: "الأسود الفاخر", preview: "linear-gradient(135deg,#222222,#0d0d0d,#000000)" },
+  { id: "cream", label: "الكريمي الفاتح", preview: "linear-gradient(135deg,#fffaf0,#f4e6c4,#e6cf9c)" },
 ];
 
 const FOUND_SOUND_STORAGE_KEY = "royal_pos_scan_found_sound_v1";
@@ -85,7 +99,6 @@ export default function SettingsDrawer({
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  // ✅ قفل صفحة التقارير
   const savedReportsPassword = (settings.reportsPassword ?? "").trim();
   const isReportsLocked = savedReportsPassword.length > 0;
   const [reportsPasswordInput, setReportsPasswordInput] = useState("");
@@ -312,6 +325,12 @@ export default function SettingsDrawer({
       label: titles.general,
       hint: "الاسم، الهاتف، العملة، الخط، صوت الماسح",
       Icon: GitBranch,
+    },
+    {
+      id: "themes" as const,
+      label: titles.themes,
+      hint: "تغيير ألوان ومظهر التطبيق",
+      Icon: Palette,
     },
     {
       id: "printer" as const,
@@ -1018,6 +1037,43 @@ export default function SettingsDrawer({
                 <ChevronLeft size={18} className="text-gold shrink-0" />
               </button>
             </>
+          )}
+
+          {/* ✅ قسم الثيمات */}
+          {view === "themes" && (
+            <div className="space-y-3">
+              <p className="text-xs text-muted-foreground">
+                اختر مظهر التطبيق المفضل لديك
+              </p>
+              <div className="space-y-2">
+                {themes.map((t) => {
+                  const current = (settings.appTheme || "green") === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => updateSettings({ appTheme: t.id })}
+                      className={`w-full flex items-center justify-between gap-3 rounded-xl border p-3 text-right transition-all ${
+                        current
+                          ? "border-gold bg-gold/10"
+                          : "border-white/10 bg-white/5 hover:border-gold/40"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className="h-9 w-9 rounded-lg border border-white/20 shrink-0 shadow-inner"
+                          style={{ background: t.preview }}
+                        />
+                        <span className="text-sm font-semibold text-ivory truncate">
+                          {t.label}
+                        </span>
+                      </div>
+                      {current && <Check size={16} className="text-gold shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
           {view === "sounds" && (

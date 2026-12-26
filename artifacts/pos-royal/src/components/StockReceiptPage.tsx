@@ -11,8 +11,11 @@ import {
   Calendar,
   Box,
   Layers,
+  X,
+  ChevronDown,
 } from "lucide-react";
 import type { CatalogCategory, Product, ProductVariant, StockReceipt, StockReceiptItem } from "../types";
+import { UNCATEGORIZED_ID } from "../types";
 import { useSettings } from "../context/SettingsContext";
 import CameraScanner from "./CameraScanner";
 import {
@@ -76,12 +79,15 @@ export default function StockReceiptPage({
   const [expiryDate, setExpiryDate] = useState("");
   const [unitsInput, setUnitsInput] = useState("");
   const [boxesInput, setBoxesInput] = useState("");
+  const [bagsInput, setBagsInput] = useState("");
 
   const [items, setItems] = useState<StockReceiptItem[]>([]);
   const [supplierName, setSupplierName] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
+
+  const [showAddProductModal, setShowAddProductModal] = useState(false);
 
   const filteredProducts = useMemo(() => {
     const list: { product: Product; categoryId: string }[] = [];
@@ -109,9 +115,11 @@ export default function StockReceiptPage({
     ? picked.variant?.unitsPerBox ?? picked.product.unitsPerBox ?? 0
     : 0;
 
+  const pickedBagsCount = parseFloat(cleanDecimal(bagsInput)) || 0;
+
   const computedTotal = picked
     ? pickedIsWeighted
-      ? roundQty(parseFloat(cleanDecimal(unitsInput)) || 0)
+      ? roundQty(pickedBagsCount * pickedUnitsPerBox)
       : roundQty(
           (parseFloat(cleanDecimal(boxesInput)) || 0) * pickedUnitsPerBox +
             (parseFloat(cleanDecimal(unitsInput)) || 0),
@@ -122,6 +130,7 @@ export default function StockReceiptPage({
     setPicked({ product, variant, categoryId });
     setUnitsInput("");
     setBoxesInput("");
+    setBagsInput("");
     setError("");
   };
 
@@ -154,29 +163,37 @@ export default function StockReceiptPage({
       setError("أدخل كمية أكبر من صفر");
       return;
     }
+    if (pickedIsWeighted && pickedUnitsPerBox <= 0) {
+      setError("هذا المنتج بالميزان ولا يحتوي على وزن الكيس (كم 1كغ في الكيس). أدخله من إدارة المنتجات.");
+      return;
+    }
     if (!pickedIsWeighted && pickedUnitsPerBox <= 0 && (parseFloat(cleanDecimal(boxesInput)) || 0) > 0) {
       setError("هذا المنتج لا يحتوي على عدد وحدات في الصندوق. أدخله من إدارة المنتجات.");
       return;
     }
+
     const label = picked.variant
       ? `${picked.product.name} — ${picked.variant.name}`
       : picked.product.name;
+
     const newItem: StockReceiptItem = {
       productId: picked.product.id,
       variantId: picked.variant?.id,
       name: label,
       isWeighted: pickedIsWeighted,
-      units: parseFloat(cleanDecimal(unitsInput)) || 0,
-      boxes: parseFloat(cleanDecimal(boxesInput)) || 0,
+      units: pickedIsWeighted ? 0 : parseFloat(cleanDecimal(unitsInput)) || 0,
+      boxes: pickedIsWeighted ? pickedBagsCount : parseFloat(cleanDecimal(boxesInput)) || 0,
       unitsPerBox: pickedUnitsPerBox,
       total: computedTotal,
       receiveDate: receiveDate || todayStr(),
       expiryDate: expiryDate || undefined,
     };
+
     setItems((prev) => [newItem, ...prev]);
     setPicked(null);
     setUnitsInput("");
     setBoxesInput("");
+    setBagsInput("");
     setExpiryDate("");
     setError("");
   };
@@ -193,7 +210,6 @@ export default function StockReceiptPage({
       return;
     }
 
-    // تحديث المخزون داخل الفئات
     const updatedCategories = categories.map((cat) => ({
       ...cat,
       items: cat.items.map((product) => {
@@ -246,6 +262,21 @@ export default function StockReceiptPage({
       onClose();
     }, 900);
   };
+
+  const handleSaveNewProduct = (newProduct: Product) => {
+    const targetCategoryId = newProduct.categoryId || UNCATEGORIZED_ID;
+    const updatedCategories = categories.map((cat) =>
+      cat.id === targetCategoryId
+        ? { ...cat, items: [...cat.items, newProduct] }
+        : cat,
+    );
+    onCategoriesChange(updatedCategories);
+    saveCategories(updatedCategories, branchId);
+    setShowAddProductModal(false);
+    pickProduct(newProduct, targetCategoryId);
+  };
+
+  const allProducts = useMemo(() => categories.flatMap((c) => c.items), [categories]);
 
   return (
     <div className="fixed inset-0 z-[70] flex flex-col bg-black animate-fade-in" dir="rtl">
@@ -301,25 +332,36 @@ export default function StockReceiptPage({
           </div>
         </div>
 
-        {/* بحث + مسح */}
+        {/* بحث + مسح + زر إضافة منتج جديد */}
         <div className="glass-card rounded-2xl border border-gold/20 p-3 space-y-2">
-          <div className="flex items-center gap-2 rounded-xl border border-gold/20 bg-white/5 px-3">
-            <Search size={16} className="text-gold shrink-0" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="ابحث باسم المادة أو الباركود..."
-              className="flex-1 bg-transparent py-2.5 text-xs text-ivory placeholder:text-muted-foreground/50 focus:outline-none"
-              dir="rtl"
-            />
+          <div className="flex items-center gap-2">
+            <div className="flex-1 flex items-center gap-2 rounded-xl border border-gold/20 bg-white/5 px-3">
+              <Search size={16} className="text-gold shrink-0" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="ابحث باسم المادة أو الباركود..."
+                className="flex-1 bg-transparent py-2.5 text-xs text-ivory placeholder:text-muted-foreground/50 focus:outline-none"
+                dir="rtl"
+              />
+              <button
+                type="button"
+                onClick={() => setScannerOpen(true)}
+                className="p-1.5 rounded-lg bg-gold/10 border border-gold/30 text-gold shrink-0"
+                aria-label="مسح بالكاميرا"
+              >
+                <ScanBarcode size={16} />
+              </button>
+            </div>
+
             <button
               type="button"
-              onClick={() => setScannerOpen(true)}
-              className="p-1.5 rounded-lg bg-gold/10 border border-gold/30 text-gold shrink-0"
-              aria-label="مسح بالكاميرا"
+              onClick={() => setShowAddProductModal(true)}
+              className="shrink-0 h-10 px-3 rounded-xl gold-gradient text-black text-xs font-bold flex items-center gap-1"
             >
-              <ScanBarcode size={16} />
+              <Plus size={15} />
+              منتج جديد
             </button>
           </div>
 
@@ -361,6 +403,7 @@ export default function StockReceiptPage({
             ) : (
               filteredProducts.map(({ product, categoryId }) => {
                 const hasVariants = (product.variants ?? []).length > 0;
+                const isW = Boolean(product.isWeighted);
                 return (
                   <button
                     key={product.id}
@@ -375,7 +418,11 @@ export default function StockReceiptPage({
                     <p className="text-[11px] font-bold text-ivory truncate">{product.name}</p>
                     <p className="text-[9px] text-muted-foreground mt-0.5 numeric">
                       المخزون: {product.stock}
-                      {product.unitsPerBox ? ` · ${product.unitsPerBox}/صندوق` : ""}
+                      {product.unitsPerBox
+                        ? isW
+                          ? ` · ${product.unitsPerBox} كغ/كيس`
+                          : ` · ${product.unitsPerBox}/صندوق`
+                        : ""}
                     </p>
                     {hasVariants && (
                       <p className="text-[9px] text-gold mt-0.5">
@@ -389,24 +436,27 @@ export default function StockReceiptPage({
           </div>
         </div>
 
-        {/* المتغيرات عند اختيار منتج له متغيرات */}
+        {/* المتغيرات */}
         {picked && (picked.product.variants ?? []).length > 0 && !picked.variant && (
           <div className="glass-card rounded-2xl border border-gold/25 p-3 space-y-2">
             <p className="text-[11px] font-semibold text-gold">اختر المتغير:</p>
             <div className="space-y-1.5">
-              {(picked.product.variants ?? []).map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => pickProduct(picked.product, picked.categoryId, v)}
-                  className="w-full flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2 text-right hover:border-gold/40"
-                >
-                  <span className="text-[11px] text-ivory truncate">{v.name}</span>
-                  <span className="text-[10px] text-muted-foreground numeric shrink-0">
-                    {v.stock} · {v.unitsPerBox ?? 0}/صندوق
-                  </span>
-                </button>
-              ))}
+              {(picked.product.variants ?? []).map((v) => {
+                const vIsW = Boolean(v.isWeighted ?? picked.product.isWeighted);
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => pickProduct(picked.product, picked.categoryId, v)}
+                    className="w-full flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2 text-right hover:border-gold/40"
+                  >
+                    <span className="text-[11px] text-ivory truncate">{v.name}</span>
+                    <span className="text-[10px] text-muted-foreground numeric shrink-0">
+                      {v.stock} · {v.unitsPerBox ?? 0}{vIsW ? " كغ/كيس" : "/صندوق"}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -458,15 +508,15 @@ export default function StockReceiptPage({
 
             {pickedIsWeighted ? (
               <div>
-                <label className="text-[10px] text-muted-foreground block mb-1">
-                  الوزن (كغ)
+                <label className="text-[10px] text-muted-foreground block mb-1 flex items-center gap-1">
+                  <Box size={11} /> عدد الأكياس
                 </label>
                 <input
                   type="text"
                   inputMode="decimal"
-                  value={unitsInput}
-                  onChange={(e) => setUnitsInput(cleanDecimal(e.target.value))}
-                  placeholder="0.000"
+                  value={bagsInput}
+                  onChange={(e) => setBagsInput(cleanDecimal(e.target.value))}
+                  placeholder="0"
                   className="w-full bg-white/5 border border-gold/30 rounded-lg px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/60"
                   dir="ltr"
                 />
@@ -504,13 +554,21 @@ export default function StockReceiptPage({
               </div>
             )}
 
+            {/* ✅ إطار المجموع: يعرض 10 كغ (وزن الكيس × عدد الأكياس) باتجاه صحيح */}
             <div className="flex items-center justify-between rounded-xl bg-gold/10 border border-gold/25 px-3 py-2">
               <span className="text-[11px] text-muted-foreground">المجموع</span>
-              <span className="text-base font-bold text-gold numeric">
-                {computedTotal.toFixed(pickedIsWeighted ? 3 : 0)}{" "}
-                {pickedIsWeighted ? "كغ" : "وحدة"}
+              <span className="text-base font-bold text-gold" dir="ltr">
+                {pickedIsWeighted
+                  ? `${roundQty(computedTotal)} كغ`
+                  : `${Math.round(computedTotal)} وحدة`}
               </span>
             </div>
+
+            {pickedIsWeighted && pickedUnitsPerBox > 0 && (
+              <p className="text-[10px] text-muted-foreground">
+                الكيس يحتوي على {pickedUnitsPerBox} كغ ({pickedBagsCount} × {pickedUnitsPerBox} = {roundQty(computedTotal)} كغ)
+              </p>
+            )}
 
             {!pickedIsWeighted && pickedUnitsPerBox > 0 && (
               <p className="text-[10px] text-muted-foreground">
@@ -544,7 +602,7 @@ export default function StockReceiptPage({
                     <p className="text-[11px] font-bold text-ivory truncate">{it.name}</p>
                     <p className="text-[10px] text-muted-foreground numeric mt-0.5">
                       {it.isWeighted
-                        ? `${it.total} كغ`
+                        ? `${it.boxes} كيس × ${it.unitsPerBox} كغ = ${it.total} كغ`
                         : `${it.boxes} صندوق × ${it.unitsPerBox} + ${it.units} = ${it.total} وحدة`}
                     </p>
                     <p className="text-[9px] text-muted-foreground numeric">
@@ -593,6 +651,363 @@ export default function StockReceiptPage({
           label="مسح باركود المادة"
         />
       )}
+
+      {showAddProductModal && (
+        <AddProductModal
+          existingProducts={allProducts}
+          categories={categories}
+          onSave={handleSaveNewProduct}
+          onClose={() => setShowAddProductModal(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// ✅ نافذة إضافة منتج جديد
+// ============================================================
+function AddProductModal({
+  existingProducts,
+  categories,
+  onSave,
+  onClose,
+}: {
+  existingProducts: Product[];
+  categories: CatalogCategory[];
+  onSave: (product: Product) => void;
+  onClose: () => void;
+}) {
+  const { settings } = useSettings();
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [parentProductId, setParentProductId] = useState("");
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+
+  const [price, setPrice] = useState("");
+  const [cost, setCost] = useState("");
+  const [unitsPerBox, setUnitsPerBox] = useState("");
+  const [saveToCatalog, setSaveToCatalog] = useState(true);
+  const [isWeightedProduct, setIsWeightedProduct] = useState(false);
+  const [isWeightedVariant, setIsWeightedVariant] = useState(false);
+  const [variantName, setVariantName] = useState("");
+
+  const [categoryId, setCategoryId] = useState<string>(UNCATEGORIZED_ID);
+  const [showCategoryMenu, setShowCategoryMenu] = useState(false);
+
+  const numericPrice = parseFloat(cleanDecimal(price)) || 0;
+  const numericCost = parseFloat(cleanDecimal(cost)) || 0;
+  const profit = numericPrice - numericCost;
+  const marginPercent = numericPrice > 0 ? (profit / numericPrice) * 100 : 0;
+  const isLoss = profit < 0;
+
+  const selectedCategory = categories.find((c) => c.id === categoryId);
+  const selectedParent = existingProducts.find((p) => p.id === parentProductId);
+
+  const isWeightedContext = selectedParent ? isWeightedVariant : isWeightedProduct;
+
+  const filteredProducts = useMemo(() => {
+    if (!searchQuery.trim()) return existingProducts;
+    const q = searchQuery.trim().toLowerCase();
+    return existingProducts.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.barcode && p.barcode.toLowerCase().includes(q)),
+    );
+  }, [existingProducts, searchQuery]);
+
+  const canSave = selectedParent
+    ? variantName.trim().length > 0 && numericPrice > 0
+    : searchQuery.trim().length > 0 && numericPrice > 0;
+
+  const handleSave = () => {
+    if (!canSave) return;
+
+    if (selectedParent) {
+      const newVariant: ProductVariant = {
+        id: generateId(),
+        name: variantName.trim(),
+        price: numericPrice,
+        cost: numericCost,
+        stock: 0,
+        stockAlert: 5,
+        isWeighted: isWeightedVariant,
+        unitsPerBox: parseFloat(cleanDecimal(unitsPerBox)) || 0,
+      };
+      const updatedProduct: Product = {
+        ...selectedParent,
+        variants: [...(selectedParent.variants || []), newVariant],
+        updatedAt: Date.now(),
+      };
+      onSave(updatedProduct);
+    } else {
+      const product: Product = {
+        id: generateId(),
+        name: searchQuery.trim(),
+        price: numericPrice,
+        cost: numericCost,
+        stock: 0,
+        stockAlert: 5,
+        categoryId: categoryId || UNCATEGORIZED_ID,
+        isWeighted: isWeightedProduct,
+        unitsPerBox: parseFloat(cleanDecimal(unitsPerBox)) || 0,
+        variants: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      onSave(product);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[90] flex items-start justify-center p-4 pt-4 animate-fade-in">
+      <div className="absolute inset-0 bg-black/75" onClick={onClose} />
+      <div className="relative glass-card-strong rounded-2xl w-full max-w-sm p-6 animate-slide-up max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-lg font-bold gold-text">إضافة منتج جديد</h3>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label className="text-xs text-muted-foreground mb-1 block">
+              البحث في المنتجات السابقة (اختياري)
+            </label>
+            <div className="relative">
+              <input
+                type="text"
+                value={isDropdownOpen ? searchQuery : selectedParent ? selectedParent.name : searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setIsDropdownOpen(true);
+                  setParentProductId("");
+                }}
+                onFocus={() => {
+                  setIsDropdownOpen(true);
+                  if (selectedParent) setSearchQuery("");
+                }}
+                onBlur={() => setTimeout(() => setIsDropdownOpen(false), 150)}
+                placeholder="ابحث عن منتج مسجل..."
+                className="w-full rounded-lg border border-gold/20 bg-white/5 px-3 py-2.5 pl-9 text-sm text-ivory placeholder:text-muted-foreground/50 focus:border-gold/50 focus:outline-none"
+                dir="rtl"
+              />
+              <ChevronDown size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gold" />
+              {isDropdownOpen && (
+                <div className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-gold/30 bg-[#15130f] shadow-lg">
+                  {filteredProducts.length > 0 ? (
+                    filteredProducts.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setParentProductId(p.id);
+                          setSearchQuery(p.name);
+                          setIsDropdownOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between px-3 py-2 text-right text-xs transition hover:bg-gold/15 ${
+                          parentProductId === p.id ? "bg-gold/10 text-gold" : "text-ivory"
+                        }`}
+                      >
+                        <span className="truncate">{p.name}</span>
+                        {p.barcode && (
+                          <span className="numeric ml-2 text-[10px] text-muted-foreground" dir="ltr">
+                            {toLatinDigits(p.barcode)}
+                          </span>
+                        )}
+                      </button>
+                    ))
+                  ) : (
+                    <div className="px-3 py-2 text-center text-xs text-muted-foreground">
+                      لا توجد نتائج مطابقة (سيتم حفظه كمنتج جديد)
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {selectedParent && (
+            <div>
+              <label className="text-xs text-gold mb-1 block">
+                اسم المتغير (داخل: {selectedParent.name})
+              </label>
+              <input
+                type="text"
+                value={variantName}
+                onChange={(e) => setVariantName(e.target.value)}
+                placeholder="أدخل اسم المتغير"
+                className="w-full bg-white/5 border border-gold/30 rounded-lg px-3 py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:outline-none focus:border-gold/60"
+                autoFocus
+                dir="rtl"
+              />
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs text-muted-foreground mb-1 block">سعر البيع</label>
+              <input
+                type="number"
+                value={price}
+                onChange={(e) => setPrice(cleanDecimal(e.target.value))}
+                placeholder="0.00"
+                className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/50"
+                dir="ltr"
+                step="0.01"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-muted-foreground mb-1 block">التكلفة</label>
+              <input
+                type="number"
+                value={cost}
+                onChange={(e) => setCost(cleanDecimal(e.target.value))}
+                placeholder="0.00"
+                className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/50"
+                dir="ltr"
+                step="0.01"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs text-muted-foreground mb-1 block">
+              {isWeightedContext ? "كم 1كغ في الكيس" : "عدد الوحدات في الصندوق"}
+            </label>
+            <input
+              type="number"
+              value={unitsPerBox}
+              onChange={(e) => setUnitsPerBox(cleanDecimal(e.target.value))}
+              placeholder={isWeightedContext ? "مثال: 5 كغ" : "مثال: 25"}
+              className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/50"
+              dir="ltr"
+            />
+          </div>
+
+          <div className="flex items-center justify-between rounded-lg border border-gold/20 bg-white/[0.04] px-3 py-2 text-xs">
+            <span className="text-muted-foreground">نسبة الربح</span>
+            <div className="flex items-center gap-2 numeric" dir="ltr">
+              <span className={isLoss ? "font-bold text-red-400" : "font-bold text-emerald-400"}>
+                {profit >= 0 ? "+" : ""}
+                {profit.toFixed(2)} {settings.currency}
+              </span>
+              <span
+                className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                  isLoss ? "bg-red-500/15 text-red-300" : "bg-gold/15 text-gold"
+                }`}
+              >
+                {marginPercent.toFixed(1)}%
+              </span>
+            </div>
+          </div>
+
+          {!selectedParent && (
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <div className="min-w-0 flex-1">
+                <span className="text-[10px] text-muted-foreground block mb-1">الفئة (اختياري)</span>
+                <span className="truncate text-xs font-medium text-ivory block">
+                  {selectedCategory
+                    ? `${selectedCategory.icon ? `${selectedCategory.icon} ` : ""}${selectedCategory.name}`
+                    : "بدون فئة"}
+                </span>
+              </div>
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowCategoryMenu((v) => !v)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-white/10 backdrop-blur-md text-gold shadow-[0_0_18px_rgba(212,175,55,0.18)] transition-all hover:bg-white/20 active:scale-95"
+                >
+                  <ChevronDown size={16} className={`transition-transform ${showCategoryMenu ? "rotate-180" : ""}`} />
+                </button>
+                {showCategoryMenu && (
+                  <>
+                    <div className="fixed inset-0 z-[95]" onClick={() => setShowCategoryMenu(false)} />
+                    <div className="absolute left-0 z-[100] mt-2 max-h-48 w-44 overflow-y-auto rounded-xl border border-gold/30 bg-[#15130f] p-1 shadow-2xl">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCategoryId(UNCATEGORIZED_ID);
+                          setShowCategoryMenu(false);
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-right text-[11px] text-muted-foreground hover:bg-white/5"
+                      >
+                        <span>بدون فئة</span>
+                        {categoryId === UNCATEGORIZED_ID && <Check size={12} className="text-gold" />}
+                      </button>
+                      {categories
+                        .filter((cat) => cat.id !== UNCATEGORIZED_ID)
+                        .map((cat) => (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => {
+                              setCategoryId(cat.id);
+                              setShowCategoryMenu(false);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-right text-[11px] transition-colors hover:bg-gold/10 ${
+                              categoryId === cat.id ? "text-gold font-bold" : "text-ivory"
+                            }`}
+                          >
+                            <span className="truncate">
+                              {cat.icon ? `${cat.icon} ` : ""}
+                              {cat.name}
+                            </span>
+                            {categoryId === cat.id && <Check size={12} className="text-gold" />}
+                          </button>
+                        ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {!selectedParent ? (
+          <>
+            <label className="mt-3 flex items-center gap-2 text-xs text-ivory">
+              <input
+                type="checkbox"
+                checked={saveToCatalog}
+                onChange={(e) => setSaveToCatalog(e.target.checked)}
+                className="h-4 w-4 accent-[#d4af37]"
+              />
+              إدراج هذا المنتج في إدارة المنتجات
+            </label>
+            <label className="mt-2 flex items-center gap-2 text-xs text-ivory">
+              <input
+                type="checkbox"
+                checked={isWeightedProduct}
+                onChange={(e) => setIsWeightedProduct(e.target.checked)}
+                className="h-4 w-4 accent-[#d4af37]"
+              />
+              منتج بالميزان (بالوزن)
+            </label>
+          </>
+        ) : (
+          <label className="mt-3 flex items-center gap-2 text-xs text-ivory">
+            <input
+              type="checkbox"
+              checked={isWeightedVariant}
+              onChange={(e) => setIsWeightedVariant(e.target.checked)}
+              className="h-4 w-4 accent-[#d4af37]"
+            />
+            متغير بالميزان (بالوزن)
+          </label>
+        )}
+
+        <button
+          onClick={handleSave}
+          disabled={!canSave}
+          className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+        >
+          <Plus size={16} />
+          حفظ وإضافة للوصل
+        </button>
+      </div>
     </div>
   );
 }

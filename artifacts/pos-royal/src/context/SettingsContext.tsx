@@ -40,6 +40,16 @@ export function SettingsProvider({
     document.body.style.fontFamily = font;
   }, [settings.fontFamily]);
 
+  // ✅ تطبيق الثيم المختار على كل التطبيق
+  useEffect(() => {
+    const theme = settings.appTheme || "green";
+    if (theme === "green") {
+      document.documentElement.removeAttribute("data-app-theme");
+    } else {
+      document.documentElement.setAttribute("data-app-theme", theme);
+    }
+  }, [settings.appTheme]);
+
   return (
     <SettingsContext.Provider value={{ settings, updateSettings }}>
       {children}
