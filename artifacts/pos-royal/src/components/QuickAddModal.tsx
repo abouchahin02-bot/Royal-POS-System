@@ -124,7 +124,7 @@ export default function QuickAddModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 animate-fade-in">
+    <div className="fixed inset-0 z-[80] flex items-start justify-center p-4 pt-4 animate-fade-in">
       <div className="absolute inset-0 bg-black/70" onClick={onClose} />
       <div className="relative glass-card-strong rounded-2xl w-full max-w-sm p-6 animate-slide-up max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
@@ -139,7 +139,7 @@ export default function QuickAddModal({
           </button>
         </div>
 
-        {/* الأزرار العلوية للتبديل - تم توحيد لونها مع أزرار التطبيق */}
+        {/* الأزرار العلوية للتبديل */}
         <div className="flex rounded-xl border border-gold/25 p-1 bg-black/40 mb-4">
           <button
             type="button"
