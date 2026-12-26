@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { Check, ChevronDown, ScanBarcode, Trash2, X, Search } from "lucide-react";
+import { Check, ChevronDown, ScanBarcode, Trash2, X } from "lucide-react";
 import type { CatalogCategory, Product, ProductVariant } from "../types";
 import { generateId } from "../services/localDB";
 import CameraScanner from "./CameraScanner";
@@ -166,13 +166,12 @@ export default function ProductFormModal({
         isWeighted: isWeightedProduct,
         categoryId,
         imageUrl,
-        variants: variants, // الحفاظ على المتغيرات إن وجدت عند التعديل
+        variants: variants,
         createdAt: product?.createdAt || Date.now(),
         updatedAt: Date.now(),
         unitsPerBox: isWeightedProduct ? undefined : parseFloat(cleanNumber(unitsPerBox)) || 0,
       });
     } else {
-      // وضع "متغير جديد": إضافة المتغير فقط إلى المنتج الأب المختار
       const parentProduct =
         existingProducts.find((p) => p.id === parentProductId) ||
         (product && product.id === parentProductId ? product : undefined);
@@ -204,9 +203,9 @@ export default function ProductFormModal({
 
   return (
     <>
-      <div className="fixed inset-0 z-[80] flex items-end justify-center animate-fade-in sm:items-center">
+      <div className="fixed inset-0 z-[80] flex items-start justify-center p-4 pt-4 animate-fade-in sm:items-center sm:pt-0">
         <div className="absolute inset-0 bg-black/70" onClick={onClose} />
-        <div className="relative max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-2xl glass-card-strong animate-slide-up sm:rounded-2xl">
+        <div className="relative max-h-[85vh] w-full max-w-md overflow-y-auto rounded-2xl glass-card-strong animate-slide-up">
           
           {/* الهيدر */}
           <div
@@ -244,15 +243,15 @@ export default function ProductFormModal({
 
           <div className="space-y-4 p-5">
             
-            {/* الأزرار العلوية للتبديل */}
-            <div className="flex rounded-lg border border-gold/30 p-1 bg-black/40">
+            {/* ✅ الأزرار العلوية للتبديل بلون أزرار التطبيق الذهبية */}
+            <div className="flex rounded-xl border border-gold/30 p-1 bg-black/40">
               <button
                 type="button"
                 onClick={() => setMode("new-product")}
-                className={`flex-1 rounded-md py-2 text-xs font-bold transition ${
+                className={`flex-1 rounded-lg py-2 text-xs font-bold transition-all ${
                   mode === "new-product"
-                    ? "bg-gradient-to-r from-amber-500 to-yellow-600 text-black shadow"
-                    : "text-muted-foreground hover:text-ivory"
+                    ? "gold-gradient text-black shadow-md"
+                    : "bg-transparent text-muted-foreground hover:text-gold"
                 }`}
               >
                 منتج جديد
@@ -260,10 +259,10 @@ export default function ProductFormModal({
               <button
                 type="button"
                 onClick={() => setMode("new-variant")}
-                className={`flex-1 rounded-md py-2 text-xs font-bold transition ${
+                className={`flex-1 rounded-lg py-2 text-xs font-bold transition-all ${
                   mode === "new-variant"
-                    ? "bg-gradient-to-r from-amber-500 to-yellow-600 text-black shadow"
-                    : "text-muted-foreground hover:text-ivory"
+                    ? "gold-gradient text-black shadow-md"
+                    : "bg-transparent text-muted-foreground hover:text-gold"
                 }`}
               >
                 متغير جديد
@@ -325,7 +324,6 @@ export default function ProductFormModal({
             {/* ================= واجهة متغير جديد ================= */}
             {mode === "new-variant" && (
               <>
-                {/* حقل البحث والاختيار للمنتج المسجل */}
                 <div>
                   <label className="mb-1 block text-xs text-muted-foreground">المنتج المسجل (الأب)</label>
                   <SearchableProductSelect
@@ -344,7 +342,6 @@ export default function ProductFormModal({
                   placeholder="امسح أو أدخل الباركود..."
                 />
 
-                {/* إطار اسم المتغير مباشرة تحت الباركود */}
                 <Field label="اسم المتغير" value={variantName} onChange={setVariantName} autoFocus />
 
                 <div className="grid grid-cols-2 gap-3">
@@ -372,12 +369,11 @@ export default function ProductFormModal({
               </>
             )}
 
-            {/* زر الحفظ والإضافة */}
             <button
               type="button"
               onClick={handleSave}
               disabled={!canSave}
-              className="w-full mt-4 rounded-lg bg-gradient-to-r from-amber-500 to-yellow-600 py-3 text-sm font-bold text-black shadow-lg transition hover:brightness-110 disabled:opacity-40"
+              className="w-full mt-4 rounded-xl gold-gradient py-3 text-sm font-bold text-black shadow-lg transition hover:brightness-110 disabled:opacity-40"
             >
               + حفظ وإضافة للسلة
             </button>
@@ -396,8 +392,6 @@ export default function ProductFormModal({
     </>
   );
 }
-
-// ============== المكونات الفرعية ==============
 
 function SearchableProductSelect({
   products,
@@ -419,7 +413,7 @@ function SearchableProductSelect({
     return products.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
-        (p.barcode && p.barcode.toLowerCase().includes(q))
+        (p.barcode && p.barcode.toLowerCase().includes(q)),
     );
   }, [products, query]);
 
@@ -454,7 +448,7 @@ function SearchableProductSelect({
       </div>
 
       {isOpen && (
-        <div className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-gold/30 bg-black/90 shadow-lg backdrop-blur-sm">
+        <div className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-gold/30 bg-[#15130f] shadow-lg">
           {filteredProducts.length > 0 ? (
             filteredProducts.map((p) => (
               <button
@@ -473,7 +467,7 @@ function SearchableProductSelect({
                 <span className="truncate">{p.name}</span>
                 {p.barcode && (
                   <span className="numeric ml-2 text-[10px] text-muted-foreground" dir="ltr">
-                    {p.barcode}
+                    {toLatinDigits(p.barcode)}
                   </span>
                 )}
               </button>
@@ -483,145 +477,6 @@ function SearchableProductSelect({
               لا توجد نتائج مطابقة
             </div>
           )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function VariantRow({
-  variant,
-  currency,
-  onChange,
-  onRemove,
-  onScan,
-}: {
-  variant: ProductVariant;
-  currency: string;
-  onChange: (next: ProductVariant) => void;
-  onRemove: () => void;
-  onScan: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [price, setPrice] = useState(numStr(variant.price));
-  const [cost, setCost] = useState(numStr(variant.cost));
-  const [stock, setStock] = useState(numStr(variant.stock));
-  const [alertLevel, setAlertLevel] = useState(numStr(variant.stockAlert ?? 5));
-  const [unitsPerBox, setUnitsPerBox] = useState(numStr(variant.unitsPerBox ?? 0));
-  const lowStock = variant.stock <= (variant.stockAlert ?? 5);
-
-  return (
-    <div className="mb-1.5 space-y-2 rounded-lg bg-white/[0.03] px-2.5 py-2">
-      <div className="flex items-center gap-2">
-        <ImagePicker value={variant.imageUrl} onChange={(url) => onChange({ ...variant, imageUrl: url })} size="sm" />
-        <button type="button" onClick={() => setOpen(!open)} className="min-w-0 flex-1 text-right">
-          <span className="block truncate text-xs font-medium text-ivory">
-            {variant.name}
-            {variant.isWeighted && (
-              <span className="mr-1.5 rounded bg-gold/15 px-1.5 py-0.5 text-[9px] text-gold">ميزان</span>
-            )}
-          </span>
-          <span className="numeric text-[10px] text-gold">
-            {toLatinDigits(variant.price.toFixed(2))} {currency}
-          </span>
-          <span className={`numeric mr-2 text-[10px] ${lowStock ? "text-amber-400" : "text-muted-foreground"}`}>
-            مخزون: {toLatinDigits(String(variant.stock))}
-          </span>
-          {variant.expiryDate && (
-            <span className="numeric mr-2 text-[10px] text-muted-foreground">ينتهي: {variant.expiryDate}</span>
-          )}
-        </button>
-        <button type="button" onClick={() => setOpen(!open)} className="shrink-0 p-1 text-muted-foreground">
-          <ChevronDown size={14} className={open ? "rotate-180" : ""} />
-        </button>
-        <button type="button" onClick={onRemove} className="shrink-0 p-0.5 text-red-400/60">
-          <X size={12} />
-        </button>
-      </div>
-
-      {open && (
-        <div className="space-y-2">
-          <Field label="اسم المتغير" value={variant.name} onChange={(val) => onChange({ ...variant, name: val })} />
-          <BarcodeField
-            label="باركود المتغير"
-            value={variant.barcode ? toLatinDigits(variant.barcode) : ""}
-            onChange={(val) => onChange({ ...variant, barcode: val || undefined })}
-            onScan={onScan}
-            compact
-            placeholder="اختياري"
-          />
-          <div className="grid grid-cols-3 gap-2">
-            <Field
-              label="السعر"
-              value={price}
-              onChange={(val) => {
-                setPrice(val);
-                onChange({ ...variant, price: parseFloat(cleanNumber(val)) || 0 });
-              }}
-              type="number"
-              placeholder="0.00"
-            />
-            <Field
-              label="التكلفة"
-              value={cost}
-              onChange={(val) => {
-                setCost(val);
-                onChange({ ...variant, cost: parseFloat(cleanNumber(val)) || 0 });
-              }}
-              type="number"
-              placeholder="0.00"
-            />
-            <Field
-              label="المخزون"
-              value={stock}
-              onChange={(val) => {
-                setStock(val);
-                onChange({ ...variant, stock: parseFloat(cleanNumber(val)) || 0 });
-              }}
-              type="number"
-              placeholder="0"
-            />
-          </div>
-          <ProfitSummary priceRaw={price} costRaw={cost} currency={currency} compact />
-          <label className="flex items-center gap-2 text-[11px] text-ivory">
-            <input
-              type="checkbox"
-              checked={Boolean(variant.isWeighted)}
-              onChange={(e) => onChange({ ...variant, isWeighted: e.target.checked })}
-              className="h-3.5 w-3.5 accent-[#d4af37]"
-            />
-            متغير بالوزن / ميزان (كسر)
-          </label>
-          {!variant.isWeighted && (
-            <Field
-              label="عدد الوحدات في الصندوق"
-              value={unitsPerBox}
-              onChange={(val) => {
-                setUnitsPerBox(val);
-                onChange({ ...variant, unitsPerBox: parseFloat(cleanNumber(val)) || 0 });
-              }}
-              type="number"
-              placeholder="مثال: 25"
-            />
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            <Field
-              label="تنبيه المخزون"
-              value={alertLevel}
-              onChange={(val) => {
-                setAlertLevel(val);
-                onChange({ ...variant, stockAlert: parseFloat(cleanNumber(val)) || 0 });
-              }}
-              type="number"
-              placeholder="5"
-            />
-            <Field
-              label="نهاية الصلاحية"
-              value={variant.expiryDate || ""}
-              onChange={(val) => onChange({ ...variant, expiryDate: val || undefined })}
-              type="date"
-            />
-          </div>
         </div>
       )}
     </div>
