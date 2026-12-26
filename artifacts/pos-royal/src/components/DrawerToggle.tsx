@@ -1,258 +1,177 @@
-name: Build Royal POS APK
+import { useEffect, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
 
-on:
-  push:
-    branches: [ main ]
-  workflow_dispatch:
+interface DrawerToggleProps {
+  onClick: () => void;
+}
 
-jobs:
-  build-apk:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+const POS_STORAGE_KEY = "royal_pos_drawer_toggle_top_v1";
+const TOP_MARGIN = 90;
+const BOTTOM_MARGIN = 160;
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+function getDefaultTop() {
+  return Math.max(TOP_MARGIN, Math.round(window.innerHeight / 2 - 28));
+}
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
+function clampTop(value: number) {
+  const minTop = TOP_MARGIN;
+  const maxTop = Math.max(minTop, window.innerHeight - BOTTOM_MARGIN);
+  return Math.min(Math.max(value, minTop), maxTop);
+}
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10
+interface AndroidPrintBridge {
+  setHandleDragging?: (dragging: boolean) => void;
+  setGestureExclusion?: (left: number, top: number, right: number, bottom: number) => void;
+}
 
-      - name: Get pnpm store directory
-        id: pnpm-cache
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+export default function DrawerToggle({ onClick }: DrawerToggleProps) {
+  const [top, setTop] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(POS_STORAGE_KEY));
+      if (Number.isFinite(saved) && saved >= 0) return clampTop(saved);
+    } catch {
+      // ignore
+    }
+    return getDefaultTop();
+  });
 
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-${{ hashFiles('artifacts/pos-royal/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-
+  const [dragging, setDragging] = useState(false);
+  const topRef = useRef(top);
+  topRef.current = top;
+  const btnRef = useRef<HTMLButtonElement>(null);
 
-      - name: Setup Java
-        uses: actions/setup-java@v5
-        with:
-          distribution: 'temurin'
-          java-version: '21'
+  const bridge = (window as unknown as { AndroidPrint?: AndroidPrintBridge }).AndroidPrint;
 
-      - name: Accept Android SDK licenses
-        run: yes | sdkmanager --licenses > /dev/null || true
+  const updateGestureExclusion = () => {
+    const el = btnRef.current;
+    if (!el || !bridge?.setGestureExclusion) return;
+    const rect = el.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const pad = 10;
+    const left = Math.round((rect.left - pad) * dpr);
+    const topPx = Math.round((rect.top - pad) * dpr);
+    const right = Math.round((rect.right + pad) * dpr);
+    const bottom = Math.round((rect.bottom + pad) * dpr);
+    bridge.setGestureExclusion(left, topPx, right, bottom);
+  };
 
-      - name: Install dependencies and build pos-royal
-        working-directory: artifacts/pos-royal
-        env:
-          PORT: '3000'
-          BASE_PATH: './'
-        run: |
-          pnpm install --no-frozen-lockfile
-          pnpm add @capacitor/core @capawesome/capacitor-torch @zxing/library
-          pnpm run build
+  useEffect(() => {
+    updateGestureExclusion();
+    const onResize = () => {
+      setTop((cur) => clampTop(cur));
+      window.setTimeout(updateGestureExclusion, 50);
+    };
+    window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onResize);
+      bridge?.setGestureExclusion?.(0, 0, 0, 0);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-      - name: Inject native print support into web build
-        working-directory: artifacts/pos-royal
-        run: |
-          for f in dist/public/index.html dist/index.html; do
-            if [ -f "$f" ]; then
-              sed -i 's|</head>|<script>window.print=function(){if(window.AndroidPrint){AndroidPrint.print();}};</script></head>|' "$f"
-              echo "Injected into $f"
-            fi
-          done
+  useEffect(() => {
+    updateGestureExclusion();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [top]);
 
-      - name: Initialize or sync Capacitor Android
-        working-directory: artifacts/pos-royal
-        run: |
-          pnpm add -D @capacitor/core @capacitor/cli @capacitor/android
-          if [ ! -f capacitor.config.ts ] && [ ! -f capacitor.config.json ]; then
-            if [ -f dist/public/index.html ]; then WEB_DIR=dist/public; else WEB_DIR=dist; fi
-            pnpm exec cap init "Royal POS" "com.royalpos.app" --web-dir="$WEB_DIR"
-          fi
-          if [ ! -d android ]; then
-            pnpm exec cap add android
-          fi
-          pnpm exec cap sync android
+  const persistTop = (value: number) => {
+    try {
+      window.localStorage.setItem(POS_STORAGE_KEY, String(Math.round(value)));
+    } catch {
+      // ignore
+    }
+  };
 
-      - name: Cache Gradle packages and wrapper
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('artifacts/pos-royal/android/**/*.gradle*', 'artifacts/pos-royal/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
 
-      - name: Add Android permissions
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
 
-          manifest_path = Path("artifacts/pos-royal/android/app/src/main/AndroidManifest.xml")
-          content = manifest_path.read_text(encoding="utf-8")
+    const startY = e.clientY;
+    const startTop = topRef.current;
+    let moved = false;
 
-          entries = [
-              ("android.permission.CAMERA", '    <uses-permission android:name="android.permission.CAMERA" />'),
-              ("android.hardware.camera", '    <uses-feature android:name="android.hardware.camera" android:required="false" />'),
-              ("android.permission.RECORD_AUDIO", '    <uses-permission android:name="android.permission.RECORD_AUDIO" />'),
-              ("android.permission.FLASHLIGHT", '    <uses-permission android:name="android.permission.FLASHLIGHT" />'),
-              ("android.permission.MODIFY_AUDIO_SETTINGS", '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />'),
-          ]
+    setDragging(true);
+    bridge?.setHandleDragging?.(true);
 
-          missing = [tag for needle, tag in entries if needle not in content]
-          if missing:
-              block = "\n".join(missing) + "\n"
-              target = "<application"
-              if target in content:
-                  content = content.replace(target, block + target, 1)
-                  manifest_path.write_text(content, encoding="utf-8")
+    const handleMove = (ev: PointerEvent) => {
+      const dy = ev.clientY - startY;
+      if (!moved && Math.abs(dy) > 6) {
+        moved = true;
+      }
+      if (moved) {
+        if (ev.cancelable) ev.preventDefault();
+        ev.stopPropagation();
+        const nextTop = clampTop(startTop + dy);
+        topRef.current = nextTop;
+        setTop(nextTop);
+      }
+    };
 
-          for line in manifest_path.read_text(encoding="utf-8").splitlines():
-              if "permission" in line or "uses-feature" in line:
-                  print(line)
-          PY
+    const finish = () => {
+      window.removeEventListener("pointermove", handleMove);
+      window.removeEventListener("pointerup", handleUp);
+      window.removeEventListener("pointercancel", handleUp);
+      window.removeEventListener("touchmove", handleTouchMove as EventListener);
 
-      - name: Add native Android print bridge
-        run: |
-          MAIN=$(find artifacts/pos-royal/android/app/src/main/java -name MainActivity.java | head -n 1)
-          PKG=$(grep -m1 '^package ' "$MAIN" | sed 's/package \(.*\);/\1/')
-          cat > "$MAIN" <<EOF
-          package $PKG;
+      setDragging(false);
+      bridge?.setHandleDragging?.(false);
 
-          import android.Manifest;
-          import android.content.pm.PackageManager;
-          import android.graphics.Rect;
-          import android.os.Build;
-          import android.os.Bundle;
-          import android.print.PrintAttributes;
-          import android.print.PrintDocumentAdapter;
-          import android.print.PrintManager;
-          import android.webkit.JavascriptInterface;
-          import android.webkit.WebView;
-          import com.getcapacitor.BridgeActivity;
-          import java.util.ArrayList;
-          import java.util.List;
+      if (moved) {
+        persistTop(topRef.current);
+        updateGestureExclusion();
+      } else {
+        onClick();
+      }
+    };
 
-          public class MainActivity extends BridgeActivity {
-              private boolean isDraggingHandle = false;
+    const handleUp = () => finish();
 
-              @Override
-              public void onBackPressed() {
-                  if (isDraggingHandle) {
-                      return;
-                  }
-                  super.onBackPressed();
-              }
+    const handleTouchMove = (ev: TouchEvent) => {
+      if (ev.cancelable) ev.preventDefault();
+    };
 
-              @Override
-              public void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-                  WebView webView = getBridge().getWebView();
-                  webView.addJavascriptInterface(new PrintBridge(), "AndroidPrint");
+    window.addEventListener("pointermove", handleMove, { passive: false });
+    window.addEventListener("pointerup", handleUp);
+    window.addEventListener("pointercancel", handleUp);
+    window.addEventListener("touchmove", handleTouchMove, { passive: false });
+  };
 
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                      if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                          requestPermissions(new String[]{Manifest.permission.CAMERA}, 1001);
-                      }
-                  }
-              }
-
-              public class PrintBridge {
-                  @JavascriptInterface
-                  public void setHandleDragging(boolean dragging) {
-                      isDraggingHandle = dragging;
-                  }
-
-                  @JavascriptInterface
-                  public void setGestureExclusion(final int left, final int top, final int right, final int bottom) {
-                      runOnUiThread(new Runnable() {
-                          @Override
-                          public void run() {
-                              if (Build.VERSION.SDK_INT >= 29) {
-                                  List<Rect> rects = new ArrayList<>();
-                                  rects.add(new Rect(left, top, right, bottom));
-                                  getWindow().getDecorView().setSystemGestureExclusionRects(rects);
-                              }
-                          }
-                      });
-                  }
-
-                  @JavascriptInterface
-                  public String sendRaw(String host, int port, String dataBase64) {
-                      try {
-                          byte[] data = android.util.Base64.decode(dataBase64, android.util.Base64.DEFAULT);
-                          java.net.Socket socket = new java.net.Socket();
-                          socket.connect(new java.net.InetSocketAddress(host, port), 5000);
-                          java.io.OutputStream out = socket.getOutputStream();
-                          out.write(data);
-                          out.flush();
-                          socket.close();
-                          return "ok";
-                      } catch (Exception e) {
-                          return "ERR: " + e.getMessage();
-                      }
-                  }
-
-                  @JavascriptInterface
-                  public void print() {
-                      runOnUiThread(new Runnable() {
-                          @Override
-                          public void run() {
-                              WebView wv = getBridge().getWebView();
-                              PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
-                              String jobName = "Royal POS";
-                              PrintDocumentAdapter adapter = wv.createPrintDocumentAdapter(jobName);
-                              pm.print(jobName, adapter, new PrintAttributes.Builder().build());
-                          }
-                      });
-                  }
-              }
-          }
-          EOF
-          cat "$MAIN"
-
-      - name: Cache Android debug keystore
-        uses: actions/cache@v4
-        with:
-          path: /home/runner/.android/debug.keystore
-          key: royal-pos-android-debug-keystore-v1
-
-      - name: Build Android APK (with retry on 429)
-        working-directory: artifacts/pos-royal/android
-        shell: bash
-        run: |
-          chmod +x gradlew
-          python3 - <<'PY'
-          from pathlib import Path
-          props = Path("gradle.properties")
-          lines = props.read_text(encoding="utf-8").splitlines() if props.exists() else []
-          for entry in ("org.gradle.caching=true", "org.gradle.parallel=true"):
-              if entry not in lines:
-                  lines.append(entry)
-          props.write_text("\n".join(lines) + "\n", encoding="utf-8")
-          PY
-
-          attempts=0
-          max_attempts=4
-          until ./gradlew assembleDebug --no-daemon --build-cache; do
-            attempts=$((attempts + 1))
-            if [ "$attempts" -ge "$max_attempts" ]; then
-              echo "Gradle failed after $max_attempts attempts."
-              exit 1
-            fi
-            sleep_sec=$((attempts * 60))
-            echo "Attempt $attempts failed (possible 429 rate limit). Retrying in ${sleep_sec}s..."
-            sleep "$sleep_sec"
-          done
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Royal-POS-APK
-          path: artifacts/pos-royal/android/app/build/outputs/apk/debug/app-debug.apk
+  return (
+    <button
+      ref={btnRef}
+      type="button"
+      onPointerDown={handlePointerDown}
+      onContextMenu={(e) => e.preventDefault()}
+      draggable={false}
+      style={{
+        top: `${top}px`,
+        touchAction: "none",
+        WebkitUserSelect: "none",
+        userSelect: "none",
+        WebkitTouchCallout: "none",
+      }}
+      className={`fixed right-0 z-[55] group select-none ${
+        dragging ? "scale-105" : ""
+      } transition-transform duration-150`}
+      aria-label="فتح الإعدادات (اضغط للفتح أو اسحب للأعلى/الأسفل لتغيير الموضع)"
+      title="اضغط للفتح · اسحب للأعلى/الأسفل لتغيير الموضع"
+    >
+      <div className="relative flex items-center justify-center w-7 h-14 rounded-l-xl overflow-hidden">
+        <div className="absolute inset-0 gold-gradient opacity-80 group-hover:opacity-100 transition-opacity" />
+        <ChevronRight
+          size={18}
+          className="relative text-black transform rotate-180 group-hover:translate-x-0.5 transition-transform"
+        />
+      </div>
+    </button>
+  );
+}
