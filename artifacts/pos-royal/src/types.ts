@@ -1,12 +1,12 @@
 export interface ProductVariant {
   id: string;
   name: string;
-  barcode?: string;
-  imageUrl?: string;
   price: number;
   cost: number;
   stock: number;
-  stockAlert: number;
+  barcode?: string;
+  imageUrl?: string;
+  stockAlert?: number;
   expiryDate?: string;
   isWeighted?: boolean;
   unitsPerBox?: number;
@@ -16,17 +16,17 @@ export interface Product {
   id: string;
   name: string;
   barcode?: string;
-  imageUrl?: string;
   price: number;
   cost: number;
   stock: number;
   stockAlert: number;
-  expiryDate?: string;
-  isWeighted?: boolean;
   categoryId: string;
   variants: ProductVariant[];
+  imageUrl?: string;
   createdAt: number;
   updatedAt: number;
+  expiryDate?: string;
+  isWeighted?: boolean;
   unitsPerBox?: number;
 }
 
@@ -37,8 +37,6 @@ export interface CatalogCategory {
   isFavorite?: boolean;
   items: Product[];
 }
-
-export const UNCATEGORIZED_ID = "__uncategorized__";
 
 export interface CartItem {
   productId: string;
@@ -53,43 +51,95 @@ export interface CartItem {
 }
 
 export function getCartItemTotal(item: CartItem): number {
-  if (item.totalOverride !== undefined && item.totalOverride !== null) {
-    return item.totalOverride;
-  }
-  return item.price * item.qty;
-}
-
-export type PaymentMethod = "cash" | "credit" | "partial";
-
-export interface PaymentHistoryEntry {
-  id: string;
-  at: number;
-  amount: number;
-  kind: "partial" | "full";
+  return typeof item.totalOverride === "number"
+    ? item.totalOverride
+    : item.price * item.qty;
 }
 
 export interface Receipt {
   id: string;
   receiptNumber?: string;
   items: CartItem[];
+  subtotal?: number;
   total: number;
   profit: number;
   discount: number;
-  paymentMethod: PaymentMethod;
-  paidAmount: number;
-  remainingAmount: number;
-  debtorName?: string;
-  customerPhone?: string;
-  createdAt: number;
-  branchId?: string;
-  editHistory?: Array<{
-    at: number;
-    changes: string;
-  }>;
-  paymentHistory?: PaymentHistoryEntry[];
-  updatedAt?: number;
+  storeName?: string;
+  storePhone?: string;
   customerName?: string;
+  customerPhone?: string;
+  paymentMethod?: PaymentMethod;
+  paidAmount?: number;
+  remainingAmount?: number;
+  debtorName?: string;
+  notes?: string;
+  updatedAt?: number;
+  editHistory?: ReceiptEditEntry[];
+  paymentHistory?: ReceiptPaymentEntry[];
+  createdAt: number;
 }
+
+export interface ReceiptEditEntry {
+  editedAt: number;
+  description: string;
+  editor?: string;
+}
+
+export interface ReceiptPaymentEntry {
+  id: string;
+  at: number;
+  amount: number;
+  kind: "sale" | "partial" | "full" | "edit-adjustment";
+}
+
+export type PaymentMethod = "cash" | "credit" | "partial";
+
+export type PrinterPaperWidth = "58mm" | "80mm" | "A4";
+
+export type PrinterConnectionType = "bluetooth" | "network" | "system";
+
+export interface PrinterDevice {
+  id: string;
+  name: string;
+  type: PrinterConnectionType;
+  address?: string;
+  port?: number;
+  serviceUuid?: string;
+  characteristicUuid?: string;
+  createdAt: number;
+}
+
+export interface PrinterSettings {
+  name: string;
+  paperWidth: PrinterPaperWidth;
+  autoPrint: boolean;
+  printers: PrinterDevice[];
+  defaultPrinterId: string;
+}
+
+export interface AppSettings {
+  fontFamily: "cairo" | "tajawal" | "naskh" | "kufi" | "ruqaa";
+  fontSize: number;
+  productsFontSize: number;
+  buttonsFontSize: number;
+  storeName: string;
+  storePhone: string;
+  currency: string;
+  allowZeroStockSale: boolean;
+  inventoryPassword?: string;
+  reportsPassword?: string;
+  printer: PrinterSettings;
+  // ✅ إضافة الثيم
+  appTheme?: "green" | "navy" | "maroon" | "black" | "cream";
+}
+
+export const FONT_FAMILIES: Record<AppSettings["fontFamily"], string> = {
+  cairo: '"Cairo", sans-serif',
+  tajawal: '"Tajawal", sans-serif',
+  naskh: '"Amiri", serif',
+  kufi: '"Reem Kufi", sans-serif',
+  ruqaa: '"Aref Ruqaa", serif',
+};
 
 export interface Branch {
   id: string;
@@ -97,6 +147,51 @@ export interface Branch {
   createdAt: number;
   updatedAt: number;
 }
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  fontFamily: "cairo",
+  fontSize: 14,
+  productsFontSize: 14,
+  buttonsFontSize: 14,
+  storeName: "Royal POS",
+  storePhone: "",
+  currency: "ج.م",
+  allowZeroStockSale: true,
+  inventoryPassword: "",
+  reportsPassword: "",
+  printer: {
+    name: "طابعة الفواتير",
+    paperWidth: "58mm",
+    autoPrint: false,
+    printers: [
+      {
+        id: "system-default",
+        name: "طابعة داخلية A4",
+        type: "system",
+        createdAt: 0,
+      },
+    ],
+    defaultPrinterId: "system-default",
+  },
+  // ✅ القيمة الافتراضية للثيم (الأخضر الملكي)
+  appTheme: "green",
+};
+
+export const UNCATEGORIZED_ID = "uncategorized";
+export const UNCATEGORIZED_CATEGORY: CatalogCategory = {
+  id: UNCATEGORIZED_ID,
+  name: "منتجات غير مصنفة",
+  icon: "🆕",
+  items: [],
+};
+
+export const SEED_CATEGORIES: CatalogCategory[] = [
+  { id: "drinks", name: "مشروبات", icon: "🥤", items: [] },
+  { id: "food", name: "طعام", icon: "🍔", items: [] },
+  { id: "snacks", name: "وجبات خفيفة", icon: "🍫", items: [] },
+];
+
+/* ===================== وصل الاستلام ===================== */
 
 export interface StockReceiptItem {
   productId: string;
@@ -118,42 +213,7 @@ export interface StockReceipt {
   invoiceNumber?: string;
   items: StockReceiptItem[];
   totalUnits: number;
+  note?: string;
   createdAt: number;
   branchId: string;
 }
-
-export interface AppSettings {
-  storeName: string;
-  storePhone: string;
-  currency: string;
-  fontFamily: "cairo" | "tajawal" | "naskh" | "kufi" | "ruqaa";
-  fontSize: number;
-  productsFontSize?: number;
-  buttonsFontSize?: number;
-  allowZeroStockSale?: boolean;
-  inventoryPassword?: string;
-  reportsPassword?: string;
-  appTheme?: "green" | "navy" | "maroon" | "black" | "cream";
-}
-
-export const FONT_FAMILIES: Record<AppSettings["fontFamily"], string> = {
-  cairo: '"Cairo", sans-serif',
-  tajawal: '"Tajawal", sans-serif',
-  naskh: '"Amiri", serif',
-  kufi: '"Reem Kufi", sans-serif',
-  ruqaa: '"Aref Ruqaa", serif',
-};
-
-export const DEFAULT_SETTINGS: AppSettings = {
-  storeName: "Royal POS",
-  storePhone: "",
-  currency: "د.ج",
-  fontFamily: "cairo",
-  fontSize: 14,
-  productsFontSize: 14,
-  buttonsFontSize: 14,
-  allowZeroStockSale: false,
-  inventoryPassword: "",
-  reportsPassword: "",
-  appTheme: "green",
-};
