@@ -244,6 +244,20 @@ export default function CartItemStrip({ item, onMakePricePermanent }: CartItemSt
             </button>
           </div>
         </div>
+
+        {/* ✅ خانة تثبيت السعر بشكل دائم (تظهر عند تغيير السعر) */}
+        <label
+          className="mt-2 flex items-center gap-2 text-ivory cursor-pointer select-none pt-1.5 border-t border-white/5"
+          style={{ fontSize: px(10) }}
+        >
+          <input
+            type="checkbox"
+            checked={permanent}
+            onChange={(e) => setPermanent(e.target.checked)}
+            className="h-3.5 w-3.5 accent-[#d4af37] rounded"
+          />
+          <span>تطبيق هذا السعر وتغييره بشكل دائم للمنتج</span>
+        </label>
       </div>
     );
   }
