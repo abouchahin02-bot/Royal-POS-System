@@ -250,7 +250,6 @@ export default function SalesView({
     setLocalBranches(getBranches());
   }, []);
 
-  // ✅ الاستماع لحدث تغيّر الفروع (حذف/تعديل/إضافة) لتحديث القائمة فوراً
   useEffect(() => {
     const onBranchesChanged = () => refreshBranches();
     window.addEventListener("royal-pos:branches-changed", onBranchesChanged);
@@ -306,6 +305,8 @@ export default function SalesView({
   const quickAddTimerRef = useRef<number | null>(null);
   const itemsRef = useRef(items); itemsRef.current = items;
   const scanSessionItemsRef = useRef(scanSessionItems); scanSessionItemsRef.current = scanSessionItems;
+
+  const allProducts = useMemo(() => categories.flatMap((c) => c.items), [categories]);
 
   useEffect(() => {
     preloadAudioBuffers();
@@ -523,13 +524,89 @@ export default function SalesView({
     if (e.key === "Enter" && searchTerm.trim()) handleBarcode(searchTerm.trim());
   };
 
+  // ===== التعديل الجديد لدالة الحفظ =====
   const handleQuickAddSave = (savedProduct: Product, saveToCatalog = true) => {
     const product = savedProduct.barcode === NO_BARCODE_LABEL ? { ...savedProduct, barcode: "" } : savedProduct;
+
+    const existingParent = categories
+      .flatMap((c) => c.items)
+      .find((p) => p.id === product.id);
+
+    if (existingParent) {
+      const updatedCategories = categories.map((cat) => ({
+        ...cat,
+        items: cat.items.map((p) => (p.id === product.id ? product : p)),
+      }));
+      onCategoriesChange(updatedCategories);
+
+      const newVariant = product.variants[product.variants.length - 1];
+      if (!newVariant) { setQuickAddBarcode(null); return; }
+
+      const cartItemName = `${product.name} — ${newVariant.name}`;
+      if (externalScannerOpen) {
+        if (newVariant.isWeighted) {
+          setQuickAddBarcode(null);
+          openWeightedForProduct(
+            { productId: product.id, variantId: newVariant.id, name: cartItemName, price: newVariant.price, cost: newVariant.cost, barcode: newVariant.barcode },
+            "scan",
+          );
+          return;
+        }
+        const newItem: CartItem = {
+          productId: product.id,
+          variantId: newVariant.id,
+          name: cartItemName,
+          price: newVariant.price,
+          cost: newVariant.cost,
+          qty: 1,
+          barcode: newVariant.barcode,
+          isWeighted: false,
+        };
+        const nonce = Date.now();
+        setScanSessionItems((prev) => [newItem, ...prev]);
+        setLastScannedKeyNonce({ key: newVariant.id, nonce });
+        setScanFlyout({ nonce, name: newItem.name, price: newItem.price, qty: 1, total: newItem.price, isWeighted: false });
+        setScanSessionFeedback(`${cartItemName} — تمت إضافة`);
+        setLastScannedBarcode(newVariant.barcode ?? "");
+        setQuickAddBarcode(null);
+        setScannerKey((k) => k + 1);
+        return;
+      }
+
+      if (newVariant.isWeighted) {
+        setQuickAddBarcode(null);
+        openWeightedForProduct(
+          { productId: product.id, variantId: newVariant.id, name: cartItemName, price: newVariant.price, cost: newVariant.cost, barcode: newVariant.barcode },
+          "cart",
+        );
+        return;
+      }
+      addItem({
+        productId: product.id,
+        variantId: newVariant.id,
+        name: cartItemName,
+        price: newVariant.price,
+        cost: newVariant.cost,
+        qty: 1,
+        barcode: newVariant.barcode,
+        isWeighted: false,
+      });
+      setQuickAddBarcode(null);
+      return;
+    }
+
     const targetCategoryId = product.categoryId || UNCATEGORIZED_ID;
-    const updatedCategories = categories.map((cat) => cat.id === targetCategoryId ? { ...cat, items: [...cat.items, product] } : cat);
+    const updatedCategories = categories.map((cat) =>
+      cat.id === targetCategoryId ? { ...cat, items: [...cat.items, product] } : cat,
+    );
+
     if (externalScannerOpen) {
       if (saveToCatalog) onCategoriesChange(updatedCategories);
-      if (product.isWeighted) { setQuickAddBarcode(null); openWeightedForProduct({ productId: product.id, name: product.name, price: product.price, cost: product.cost, barcode: product.barcode }, "scan"); return; }
+      if (product.isWeighted) {
+        setQuickAddBarcode(null);
+        openWeightedForProduct({ productId: product.id, name: product.name, price: product.price, cost: product.cost, barcode: product.barcode }, "scan");
+        return;
+      }
       const newItem: CartItem = { productId: product.id, name: product.name, price: product.price, cost: product.cost, qty: 1, barcode: product.barcode, isWeighted: false };
       const nonce = Date.now();
       setScanSessionItems((prev) => [newItem, ...prev]);
@@ -542,7 +619,11 @@ export default function SalesView({
       return;
     }
     if (saveToCatalog) onCategoriesChange(updatedCategories);
-    if (product.isWeighted) { setQuickAddBarcode(null); openWeightedForProduct({ productId: product.id, name: product.name, price: product.price, cost: product.cost, barcode: product.barcode }, "cart"); return; }
+    if (product.isWeighted) {
+      setQuickAddBarcode(null);
+      openWeightedForProduct({ productId: product.id, name: product.name, price: product.price, cost: product.cost, barcode: product.barcode }, "cart");
+      return;
+    }
     addItem({ productId: product.id, name: product.name, price: product.price, cost: product.cost, qty: 1, barcode: product.barcode, isWeighted: false });
     setQuickAddBarcode(null);
   };
@@ -1026,6 +1107,7 @@ export default function SalesView({
               setQuickAddBarcode(null);
               if (externalScannerOpen) setScannerKey((k) => k + 1);
             }}
+            existingProducts={allProducts}
           />
         </div>
       )}
