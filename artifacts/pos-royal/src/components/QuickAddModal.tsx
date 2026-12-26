@@ -37,17 +37,18 @@ export default function QuickAddModal({
   const { settings } = useSettings();
   const hasBarcode = barcode !== "بدون باركود";
 
-  // ===== حقول المنتج =====
+  // ===== حقول المنتج / المتغير =====
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
   const [saveToCatalog, setSaveToCatalog] = useState(hasBarcode);
   const [isWeightedProduct, setIsWeightedProduct] = useState(false);
-
-  // ===== حقول الربط بالمنتج الأب (اختياري) =====
-  const [parentProductId, setParentProductId] = useState<string>("");
-  const [variantName, setVariantName] = useState("");
   const [isWeightedVariant, setIsWeightedVariant] = useState(false);
+
+  // ===== حقل البحث / المنتج الأب =====
+  const [parentProductId, setParentProductId] = useState<string>("");
+  const [searchQuery, setSearchQuery] = useState(""); // للنص المكتوب في البحث حتى لو لم يوجد
+  const [variantName, setVariantName] = useState("");
 
   // ===== الفئة (اختياري) =====
   const [categoryId, setCategoryId] = useState<string>(UNCATEGORIZED_ID);
@@ -62,15 +63,19 @@ export default function QuickAddModal({
   const selectedCategory = categories.find((c) => c.id === categoryId);
   const selectedParent = existingProducts.find((p) => p.id === parentProductId);
 
+  // منطق الحفظ:
+  // 1. إذا تم اختيار منتج أب من القائمة -> حفظ كمتغير (يتطلب اسم المتغير والسعر)
+  // 2. إذا لم يتم اختيار منتج أب ولكن يوجد نص في البحث -> حفظ كمنتج جديد باسم البحث (حتى لو كان حقل اسم المتغير فارغاً)
+  // 3. إذا لم يوجد بحث ولا منتج أب -> حفظ كمنتج جديد باسم الحقل العادي
   const canSave = selectedParent
     ? variantName.trim().length > 0 && numericPrice > 0
-    : name.trim().length > 0 && numericPrice > 0;
+    : (searchQuery.trim().length > 0 || name.trim().length > 0) && numericPrice > 0;
 
   const handleSave = () => {
     if (!canSave) return;
 
     if (selectedParent) {
-      // حفظ كمتغير جديد داخل المنتج الأب المختار
+      // حفظ كمتغير داخل المنتج الأب
       const newVariant: ProductVariant = {
         id: generateId(),
         name: variantName.trim(),
@@ -91,10 +96,12 @@ export default function QuickAddModal({
 
       onSave(updatedProduct, true);
     } else {
-      // حفظ كمنتج جديد مستقل
+      // حفظ كمنتج جديد: إذا كان هناك نص في البحث ولم يوجد في القائمة، نستخدمه كاسم للمنتج
+      const finalProductName = searchQuery.trim() || name.trim();
+
       const product: Product = {
         id: generateId(),
-        name: name.trim(),
+        name: finalProductName,
         barcode: hasBarcode ? barcode : undefined,
         price: numericPrice,
         cost: numericCost,
@@ -145,28 +152,31 @@ export default function QuickAddModal({
             <SearchableProductSelect
               products={existingProducts}
               value={parentProductId}
-              onChange={(id) => setParentProductId(id)}
+              onChange={(id, query) => {
+                setParentProductId(id);
+                setSearchQuery(query);
+              }}
               placeholder="ابحث عن منتج مسجل..."
             />
           </div>
 
-          {/* اسم المنتج (يُستخدم كمنتج جديد إذا لم يتم اختيار منتج أب) */}
-          {!selectedParent && (
-            <div>
-              <label className="text-xs text-muted-foreground mb-1 block">اسم المنتج</label>
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="أدخل اسم المنتج"
-                className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:outline-none focus:border-gold/50"
-                autoFocus
-                dir="rtl"
-              />
-            </div>
-          )}
+          {/* ✅ تغيير اسم المنتج إلى اسم المتغير */}
+          <div>
+            <label className="text-xs text-muted-foreground mb-1 block">
+              {selectedParent ? "اسم المتغير" : "اسم المنتج / المتغير"}
+            </label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={selectedParent ? "أدخل اسم المتغير" : "أدخل اسم المنتج"}
+              className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:outline-none focus:border-gold/50"
+              autoFocus
+              dir="rtl"
+            />
+          </div>
 
-          {/* ✅ اسم المتغير (يظهر فقط إذا تم اختيار منتج أب من القائمة) */}
+          {/* إطار اسم المتغير داخل المنتج الأب إذا تم اختياره */}
           {selectedParent && (
             <div>
               <label className="text-xs text-gold mb-1 block">
@@ -360,7 +370,7 @@ function SearchableProductSelect({
 }: {
   products: Product[];
   value: string;
-  onChange: (id: string) => void;
+  onChange: (id: string, query: string) => void;
   placeholder?: string;
 }) {
   const [query, setQuery] = useState("");
@@ -385,9 +395,11 @@ function SearchableProductSelect({
           type="text"
           value={isOpen ? query : selectedProduct ? selectedProduct.name : query}
           onChange={(e) => {
-            setQuery(e.target.value);
+            const val = e.target.value;
+            setQuery(val);
             setIsOpen(true);
-            if (e.target.value === "") onChange("");
+            // إرسال النص المكتوب كقيمة للبحث حتى لو لم يتم اختيار منتج
+            onChange("", val);
           }}
           onFocus={() => {
             setIsOpen(true);
@@ -415,7 +427,7 @@ function SearchableProductSelect({
                 type="button"
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  onChange(p.id);
+                  onChange(p.id, p.name);
                   setQuery(p.name);
                   setIsOpen(false);
                 }}
@@ -433,7 +445,7 @@ function SearchableProductSelect({
             ))
           ) : (
             <div className="px-3 py-2 text-center text-xs text-muted-foreground">
-              لا توجد نتائج مطابقة
+              لا توجد نتائج مطابقة (سيتم حفظه كمنتج جديد)
             </div>
           )}
         </div>
