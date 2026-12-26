@@ -38,7 +38,6 @@ export default function QuickAddModal({
   const hasBarcode = barcode !== "بدون باركود";
 
   // ===== حقول المنتج / المتغير =====
-  const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
   const [saveToCatalog, setSaveToCatalog] = useState(hasBarcode);
@@ -47,7 +46,7 @@ export default function QuickAddModal({
 
   // ===== حقل البحث / المنتج الأب =====
   const [parentProductId, setParentProductId] = useState<string>("");
-  const [searchQuery, setSearchQuery] = useState(""); // للنص المكتوب في البحث حتى لو لم يوجد
+  const [searchQuery, setSearchQuery] = useState("");
   const [variantName, setVariantName] = useState("");
 
   // ===== الفئة (اختياري) =====
@@ -64,18 +63,16 @@ export default function QuickAddModal({
   const selectedParent = existingProducts.find((p) => p.id === parentProductId);
 
   // منطق الحفظ:
-  // 1. إذا تم اختيار منتج أب من القائمة -> حفظ كمتغير (يتطلب اسم المتغير والسعر)
-  // 2. إذا لم يتم اختيار منتج أب ولكن يوجد نص في البحث -> حفظ كمنتج جديد باسم البحث (حتى لو كان حقل اسم المتغير فارغاً)
-  // 3. إذا لم يوجد بحث ولا منتج أب -> حفظ كمنتج جديد باسم الحقل العادي
+  // 1. إذا تم اختيار منتج أب -> حفظ كمتغير (يتطلب اسم المتغير والسعر)
+  // 2. إذا لم يتم اختيار منتج أب -> حفظ كمنتج جديد باسم النص المكتوب في البحث (حتى لو كان حقل اسم المتغير فارغاً)
   const canSave = selectedParent
     ? variantName.trim().length > 0 && numericPrice > 0
-    : (searchQuery.trim().length > 0 || name.trim().length > 0) && numericPrice > 0;
+    : searchQuery.trim().length > 0 && numericPrice > 0;
 
   const handleSave = () => {
     if (!canSave) return;
 
     if (selectedParent) {
-      // حفظ كمتغير داخل المنتج الأب
       const newVariant: ProductVariant = {
         id: generateId(),
         name: variantName.trim(),
@@ -96,12 +93,10 @@ export default function QuickAddModal({
 
       onSave(updatedProduct, true);
     } else {
-      // حفظ كمنتج جديد: إذا كان هناك نص في البحث ولم يوجد في القائمة، نستخدمه كاسم للمنتج
-      const finalProductName = searchQuery.trim() || name.trim();
-
+      // المنتج الجديد يأخذ الاسم المكتوب في حقل البحث
       const product: Product = {
         id: generateId(),
-        name: finalProductName,
+        name: searchQuery.trim(),
         barcode: hasBarcode ? barcode : undefined,
         price: numericPrice,
         cost: numericCost,
@@ -144,7 +139,7 @@ export default function QuickAddModal({
         </div>
 
         <div className="space-y-3">
-          {/* ✅ حقل البحث/الاختيار في المنتجات السابقة */}
+          {/* حقل البحث / اختيار المنتج السابق */}
           <div>
             <label className="text-xs text-muted-foreground mb-1 block">
               البحث في المنتجات السابقة (اختياري)
@@ -160,23 +155,7 @@ export default function QuickAddModal({
             />
           </div>
 
-          {/* ✅ تغيير اسم المنتج إلى اسم المتغير */}
-          <div>
-            <label className="text-xs text-muted-foreground mb-1 block">
-              {selectedParent ? "اسم المتغير" : "اسم المنتج / المتغير"}
-            </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder={selectedParent ? "أدخل اسم المتغير" : "أدخل اسم المنتج"}
-              className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:outline-none focus:border-gold/50"
-              autoFocus
-              dir="rtl"
-            />
-          </div>
-
-          {/* إطار اسم المتغير داخل المنتج الأب إذا تم اختياره */}
+          {/* إطار اسم المتغير (يظهر فقط إذا تم اختيار منتج أب) */}
           {selectedParent && (
             <div>
               <label className="text-xs text-gold mb-1 block">
@@ -238,7 +217,7 @@ export default function QuickAddModal({
             </div>
           </div>
 
-          {/* الفئة (تظهر فقط عند إنشاء منتج جديد غير مرتبط بمنتج أب) */}
+          {/* الفئة (تظهر فقط عند إنشاء منتج جديد) */}
           {!selectedParent && (
             <div className="flex items-center justify-between gap-2 pt-1">
               <div className="min-w-0 flex-1">
@@ -398,7 +377,6 @@ function SearchableProductSelect({
             const val = e.target.value;
             setQuery(val);
             setIsOpen(true);
-            // إرسال النص المكتوب كقيمة للبحث حتى لو لم يتم اختيار منتج
             onChange("", val);
           }}
           onFocus={() => {
