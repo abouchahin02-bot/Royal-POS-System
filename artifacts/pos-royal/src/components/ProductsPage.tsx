@@ -171,7 +171,7 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
     [categories, allowZeroStock],
   );
 
-  const allProducts = categories.flatMap((c) => c.items);
+  const allProducts = useMemo(() => categories.flatMap((c) => c.items), [categories]);
   const normalizedQuery = toLatinDigits(searchTerm).toLowerCase();
   const filtered = (
     selectedCatId ? categories.find((c) => c.id === selectedCatId)?.items || [] : allProducts
@@ -451,6 +451,7 @@ export default function ProductsPage({ categories, onCategoriesChange }: Product
             setShowAddModal(false);
           }}
           currency={settings.currency}
+          existingProducts={allProducts}
         />
       )}
 
