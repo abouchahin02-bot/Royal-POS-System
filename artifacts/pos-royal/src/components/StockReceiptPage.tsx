@@ -79,7 +79,6 @@ export default function StockReceiptPage({
   const [expiryDate, setExpiryDate] = useState("");
   const [unitsInput, setUnitsInput] = useState("");
   const [boxesInput, setBoxesInput] = useState("");
-  // ✅ للحالة الموزونة: عدد الأكياس
   const [bagsInput, setBagsInput] = useState("");
 
   const [items, setItems] = useState<StockReceiptItem[]>([]);
@@ -112,16 +111,12 @@ export default function StockReceiptPage({
     ? Boolean(picked.variant?.isWeighted ?? picked.product.isWeighted)
     : false;
 
-  // ✅ إذا كان بالميزان: هذه القيمة تمثل "كم كغ في الكيس"
   const pickedUnitsPerBox = picked
     ? picked.variant?.unitsPerBox ?? picked.product.unitsPerBox ?? 0
     : 0;
 
   const pickedBagsCount = parseFloat(cleanDecimal(bagsInput)) || 0;
 
-  // ✅ الحساب الذكي:
-  // - إذا كان موزوناً: المجموع = عدد الأكياس × كم 1كغ في الكيس
-  // - إذا لم يكن موزوناً: المجموع = الصناديق × عدد الوحدات + الوحدات
   const computedTotal = picked
     ? pickedIsWeighted
       ? roundQty(pickedBagsCount * pickedUnitsPerBox)
@@ -512,7 +507,6 @@ export default function StockReceiptPage({
             </div>
 
             {pickedIsWeighted ? (
-              /* ✅ للمنتج الموزون: حقل عدد الأكياس */
               <div>
                 <label className="text-[10px] text-muted-foreground block mb-1 flex items-center gap-1">
                   <Box size={11} /> عدد الأكياس
@@ -560,17 +554,19 @@ export default function StockReceiptPage({
               </div>
             )}
 
+            {/* ✅ إطار المجموع: يعرض 10 كغ (وزن الكيس × عدد الأكياس) باتجاه صحيح */}
             <div className="flex items-center justify-between rounded-xl bg-gold/10 border border-gold/25 px-3 py-2">
               <span className="text-[11px] text-muted-foreground">المجموع</span>
-              <span className="text-base font-bold text-gold numeric">
-                {computedTotal.toFixed(pickedIsWeighted ? 3 : 0)}{" "}
-                {pickedIsWeighted ? "كغ" : "وحدة"}
+              <span className="text-base font-bold text-gold" dir="ltr">
+                {pickedIsWeighted
+                  ? `${roundQty(computedTotal)} كغ`
+                  : `${Math.round(computedTotal)} وحدة`}
               </span>
             </div>
 
             {pickedIsWeighted && pickedUnitsPerBox > 0 && (
               <p className="text-[10px] text-muted-foreground">
-                الكيس يحتوي على {pickedUnitsPerBox} كغ ({pickedBagsCount} × {pickedUnitsPerBox} = {computedTotal.toFixed(3)} كغ)
+                الكيس يحتوي على {pickedUnitsPerBox} كغ ({pickedBagsCount} × {pickedUnitsPerBox} = {roundQty(computedTotal)} كغ)
               </p>
             )}
 
@@ -708,7 +704,6 @@ function AddProductModal({
   const selectedCategory = categories.find((c) => c.id === categoryId);
   const selectedParent = existingProducts.find((p) => p.id === parentProductId);
 
-  // ✅ هل السياق الحالي "ميزان" (سواء منتج أو متغير)؟
   const isWeightedContext = selectedParent ? isWeightedVariant : isWeightedProduct;
 
   const filteredProducts = useMemo(() => {
@@ -878,7 +873,6 @@ function AddProductModal({
             </div>
           </div>
 
-          {/* ✅ الاسم يتغير حسب حالة الميزان */}
           <div>
             <label className="text-xs text-muted-foreground mb-1 block">
               {isWeightedContext ? "كم 1كغ في الكيس" : "عدد الوحدات في الصندوق"}
