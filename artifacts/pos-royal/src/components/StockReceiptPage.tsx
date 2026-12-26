@@ -79,6 +79,8 @@ export default function StockReceiptPage({
   const [expiryDate, setExpiryDate] = useState("");
   const [unitsInput, setUnitsInput] = useState("");
   const [boxesInput, setBoxesInput] = useState("");
+  // ✅ للحالة الموزونة: عدد الأكياس
+  const [bagsInput, setBagsInput] = useState("");
 
   const [items, setItems] = useState<StockReceiptItem[]>([]);
   const [supplierName, setSupplierName] = useState("");
@@ -86,7 +88,6 @@ export default function StockReceiptPage({
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
 
-  // ✅ حالة نافذة إضافة منتج جديد
   const [showAddProductModal, setShowAddProductModal] = useState(false);
 
   const filteredProducts = useMemo(() => {
@@ -111,13 +112,19 @@ export default function StockReceiptPage({
     ? Boolean(picked.variant?.isWeighted ?? picked.product.isWeighted)
     : false;
 
+  // ✅ إذا كان بالميزان: هذه القيمة تمثل "كم كغ في الكيس"
   const pickedUnitsPerBox = picked
     ? picked.variant?.unitsPerBox ?? picked.product.unitsPerBox ?? 0
     : 0;
 
+  const pickedBagsCount = parseFloat(cleanDecimal(bagsInput)) || 0;
+
+  // ✅ الحساب الذكي:
+  // - إذا كان موزوناً: المجموع = عدد الأكياس × كم 1كغ في الكيس
+  // - إذا لم يكن موزوناً: المجموع = الصناديق × عدد الوحدات + الوحدات
   const computedTotal = picked
     ? pickedIsWeighted
-      ? roundQty(parseFloat(cleanDecimal(unitsInput)) || 0)
+      ? roundQty(pickedBagsCount * pickedUnitsPerBox)
       : roundQty(
           (parseFloat(cleanDecimal(boxesInput)) || 0) * pickedUnitsPerBox +
             (parseFloat(cleanDecimal(unitsInput)) || 0),
@@ -128,6 +135,7 @@ export default function StockReceiptPage({
     setPicked({ product, variant, categoryId });
     setUnitsInput("");
     setBoxesInput("");
+    setBagsInput("");
     setError("");
   };
 
@@ -160,29 +168,37 @@ export default function StockReceiptPage({
       setError("أدخل كمية أكبر من صفر");
       return;
     }
+    if (pickedIsWeighted && pickedUnitsPerBox <= 0) {
+      setError("هذا المنتج بالميزان ولا يحتوي على وزن الكيس (كم 1كغ في الكيس). أدخله من إدارة المنتجات.");
+      return;
+    }
     if (!pickedIsWeighted && pickedUnitsPerBox <= 0 && (parseFloat(cleanDecimal(boxesInput)) || 0) > 0) {
       setError("هذا المنتج لا يحتوي على عدد وحدات في الصندوق. أدخله من إدارة المنتجات.");
       return;
     }
+
     const label = picked.variant
       ? `${picked.product.name} — ${picked.variant.name}`
       : picked.product.name;
+
     const newItem: StockReceiptItem = {
       productId: picked.product.id,
       variantId: picked.variant?.id,
       name: label,
       isWeighted: pickedIsWeighted,
-      units: parseFloat(cleanDecimal(unitsInput)) || 0,
-      boxes: parseFloat(cleanDecimal(boxesInput)) || 0,
+      units: pickedIsWeighted ? 0 : parseFloat(cleanDecimal(unitsInput)) || 0,
+      boxes: pickedIsWeighted ? pickedBagsCount : parseFloat(cleanDecimal(boxesInput)) || 0,
       unitsPerBox: pickedUnitsPerBox,
       total: computedTotal,
       receiveDate: receiveDate || todayStr(),
       expiryDate: expiryDate || undefined,
     };
+
     setItems((prev) => [newItem, ...prev]);
     setPicked(null);
     setUnitsInput("");
     setBoxesInput("");
+    setBagsInput("");
     setExpiryDate("");
     setError("");
   };
@@ -252,7 +268,6 @@ export default function StockReceiptPage({
     }, 900);
   };
 
-  // ✅ حفظ المنتج الجديد وإضافته لقائمة الفئات واختياره تلقائياً
   const handleSaveNewProduct = (newProduct: Product) => {
     const targetCategoryId = newProduct.categoryId || UNCATEGORIZED_ID;
     const updatedCategories = categories.map((cat) =>
@@ -263,8 +278,6 @@ export default function StockReceiptPage({
     onCategoriesChange(updatedCategories);
     saveCategories(updatedCategories, branchId);
     setShowAddProductModal(false);
-
-    // اختيار المنتج الجديد تلقائياً في الوصل
     pickProduct(newProduct, targetCategoryId);
   };
 
@@ -347,7 +360,6 @@ export default function StockReceiptPage({
               </button>
             </div>
 
-            {/* ✅ زر إضافة منتج جديد */}
             <button
               type="button"
               onClick={() => setShowAddProductModal(true)}
@@ -396,6 +408,7 @@ export default function StockReceiptPage({
             ) : (
               filteredProducts.map(({ product, categoryId }) => {
                 const hasVariants = (product.variants ?? []).length > 0;
+                const isW = Boolean(product.isWeighted);
                 return (
                   <button
                     key={product.id}
@@ -410,7 +423,11 @@ export default function StockReceiptPage({
                     <p className="text-[11px] font-bold text-ivory truncate">{product.name}</p>
                     <p className="text-[9px] text-muted-foreground mt-0.5 numeric">
                       المخزون: {product.stock}
-                      {product.unitsPerBox ? ` · ${product.unitsPerBox}/صندوق` : ""}
+                      {product.unitsPerBox
+                        ? isW
+                          ? ` · ${product.unitsPerBox} كغ/كيس`
+                          : ` · ${product.unitsPerBox}/صندوق`
+                        : ""}
                     </p>
                     {hasVariants && (
                       <p className="text-[9px] text-gold mt-0.5">
@@ -424,24 +441,27 @@ export default function StockReceiptPage({
           </div>
         </div>
 
-        {/* المتغيرات عند اختيار منتج له متغيرات */}
+        {/* المتغيرات */}
         {picked && (picked.product.variants ?? []).length > 0 && !picked.variant && (
           <div className="glass-card rounded-2xl border border-gold/25 p-3 space-y-2">
             <p className="text-[11px] font-semibold text-gold">اختر المتغير:</p>
             <div className="space-y-1.5">
-              {(picked.product.variants ?? []).map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => pickProduct(picked.product, picked.categoryId, v)}
-                  className="w-full flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2 text-right hover:border-gold/40"
-                >
-                  <span className="text-[11px] text-ivory truncate">{v.name}</span>
-                  <span className="text-[10px] text-muted-foreground numeric shrink-0">
-                    {v.stock} · {v.unitsPerBox ?? 0}/صندوق
-                  </span>
-                </button>
-              ))}
+              {(picked.product.variants ?? []).map((v) => {
+                const vIsW = Boolean(v.isWeighted ?? picked.product.isWeighted);
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => pickProduct(picked.product, picked.categoryId, v)}
+                    className="w-full flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2 text-right hover:border-gold/40"
+                  >
+                    <span className="text-[11px] text-ivory truncate">{v.name}</span>
+                    <span className="text-[10px] text-muted-foreground numeric shrink-0">
+                      {v.stock} · {v.unitsPerBox ?? 0}{vIsW ? " كغ/كيس" : "/صندوق"}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -492,16 +512,17 @@ export default function StockReceiptPage({
             </div>
 
             {pickedIsWeighted ? (
+              /* ✅ للمنتج الموزون: حقل عدد الأكياس */
               <div>
-                <label className="text-[10px] text-muted-foreground block mb-1">
-                  الوزن (كغ)
+                <label className="text-[10px] text-muted-foreground block mb-1 flex items-center gap-1">
+                  <Box size={11} /> عدد الأكياس
                 </label>
                 <input
                   type="text"
                   inputMode="decimal"
-                  value={unitsInput}
-                  onChange={(e) => setUnitsInput(cleanDecimal(e.target.value))}
-                  placeholder="0.000"
+                  value={bagsInput}
+                  onChange={(e) => setBagsInput(cleanDecimal(e.target.value))}
+                  placeholder="0"
                   className="w-full bg-white/5 border border-gold/30 rounded-lg px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/60"
                   dir="ltr"
                 />
@@ -547,6 +568,12 @@ export default function StockReceiptPage({
               </span>
             </div>
 
+            {pickedIsWeighted && pickedUnitsPerBox > 0 && (
+              <p className="text-[10px] text-muted-foreground">
+                الكيس يحتوي على {pickedUnitsPerBox} كغ ({pickedBagsCount} × {pickedUnitsPerBox} = {computedTotal.toFixed(3)} كغ)
+              </p>
+            )}
+
             {!pickedIsWeighted && pickedUnitsPerBox > 0 && (
               <p className="text-[10px] text-muted-foreground">
                 الصندوق يحتوي على {pickedUnitsPerBox} وحدة ({(parseFloat(cleanDecimal(boxesInput)) || 0)} × {pickedUnitsPerBox} + {parseFloat(cleanDecimal(unitsInput)) || 0})
@@ -579,7 +606,7 @@ export default function StockReceiptPage({
                     <p className="text-[11px] font-bold text-ivory truncate">{it.name}</p>
                     <p className="text-[10px] text-muted-foreground numeric mt-0.5">
                       {it.isWeighted
-                        ? `${it.total} كغ`
+                        ? `${it.boxes} كيس × ${it.unitsPerBox} كغ = ${it.total} كغ`
                         : `${it.boxes} صندوق × ${it.unitsPerBox} + ${it.units} = ${it.total} وحدة`}
                     </p>
                     <p className="text-[9px] text-muted-foreground numeric">
@@ -629,7 +656,6 @@ export default function StockReceiptPage({
         />
       )}
 
-      {/* ✅ نافذة إضافة منتج جديد */}
       {showAddProductModal && (
         <AddProductModal
           existingProducts={allProducts}
@@ -643,7 +669,7 @@ export default function StockReceiptPage({
 }
 
 // ============================================================
-// ✅ نافذة إضافة منتج جديد (بنفس تصميم QuickAddModal + وحدات الصندوق)
+// ✅ نافذة إضافة منتج جديد
 // ============================================================
 function AddProductModal({
   existingProducts,
@@ -682,6 +708,9 @@ function AddProductModal({
   const selectedCategory = categories.find((c) => c.id === categoryId);
   const selectedParent = existingProducts.find((p) => p.id === parentProductId);
 
+  // ✅ هل السياق الحالي "ميزان" (سواء منتج أو متغير)؟
+  const isWeightedContext = selectedParent ? isWeightedVariant : isWeightedProduct;
+
   const filteredProducts = useMemo(() => {
     if (!searchQuery.trim()) return existingProducts;
     const q = searchQuery.trim().toLowerCase();
@@ -708,7 +737,7 @@ function AddProductModal({
         stock: 0,
         stockAlert: 5,
         isWeighted: isWeightedVariant,
-        unitsPerBox: isWeightedVariant ? 0 : parseFloat(cleanDecimal(unitsPerBox)) || 0,
+        unitsPerBox: parseFloat(cleanDecimal(unitsPerBox)) || 0,
       };
       const updatedProduct: Product = {
         ...selectedParent,
@@ -726,7 +755,7 @@ function AddProductModal({
         stockAlert: 5,
         categoryId: categoryId || UNCATEGORIZED_ID,
         isWeighted: isWeightedProduct,
-        unitsPerBox: isWeightedProduct ? undefined : parseFloat(cleanDecimal(unitsPerBox)) || 0,
+        unitsPerBox: parseFloat(cleanDecimal(unitsPerBox)) || 0,
         variants: [],
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -849,16 +878,16 @@ function AddProductModal({
             </div>
           </div>
 
-          {/* ✅ حقل عدد وحدات الصندوق */}
+          {/* ✅ الاسم يتغير حسب حالة الميزان */}
           <div>
             <label className="text-xs text-muted-foreground mb-1 block">
-              عدد الوحدات في الصندوق
+              {isWeightedContext ? "كم 1كغ في الكيس" : "عدد الوحدات في الصندوق"}
             </label>
             <input
               type="number"
               value={unitsPerBox}
               onChange={(e) => setUnitsPerBox(cleanDecimal(e.target.value))}
-              placeholder="مثال: 25"
+              placeholder={isWeightedContext ? "مثال: 5 كغ" : "مثال: 25"}
               className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/50"
               dir="ltr"
             />
