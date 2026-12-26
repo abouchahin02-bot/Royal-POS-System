@@ -39,6 +39,7 @@ export default function DrawerToggle({ onClick }: DrawerToggleProps) {
   const topRef = useRef(top);
   topRef.current = top;
   const btnRef = useRef<HTMLButtonElement>(null);
+  const movedRef = useRef(false);
 
   const bridge = (window as unknown as { AndroidPrint?: AndroidPrintBridge }).AndroidPrint;
 
@@ -87,13 +88,8 @@ export default function DrawerToggle({ onClick }: DrawerToggleProps) {
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
 
-    e.preventDefault();
-    e.stopPropagation();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
+    // لا نستدعي preventDefault هنا حتى لا نمنع حدث click اللاحق
+    movedRef.current = false;
 
     const startY = e.clientY;
     const startTop = topRef.current;
@@ -106,9 +102,10 @@ export default function DrawerToggle({ onClick }: DrawerToggleProps) {
       const dy = ev.clientY - startY;
       if (!moved && Math.abs(dy) > 6) {
         moved = true;
+        movedRef.current = true;
       }
       if (moved) {
-        if (ev.cancelable) ev.preventDefault();
+        ev.preventDefault();
         ev.stopPropagation();
         const nextTop = clampTop(startTop + dy);
         topRef.current = nextTop;
@@ -120,7 +117,6 @@ export default function DrawerToggle({ onClick }: DrawerToggleProps) {
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("pointerup", handleUp);
       window.removeEventListener("pointercancel", handleUp);
-      window.removeEventListener("touchmove", handleTouchMove as EventListener);
 
       setDragging(false);
       bridge?.setHandleDragging?.(false);
@@ -128,21 +124,22 @@ export default function DrawerToggle({ onClick }: DrawerToggleProps) {
       if (moved) {
         persistTop(topRef.current);
         updateGestureExclusion();
-      } else {
-        onClick();
       }
     };
 
     const handleUp = () => finish();
 
-    const handleTouchMove = (ev: TouchEvent) => {
-      if (ev.cancelable) ev.preventDefault();
-    };
-
     window.addEventListener("pointermove", handleMove, { passive: false });
     window.addEventListener("pointerup", handleUp);
     window.addEventListener("pointercancel", handleUp);
-    window.addEventListener("touchmove", handleTouchMove, { passive: false });
+  };
+
+  const handleClick = () => {
+    if (movedRef.current) {
+      movedRef.current = false;
+      return;
+    }
+    onClick();
   };
 
   return (
@@ -150,6 +147,7 @@ export default function DrawerToggle({ onClick }: DrawerToggleProps) {
       ref={btnRef}
       type="button"
       onPointerDown={handlePointerDown}
+      onClick={handleClick}
       onContextMenu={(e) => e.preventDefault()}
       draggable={false}
       style={{
