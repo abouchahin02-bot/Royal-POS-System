@@ -524,7 +524,6 @@ export default function SalesView({
     if (e.key === "Enter" && searchTerm.trim()) handleBarcode(searchTerm.trim());
   };
 
-  // ===== التعديل الجديد لدالة الحفظ =====
   const handleQuickAddSave = (savedProduct: Product, saveToCatalog = true) => {
     const product = savedProduct.barcode === NO_BARCODE_LABEL ? { ...savedProduct, barcode: "" } : savedProduct;
 
@@ -628,35 +627,55 @@ export default function SalesView({
     setQuickAddBarcode(null);
   };
 
+  // ✅ تم إزالة إضافة خطوة التراجع (scanUndoStack و lastCartUndo) عند تأكيد الميزان
   const handleWeightedConfirm = (data: { qty: number; price: number; totalOverride?: number }) => {
     if (!weightedModal) return;
     const { product, target } = weightedModal;
-    const newItem: CartItem = { productId: product.productId, variantId: product.variantId, name: product.name, price: data.price, cost: product.cost, qty: data.qty, barcode: product.barcode, isWeighted: true, totalOverride: data.totalOverride };
+    const newItem: CartItem = {
+      productId: product.productId,
+      variantId: product.variantId,
+      name: product.name,
+      price: data.price,
+      cost: product.cost,
+      qty: data.qty,
+      barcode: product.barcode,
+      isWeighted: true,
+      totalOverride: data.totalOverride,
+    };
+
     if (target === "scan") {
       const key = newItem.variantId || newItem.productId;
       const existing = scanSessionItemsRef.current.find((item) => (item.variantId || item.productId) === key);
       const nonce = Date.now();
       const nextQty = existing ? roundQty(existing.qty + newItem.qty) : newItem.qty;
       const nextTotal = existing ? roundMoney(getCartItemTotal(existing) + getCartItemTotal(newItem)) : getCartItemTotal(newItem);
-      setScanUndoStack((prev) => [...prev, { key, productId: newItem.productId, variantId: newItem.variantId, name: newItem.name, prevQty: existing?.qty ?? 0, prevTotalOverride: existing?.totalOverride }]);
+
+      // ❌ لا نضيف إلى scanUndoStack هنا
+
       setScanSessionItems((previous) => {
         const existingItem = previous.find((item) => (item.variantId || item.productId) === key);
         const others = previous.filter((item) => (item.variantId || item.productId) !== key);
         if (!existingItem) return [newItem, ...others];
         const existingTotal = getCartItemTotal(existingItem), addedTotal = getCartItemTotal(newItem);
         const hasOverride = existingItem.totalOverride !== undefined || newItem.totalOverride !== undefined;
-        return [{ ...existingItem, price: newItem.price, qty: roundQty(existingItem.qty + newItem.qty), totalOverride: hasOverride ? roundMoney(existingTotal + addedTotal) : undefined }, ...others];
+        return [{
+          ...existingItem,
+          price: newItem.price,
+          qty: roundQty(existingItem.qty + newItem.qty),
+          totalOverride: hasOverride ? roundMoney(existingTotal + addedTotal) : undefined,
+        }, ...others];
       });
       setLastScannedKeyNonce({ key, nonce });
       setScanFlyout({ nonce, name: newItem.name, price: newItem.price, qty: nextQty, total: nextTotal, isWeighted: true });
       setScanSessionFeedback(`${newItem.name} — تمت إضافة ${roundQty(newItem.qty)} كغ`);
     } else {
-      const key = newItem.variantId || newItem.productId;
-      const existing = itemsRef.current.find((i) => (i.variantId || i.productId) === key);
-      setLastCartUndo({ productId: newItem.productId, variantId: newItem.variantId, name: newItem.name, prevQty: existing?.qty ?? 0, prevTotalOverride: existing?.totalOverride });
+      // ❌ لا نضع lastCartUndo هنا
       addItem(newItem);
     }
-    setWeightedModal(null); setSearchTerm(""); setShowSearchDropdown(false); setInlineScannerActive(false);
+    setWeightedModal(null);
+    setSearchTerm("");
+    setShowSearchDropdown(false);
+    setInlineScannerActive(false);
   };
 
   const handleMakePricePermanent = (item: CartItem, newPrice: number) => {
@@ -1112,16 +1131,31 @@ export default function SalesView({
         </div>
       )}
 
+      {/* ✅ جعل النافذة تظهر في الأعلى (items-start pt-4) */}
       {weightedModal && (
         <div className="relative z-[130]">
-          <WeightEntryModal productName={weightedModal.product.name} unitPrice={weightedModal.product.price} currency={settings.currency} onConfirm={handleWeightedConfirm} onClose={() => setWeightedModal(null)} />
+          <WeightEntryModal
+            productName={weightedModal.product.name}
+            unitPrice={weightedModal.product.price}
+            currency={settings.currency}
+            onConfirm={handleWeightedConfirm}
+            onClose={() => setWeightedModal(null)}
+          />
         </div>
       )}
       {confirmClearCartOpen && (
-        <ConfirmClearCartModal onConfirm={() => { clearCart(); setDiscount(0); setLastCartUndo(null); setConfirmClearCartOpen(false); }} onCancel={() => setConfirmClearCartOpen(false)} />
+        <ConfirmClearCartModal
+          onConfirm={() => { clearCart(); setDiscount(0); setLastCartUndo(null); setConfirmClearCartOpen(false); }}
+          onCancel={() => setConfirmClearCartOpen(false)}
+        />
       )}
       {paymentModalOpen && (
-        <PaymentModal total={finalTotal} currency={settings.currency} onConfirm={handlePaymentConfirm} onClose={() => setPaymentModalOpen(false)} />
+        <PaymentModal
+          total={finalTotal}
+          currency={settings.currency}
+          onConfirm={handlePaymentConfirm}
+          onClose={() => setPaymentModalOpen(false)}
+        />
       )}
     </div>
   );
@@ -1129,9 +1163,9 @@ export default function SalesView({
 
 function ConfirmClearCartModal({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void; }) {
   return (
-    <div className="fixed inset-0 z-[140] flex items-center justify-center p-4" dir="rtl">
+    <div className="fixed inset-0 z-[140] flex items-start justify-center p-4 pt-6" dir="rtl">
       <div className="absolute inset-0 bg-black/75" onClick={onCancel} />
-      <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 border border-red-500/25 text-center">
+      <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 border border-red-500/25 text-center animate-slide-up">
         <h3 className="text-base font-bold text-ivory mb-2">حذف الفاتورة الحالية</h3>
         <div className="mt-5 grid grid-cols-2 gap-2">
           <button type="button" onClick={onCancel} className="py-2.5 rounded-xl bg-white/5 border border-white/10 text-ivory text-xs font-bold">إلغاء</button>
@@ -1158,9 +1192,9 @@ function WeightEntryModal({ productName, unitPrice, currency, onConfirm, onClose
     else { const q = roundQty(qtyNum); if (q > 0) onConfirm({ qty: q, price: priceNum }); }
   };
   return (
-    <div className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center p-4" dir="rtl">
+    <div className="fixed inset-0 z-[130] flex items-start justify-center p-4 pt-4" dir="rtl">
       <div className="absolute inset-0 bg-black/75" onClick={onClose} />
-      <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-5">
+      <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-5 animate-slide-up">
         <div className="flex items-center justify-between mb-3">
           <div><p className="text-xs text-muted-foreground">إضافة مادة بالوزن / ميزان</p><h3 className="text-base font-bold gold-text">{productName}</h3></div>
           <button onClick={onClose} className="p-2 rounded-lg text-muted-foreground"><X size={18} /></button>
@@ -1250,9 +1284,9 @@ function PaymentModal({ total, currency, onConfirm, onClose }: { total: number; 
   const needsDebtor = remainingAmount > 0;
   const canConfirm = !needsDebtor || debtorName.trim().length >= 2;
   return (
-    <div className="fixed inset-0 z-[100] flex items-start justify-center p-4 pt-6 overflow-y-auto" dir="rtl">
+    <div className="fixed inset-0 z-[100] flex items-start justify-center p-4 pt-4 overflow-y-auto" dir="rtl">
       <div className="absolute inset-0 bg-black/75" onClick={onClose} />
-      <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-5">
+      <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-5 animate-slide-up">
         <div className="flex items-center justify-between mb-4">
           <div><p className="text-xs text-muted-foreground">إتمام البيع</p><h3 className="text-lg font-bold gold-text">اختر طريقة الدفع</h3></div>
           <button onClick={onClose} className="p-2 rounded-lg text-muted-foreground"><X size={18} /></button>
