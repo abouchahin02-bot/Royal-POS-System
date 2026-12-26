@@ -1,11 +1,12 @@
-import { useState } from "react";
-import { Check, ChevronDown, ScanBarcode, Trash2, X } from "lucide-react";
+import { useState, useMemo } from "react";
+import { Check, ChevronDown, ScanBarcode, Trash2, X, Search } from "lucide-react";
 import type { CatalogCategory, Product, ProductVariant } from "../types";
 import { generateId } from "../services/localDB";
 import CameraScanner from "./CameraScanner";
 import ImagePicker from "./ImagePicker";
 
 type ScanTarget = "product" | "new-variant" | number | null;
+type AddMode = "new-product" | "new-variant";
 
 function toLatinDigits(value: string): string {
   return value
@@ -88,6 +89,7 @@ interface ProductFormModalProps {
   onDelete?: (productId: string) => void;
   onClose: () => void;
   currency: string;
+  existingProducts?: Product[];
 }
 
 export default function ProductFormModal({
@@ -97,7 +99,13 @@ export default function ProductFormModal({
   onDelete,
   onClose,
   currency,
+  existingProducts = [],
 }: ProductFormModalProps) {
+  const [mode, setMode] = useState<AddMode>(
+    product && (product.variants ?? []).length > 0 ? "new-variant" : "new-product",
+  );
+
+  // حقول المنتج الجديد / تعديل منتج
   const [name, setName] = useState(product?.name || "");
   const [barcode, setBarcode] = useState(product?.barcode ? toLatinDigits(product.barcode) : "");
   const [price, setPrice] = useState(product ? numStr(product.price) : "");
@@ -105,25 +113,23 @@ export default function ProductFormModal({
   const [stock, setStock] = useState(product ? numStr(product.stock) : "");
   const [stockAlert, setStockAlert] = useState(product ? numStr(product.stockAlert) : "");
   const [expiryDate, setExpiryDate] = useState(product?.expiryDate || "");
-  const [isWeighted, setIsWeighted] = useState(Boolean(product?.isWeighted));
-  const [unitsPerBox, setUnitsPerBox] = useState(
-    product?.unitsPerBox ? numStr(product.unitsPerBox) : "",
-  );
+  const [isWeightedProduct, setIsWeightedProduct] = useState(Boolean(product?.isWeighted));
+  const [unitsPerBox, setUnitsPerBox] = useState(product?.unitsPerBox ? numStr(product.unitsPerBox) : "");
   const [categoryId, setCategoryId] = useState(product?.categoryId || categories[0]?.id || "");
   const [imageUrl, setImageUrl] = useState<string | undefined>(product?.imageUrl);
   const [variants, setVariants] = useState<ProductVariant[]>(product?.variants ?? []);
-  const [hasVariantsMode, setHasVariantsMode] = useState((product?.variants ?? []).length > 0);
 
-  const [vName, setVName] = useState("");
-  const [vBarcode, setVBarcode] = useState("");
-  const [vImageUrl, setVImageUrl] = useState<string | undefined>();
-  const [vPrice, setVPrice] = useState("");
-  const [vCost, setVCost] = useState("");
-  const [vStock, setVStock] = useState("");
-  const [vStockAlert, setVStockAlert] = useState("");
-  const [vExpiry, setVExpiry] = useState("");
-  const [vWeighted, setVWeighted] = useState(false);
-  const [vUnitsPerBox, setVUnitsPerBox] = useState("");
+  // حقول المتغير الجديد
+  const [parentProductId, setParentProductId] = useState<string>(product?.id || "");
+  const [variantName, setVariantName] = useState("");
+  const [variantBarcode, setVariantBarcode] = useState("");
+  const [variantPrice, setVariantPrice] = useState("");
+  const [variantCost, setVariantCost] = useState("");
+  const [variantStock, setVariantStock] = useState("");
+  const [variantStockAlert, setVariantStockAlert] = useState("");
+  const [variantExpiry, setVariantExpiry] = useState("");
+  const [isWeightedVariant, setIsWeightedVariant] = useState(false);
+  const [variantUnitsPerBox, setVariantUnitsPerBox] = useState("");
 
   const [scannerTarget, setScannerTarget] = useState<ScanTarget>(null);
 
@@ -132,81 +138,68 @@ export default function ProductFormModal({
     if (scannerTarget === "product") {
       setBarcode(latin);
     } else if (scannerTarget === "new-variant") {
-      setVBarcode(latin);
+      setVariantBarcode(latin);
     } else if (typeof scannerTarget === "number") {
       setVariants((prev) => prev.map((v, i) => (i === scannerTarget ? { ...v, barcode: latin } : v)));
     }
     setScannerTarget(null);
   };
 
-  const buildVariant = (): ProductVariant => ({
-    id: generateId(),
-    name: vName.trim(),
-    barcode: toLatinDigits(vBarcode).trim() || undefined,
-    imageUrl: vImageUrl,
-    price: parseFloat(cleanNumber(vPrice)) || 0,
-    cost: parseFloat(cleanNumber(vCost)) || 0,
-    stock: parseFloat(cleanNumber(vStock)) || 0,
-    stockAlert: parseFloat(cleanNumber(vStockAlert)) || 5,
-    expiryDate: validDate(vExpiry),
-    isWeighted: vWeighted,
-    unitsPerBox: parseFloat(cleanNumber(vUnitsPerBox)) || 0,
-  });
-
-  const resetVariantForm = () => {
-    setVName("");
-    setVBarcode("");
-    setVImageUrl(undefined);
-    setVPrice("");
-    setVCost("");
-    setVStock("");
-    setVStockAlert("");
-    setVExpiry("");
-    setVWeighted(false);
-    setVUnitsPerBox("");
-  };
-
-  const addVariant = () => {
-    if (!vName.trim()) return;
-    setVariants((prev) => [...prev, buildVariant()]);
-    resetVariantForm();
-  };
-
   const canSave =
-    name.trim().length > 0 &&
-    (hasVariantsMode ? variants.length > 0 || vName.trim().length > 0 : cleanNumber(price).trim().length > 0);
+    mode === "new-product"
+      ? name.trim().length > 0 && cleanNumber(price).trim().length > 0
+      : parentProductId !== "" && variantName.trim().length > 0 && cleanNumber(variantPrice).trim().length > 0;
 
   const handleSave = () => {
     if (!canSave) return;
-    const finalVariants: ProductVariant[] = hasVariantsMode
-      ? [...variants, ...(vName.trim() ? [buildVariant()] : [])].map((v) => ({
-          ...v,
-          expiryDate: validDate(v.expiryDate),
-        }))
-      : [];
-    const prices = finalVariants.map((v) => v.price);
 
-    onSave({
-      id: product?.id || generateId(),
-      name: name.trim(),
-      barcode: hasVariantsMode ? undefined : toLatinDigits(barcode).trim() || undefined,
-      price: hasVariantsMode ? (prices.length > 0 ? Math.min(...prices) : 0) : parseFloat(cleanNumber(price)) || 0,
-      cost: hasVariantsMode ? (finalVariants[0]?.cost ?? 0) : parseFloat(cleanNumber(cost)) || 0,
-      stock: hasVariantsMode ? finalVariants.reduce((sum, v) => sum + v.stock, 0) : parseFloat(cleanNumber(stock)) || 0,
-      stockAlert: parseFloat(cleanNumber(stockAlert)) || 5,
-      expiryDate: hasVariantsMode ? undefined : validDate(expiryDate),
-      isWeighted: hasVariantsMode ? finalVariants.some((v) => v.isWeighted) : isWeighted,
-      categoryId,
-      imageUrl: hasVariantsMode ? undefined : imageUrl,
-      variants: finalVariants,
-      createdAt: product?.createdAt || Date.now(),
-      updatedAt: Date.now(),
-      unitsPerBox: hasVariantsMode
-        ? undefined
-        : isWeighted
-          ? undefined
-          : parseFloat(cleanNumber(unitsPerBox)) || 0,
-    });
+    if (mode === "new-product") {
+      onSave({
+        id: product?.id || generateId(),
+        name: name.trim(),
+        barcode: toLatinDigits(barcode).trim() || undefined,
+        price: parseFloat(cleanNumber(price)) || 0,
+        cost: parseFloat(cleanNumber(cost)) || 0,
+        stock: parseFloat(cleanNumber(stock)) || 0,
+        stockAlert: parseFloat(cleanNumber(stockAlert)) || 5,
+        expiryDate: validDate(expiryDate),
+        isWeighted: isWeightedProduct,
+        categoryId,
+        imageUrl,
+        variants: variants, // الحفاظ على المتغيرات إن وجدت عند التعديل
+        createdAt: product?.createdAt || Date.now(),
+        updatedAt: Date.now(),
+        unitsPerBox: isWeightedProduct ? undefined : parseFloat(cleanNumber(unitsPerBox)) || 0,
+      });
+    } else {
+      // وضع "متغير جديد": إضافة المتغير فقط إلى المنتج الأب المختار
+      const parentProduct =
+        existingProducts.find((p) => p.id === parentProductId) ||
+        (product && product.id === parentProductId ? product : undefined);
+
+      if (!parentProduct) return;
+
+      const newVariant: ProductVariant = {
+        id: generateId(),
+        name: variantName.trim(),
+        barcode: toLatinDigits(variantBarcode).trim() || undefined,
+        price: parseFloat(cleanNumber(variantPrice)) || 0,
+        cost: parseFloat(cleanNumber(variantCost)) || 0,
+        stock: parseFloat(cleanNumber(variantStock)) || 0,
+        stockAlert: parseFloat(cleanNumber(variantStockAlert)) || 5,
+        expiryDate: validDate(variantExpiry),
+        isWeighted: isWeightedVariant,
+        unitsPerBox: parseFloat(cleanNumber(variantUnitsPerBox)) || 0,
+      };
+
+      const updatedProduct: Product = {
+        ...parentProduct,
+        variants: [...(parentProduct.variants || []), newVariant],
+        updatedAt: Date.now(),
+      };
+
+      onSave(updatedProduct);
+    }
   };
 
   return (
@@ -214,12 +207,14 @@ export default function ProductFormModal({
       <div className="fixed inset-0 z-[80] flex items-end justify-center animate-fade-in sm:items-center">
         <div className="absolute inset-0 bg-black/70" onClick={onClose} />
         <div className="relative max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-2xl glass-card-strong animate-slide-up sm:rounded-2xl">
+          
+          {/* الهيدر */}
           <div
             dir="ltr"
             className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-gold/20 px-4 py-3 glass-card-strong"
           >
             <div className="flex items-center gap-2">
-              {product && onDelete && (
+              {product && onDelete && mode === "new-product" && (
                 <button
                   type="button"
                   onClick={() => onDelete(product.id)}
@@ -241,199 +236,152 @@ export default function ProductFormModal({
             </div>
 
             <div dir="rtl" className="flex items-center gap-2.5">
-              <h3 className="text-base font-bold gold-text">{product ? "تعديل المادة" : "إضافة مادة"}</h3>
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={!canSave}
-                title="حفظ المادة"
-                className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-emerald-500 disabled:opacity-40"
-              >
-                <Check size={14} />
-                حفظ
-              </button>
+              <h3 className="text-base font-bold gold-text">
+                {mode === "new-product" ? "إضافة منتج جديد" : "إضافة متغير جديد"}
+              </h3>
             </div>
           </div>
 
           <div className="space-y-4 p-5">
-            <div className="flex items-start gap-3">
-              {!hasVariantsMode && <ImagePicker value={imageUrl} onChange={setImageUrl} />}
-              <div className="flex-1">
-                <Field label="اسم المادة" value={name} onChange={setName} autoFocus />
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs text-muted-foreground">الفئة</label>
-              <select
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-                className="w-full rounded-lg border border-gold/20 bg-white/5 px-3 py-2.5 text-sm text-ivory focus:border-gold/50 focus:outline-none"
+            
+            {/* الأزرار العلوية للتبديل */}
+            <div className="flex rounded-lg border border-gold/30 p-1 bg-black/40">
+              <button
+                type="button"
+                onClick={() => setMode("new-product")}
+                className={`flex-1 rounded-md py-2 text-xs font-bold transition ${
+                  mode === "new-product"
+                    ? "bg-gradient-to-r from-amber-500 to-yellow-600 text-black shadow"
+                    : "text-muted-foreground hover:text-ivory"
+                }`}
               >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id} className="bg-black text-ivory">
-                    {c.icon} {c.name}
-                  </option>
-                ))}
-              </select>
+                منتج جديد
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode("new-variant")}
+                className={`flex-1 rounded-md py-2 text-xs font-bold transition ${
+                  mode === "new-variant"
+                    ? "bg-gradient-to-r from-amber-500 to-yellow-600 text-black shadow"
+                    : "text-muted-foreground hover:text-ivory"
+                }`}
+              >
+                متغير جديد
+              </button>
             </div>
 
-            <div className="flex flex-wrap gap-4">
-              <label className="flex items-center gap-2 text-xs text-ivory">
-                <input
-                  type="checkbox"
-                  checked={hasVariantsMode}
-                  onChange={(e) => setHasVariantsMode(e.target.checked)}
-                  className="h-4 w-4 accent-[#d4af37]"
-                />
-                هذه المادة لها متغيرات
-              </label>
-
-              {!hasVariantsMode && (
-                <label className="flex items-center gap-2 text-xs text-ivory">
-                  <input
-                    type="checkbox"
-                    checked={isWeighted}
-                    onChange={(e) => setIsWeighted(e.target.checked)}
-                    className="h-4 w-4 accent-[#d4af37]"
-                  />
-                  مادة بالوزن / ميزان (كسر)
-                </label>
-              )}
-            </div>
-
-            {!hasVariantsMode && variants.length > 0 && (
-              <p className="text-[10px] text-amber-400">سيتم حذف المتغيرات الحالية عند حفظ المادة بهذه الصورة.</p>
-            )}
-
-            {!hasVariantsMode && (
+            {/* ================= واجهة منتج جديد ================= */}
+            {mode === "new-product" && (
               <>
-                <div className="grid grid-cols-2 gap-3">
-                  <Field
-                    label={isWeighted ? "سعر الكيلو / الوحدة" : "سعر البيع"}
-                    value={price}
-                    onChange={setPrice}
-                    type="number"
-                    placeholder="0.00"
-                  />
-                  <Field label="التكلفة" value={cost} onChange={setCost} type="number" placeholder="0.00" />
-                </div>
-                <ProfitSummary priceRaw={price} costRaw={cost} currency={currency} />
                 <BarcodeField
-                  label="باركود المادة"
+                  label="الباركود"
                   value={barcode}
                   onChange={setBarcode}
                   onScan={() => setScannerTarget("product")}
                 />
+                <Field label="اسم المنتج" value={name} onChange={setName} autoFocus />
+
                 <div className="grid grid-cols-2 gap-3">
-                  <Field
-                    label={isWeighted ? "المخزون (كغ / كسر)" : "المخزون"}
-                    value={stock}
-                    onChange={setStock}
-                    type="number"
-                    placeholder={isWeighted ? "0.000" : "0"}
-                  />
-                  <Field
-                    label="تنبيه المخزون"
-                    value={stockAlert}
-                    onChange={setStockAlert}
-                    type="number"
-                    placeholder="5"
-                  />
+                  <Field label="التكلفة" value={cost} onChange={setCost} type="number" placeholder="0.00" />
+                  <Field label="سعر البيع" value={price} onChange={setPrice} type="number" placeholder="0.00" />
                 </div>
-                {!isWeighted && (
-                  <Field
-                    label="عدد الوحدات في الصندوق"
-                    value={unitsPerBox}
-                    onChange={setUnitsPerBox}
-                    type="number"
-                    placeholder="مثال: 25"
+                <ProfitSummary priceRaw={price} costRaw={cost} currency={currency} />
+
+                <div>
+                  <label className="mb-1 block text-xs text-muted-foreground">الفئة (اختياري)</label>
+                  <select
+                    value={categoryId}
+                    onChange={(e) => setCategoryId(e.target.value)}
+                    className="w-full rounded-lg border border-gold/20 bg-white/5 px-3 py-2.5 text-sm text-ivory focus:border-gold/50 focus:outline-none"
+                  >
+                    <option value="">منتجات غير مصنفة</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id} className="bg-black text-ivory">
+                        {c.icon} {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="المخزون" value={stock} onChange={setStock} type="number" placeholder="0" />
+                  <Field label="تنبيه المخزون" value={stockAlert} onChange={setStockAlert} type="number" placeholder="5" />
+                </div>
+
+                <Field label="نهاية الصلاحية (اختياري)" value={expiryDate} onChange={setExpiryDate} type="date" />
+
+                <label className="flex items-center gap-2 text-xs text-ivory pt-2 border-t border-gold/10">
+                  <input
+                    type="checkbox"
+                    checked={isWeightedProduct}
+                    onChange={(e) => setIsWeightedProduct(e.target.checked)}
+                    className="h-4 w-4 accent-[#d4af37]"
                   />
-                )}
-                <Field label="نهاية الصلاحية" value={expiryDate} onChange={setExpiryDate} type="date" />
+                  منتج بالميزان (بالوزن)
+                </label>
               </>
             )}
 
-            {hasVariantsMode && (
-              <div>
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-xs text-muted-foreground">
-                    المتغيرات ({toLatinDigits(String(variants.length))})
-                  </span>
+            {/* ================= واجهة متغير جديد ================= */}
+            {mode === "new-variant" && (
+              <>
+                {/* حقل البحث والاختيار للمنتج المسجل */}
+                <div>
+                  <label className="mb-1 block text-xs text-muted-foreground">المنتج المسجل (الأب)</label>
+                  <SearchableProductSelect
+                    products={existingProducts}
+                    value={parentProductId}
+                    onChange={(id) => setParentProductId(id)}
+                    placeholder="ابحث عن منتج مسجل..."
+                  />
                 </div>
 
-                {variants.map((v, i) => (
-                  <VariantRow
-                    key={v.id}
-                    variant={v}
-                    currency={currency}
-                    onChange={(next) => setVariants((prev) => prev.map((vv, j) => (j === i ? next : vv)))}
-                    onRemove={() => setVariants((prev) => prev.filter((_, j) => j !== i))}
-                    onScan={() => setScannerTarget(i)}
-                  />
-                ))}
+                <BarcodeField
+                  label="باركود المتغير"
+                  value={variantBarcode}
+                  onChange={setVariantBarcode}
+                  onScan={() => setScannerTarget("new-variant")}
+                  placeholder="امسح أو أدخل الباركود..."
+                />
 
-                <div className="mt-2 space-y-2 rounded-lg border border-gold/15 p-3 glass-card">
-                  <p className="text-xs font-semibold text-gold">متغير جديد</p>
-                  <div className="flex items-center gap-3">
-                    <ImagePicker value={vImageUrl} onChange={setVImageUrl} size="sm" />
-                    <div className="flex-1">
-                      <Field label="اسم المتغير" value={vName} onChange={setVName} />
-                    </div>
-                  </div>
-                  <BarcodeField
-                    label="باركود المتغير"
-                    value={vBarcode}
-                    onChange={setVBarcode}
-                    onScan={() => setScannerTarget("new-variant")}
-                    compact
-                    placeholder="اختياري"
-                  />
-                  <div className="grid grid-cols-3 gap-2">
-                    <Field label="السعر" value={vPrice} onChange={setVPrice} type="number" placeholder="0.00" />
-                    <Field label="التكلفة" value={vCost} onChange={setVCost} type="number" placeholder="0.00" />
-                    <Field label="المخزون" value={vStock} onChange={setVStock} type="number" placeholder="0" />
-                  </div>
-                  <ProfitSummary priceRaw={vPrice} costRaw={vCost} currency={currency} compact />
-                  <label className="flex items-center gap-2 text-[11px] text-ivory">
-                    <input
-                      type="checkbox"
-                      checked={vWeighted}
-                      onChange={(e) => setVWeighted(e.target.checked)}
-                      className="h-3.5 w-3.5 accent-[#d4af37]"
-                    />
-                    متغير بالوزن / ميزان (كسر)
-                  </label>
-                  {!vWeighted && (
-                    <Field
-                      label="عدد الوحدات في الصندوق"
-                      value={vUnitsPerBox}
-                      onChange={setVUnitsPerBox}
-                      type="number"
-                      placeholder="مثال: 25"
-                    />
-                  )}
-                  <div className="grid grid-cols-2 gap-2">
-                    <Field
-                      label="تنبيه المخزون"
-                      value={vStockAlert}
-                      onChange={setVStockAlert}
-                      type="number"
-                      placeholder="5"
-                    />
-                    <Field label="نهاية الصلاحية" value={vExpiry} onChange={setVExpiry} type="date" />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={addVariant}
-                    disabled={!vName.trim()}
-                    className="w-full rounded-lg border border-gold/20 bg-gold/10 py-2 text-xs font-medium text-gold disabled:opacity-40"
-                  >
-                    إضافة المتغير
-                  </button>
+                {/* إطار اسم المتغير مباشرة تحت الباركود */}
+                <Field label="اسم المتغير" value={variantName} onChange={setVariantName} autoFocus />
+
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="التكلفة" value={variantCost} onChange={setVariantCost} type="number" placeholder="0.00" />
+                  <Field label="سعر البيع" value={variantPrice} onChange={setVariantPrice} type="number" placeholder="0.00" />
                 </div>
-              </div>
+                <ProfitSummary priceRaw={variantPrice} costRaw={variantCost} currency={currency} />
+
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="المخزون" value={variantStock} onChange={setVariantStock} type="number" placeholder="0" />
+                  <Field label="تنبيه المخزون" value={variantStockAlert} onChange={setVariantStockAlert} type="number" placeholder="5" />
+                </div>
+
+                <Field label="نهاية الصلاحية (اختياري)" value={variantExpiry} onChange={setVariantExpiry} type="date" />
+
+                <label className="flex items-center gap-2 text-xs text-ivory pt-2 border-t border-gold/10">
+                  <input
+                    type="checkbox"
+                    checked={isWeightedVariant}
+                    onChange={(e) => setIsWeightedVariant(e.target.checked)}
+                    className="h-4 w-4 accent-[#d4af37]"
+                  />
+                  متغير بالميزان (بالوزن)
+                </label>
+              </>
             )}
+
+            {/* زر الحفظ والإضافة */}
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={!canSave}
+              className="w-full mt-4 rounded-lg bg-gradient-to-r from-amber-500 to-yellow-600 py-3 text-sm font-bold text-black shadow-lg transition hover:brightness-110 disabled:opacity-40"
+            >
+              + حفظ وإضافة للسلة
+            </button>
+
           </div>
         </div>
       </div>
@@ -442,10 +390,102 @@ export default function ProductFormModal({
         <CameraScanner
           onDetected={handleScanDetected}
           onClose={() => setScannerTarget(null)}
-          label={scannerTarget === "product" ? "مسح باركود المادة" : "مسح باركود المتغير"}
+          label={scannerTarget === "product" ? "مسح باركود المنتج" : "مسح باركود المتغير"}
         />
       )}
     </>
+  );
+}
+
+// ============== المكونات الفرعية ==============
+
+function SearchableProductSelect({
+  products,
+  value,
+  onChange,
+  placeholder = "ابحث عن منتج...",
+}: {
+  products: Product[];
+  value: string;
+  onChange: (id: string) => void;
+  placeholder?: string;
+}) {
+  const [query, setQuery] = useState("");
+  const [isOpen, setIsOpen] = useState(false);
+
+  const filteredProducts = useMemo(() => {
+    if (!query.trim()) return products;
+    const q = query.trim().toLowerCase();
+    return products.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        (p.barcode && p.barcode.toLowerCase().includes(q))
+    );
+  }, [products, query]);
+
+  const selectedProduct = products.find((p) => p.id === value);
+
+  return (
+    <div className="relative">
+      <div className="relative">
+        <input
+          type="text"
+          value={isOpen ? query : selectedProduct ? selectedProduct.name : query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setIsOpen(true);
+            if (e.target.value === "") onChange("");
+          }}
+          onFocus={() => {
+            setIsOpen(true);
+            if (selectedProduct) setQuery("");
+          }}
+          onBlur={() => {
+            setTimeout(() => setIsOpen(false), 150);
+          }}
+          placeholder={placeholder}
+          className="w-full rounded-lg border border-gold/20 bg-white/5 px-3 py-2.5 pl-9 text-sm text-ivory placeholder:text-muted-foreground/50 focus:border-gold/50 focus:outline-none"
+          dir="rtl"
+        />
+        <ChevronDown
+          size={16}
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gold"
+        />
+      </div>
+
+      {isOpen && (
+        <div className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border border-gold/30 bg-black/90 shadow-lg backdrop-blur-sm">
+          {filteredProducts.length > 0 ? (
+            filteredProducts.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onChange(p.id);
+                  setQuery(p.name);
+                  setIsOpen(false);
+                }}
+                className={`flex w-full items-center justify-between px-3 py-2 text-right text-xs transition hover:bg-gold/15 ${
+                  value === p.id ? "bg-gold/10 text-gold" : "text-ivory"
+                }`}
+              >
+                <span className="truncate">{p.name}</span>
+                {p.barcode && (
+                  <span className="numeric ml-2 text-[10px] text-muted-foreground" dir="ltr">
+                    {p.barcode}
+                  </span>
+                )}
+              </button>
+            ))
+          ) : (
+            <div className="px-3 py-2 text-center text-xs text-muted-foreground">
+              لا توجد نتائج مطابقة
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
