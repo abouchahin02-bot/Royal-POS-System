@@ -139,15 +139,15 @@ export default function QuickAddModal({
           </button>
         </div>
 
-        {/* الأزرار العلوية للتبديل */}
-        <div className="flex rounded-lg border border-gold/30 p-1 bg-black/40 mb-4">
+        {/* الأزرار العلوية للتبديل - تم توحيد لونها مع أزرار التطبيق */}
+        <div className="flex rounded-xl border border-gold/25 p-1 bg-black/40 mb-4">
           <button
             type="button"
             onClick={() => setMode("new-product")}
-            className={`flex-1 rounded-md py-2 text-xs font-bold transition ${
+            className={`flex-1 rounded-lg py-2 text-xs font-bold transition-all ${
               mode === "new-product"
-                ? "bg-gradient-to-r from-amber-500 to-yellow-600 text-black shadow"
-                : "text-muted-foreground hover:text-ivory"
+                ? "gold-gradient text-black shadow-md"
+                : "bg-transparent text-muted-foreground hover:text-gold"
             }`}
           >
             منتج جديد
@@ -155,10 +155,10 @@ export default function QuickAddModal({
           <button
             type="button"
             onClick={() => setMode("new-variant")}
-            className={`flex-1 rounded-md py-2 text-xs font-bold transition ${
+            className={`flex-1 rounded-lg py-2 text-xs font-bold transition-all ${
               mode === "new-variant"
-                ? "bg-gradient-to-r from-amber-500 to-yellow-600 text-black shadow"
-                : "text-muted-foreground hover:text-ivory"
+                ? "gold-gradient text-black shadow-md"
+                : "bg-transparent text-muted-foreground hover:text-gold"
             }`}
           >
             متغير جديد
