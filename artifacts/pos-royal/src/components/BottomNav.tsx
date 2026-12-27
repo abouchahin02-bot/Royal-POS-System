@@ -48,7 +48,7 @@ export default function BottomNav({
   scannerOpen = false,
 }: BottomNavProps) {
   const { settings } = useSettings();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [stats, setStats] = useState<ScanSessionStats>(() => getScanStats());
 
   useEffect(() => {
@@ -63,7 +63,6 @@ export default function BottomNav({
 
   const handleCenterPress = () => {
     if (!isSalesView) {
-      // في أي صفحة غير المبيعات: زر السلة ينتقل إلى صفحة المبيعات
       onNavigate("sales");
       return;
     }
@@ -114,11 +113,12 @@ export default function BottomNav({
           ? "calc(env(safe-area-inset-bottom, 0px) + 8px)"
           : "env(safe-area-inset-bottom, 0px)",
       }}
+      dir={language === "ar" ? "rtl" : "ltr"}
     >
       <div className="relative flex items-center justify-around h-16 max-w-lg mx-auto px-2">
         {LEFT_ITEMS.map(renderItem)}
 
-        {/* ── الزر المركزي: سلة إذا كنا خارج المبيعات / ماسح إذا كنا داخل المبيعات ── */}
+        {/* الزر المركزي */}
         <div
           className="relative flex items-center justify-center flex-1 min-w-0 h-14 z-30 transition-[margin] duration-300"
           style={{ marginTop: scannerOpen ? "0px" : "-20px" }}
@@ -141,7 +141,6 @@ export default function BottomNav({
               height: "56px",
             }}
           >
-            {/* إذا كنا خارج صفحة المبيعات: رمز السلة */}
             {!isSalesView ? (
               <ShoppingBag
                 size={Math.round(24 * scale)}
