@@ -1,3 +1,4 @@
+import { useLanguage } from "../lib/language";
 import { useId, useState, type FormEvent } from "react";
 import {
   Check,
@@ -32,7 +33,7 @@ export function BranchSelector({
   const confirmPasswordId = useId();
 
   const [step, setStep] = useState<Step>("language");
-  const [language, setLanguage] = useState<Language>("ar");
+  const { language, setLanguage } = useLanguage();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
