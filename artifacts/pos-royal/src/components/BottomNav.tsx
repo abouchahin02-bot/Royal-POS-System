@@ -9,6 +9,7 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
+import { useLanguage } from "../lib/language";
 import {
   getScanStats,
   invokeScanCommit,
@@ -27,15 +28,16 @@ interface BottomNavProps {
 }
 
 type NavIcon = typeof Package;
+type NavItem = { id: ActiveView; ar: string; en: string; icon: NavIcon };
 
-const LEFT_ITEMS: { id: ActiveView; label: string; icon: NavIcon }[] = [
-  { id: "products", label: "المواد", icon: Package },
-  { id: "receipts", label: "الفواتير", icon: Receipt },
+const LEFT_ITEMS: NavItem[] = [
+  { id: "products", ar: "المواد", en: "Items", icon: Package },
+  { id: "receipts", ar: "الفواتير", en: "Receipts", icon: Receipt },
 ];
 
-const RIGHT_ITEMS: { id: ActiveView; label: string; icon: NavIcon }[] = [
-  { id: "reports", label: "التقارير", icon: BarChart3 },
-  { id: "more", label: "المزيد", icon: MoreHorizontal },
+const RIGHT_ITEMS: NavItem[] = [
+  { id: "reports", ar: "التقارير", en: "Reports", icon: BarChart3 },
+  { id: "more", ar: "المزيد", en: "More", icon: MoreHorizontal },
 ];
 
 export default function BottomNav({
@@ -46,6 +48,7 @@ export default function BottomNav({
   scannerOpen = false,
 }: BottomNavProps) {
   const { settings } = useSettings();
+  const { t } = useLanguage();
   const [stats, setStats] = useState<ScanSessionStats>(() => getScanStats());
 
   useEffect(() => {
@@ -73,7 +76,30 @@ export default function BottomNav({
     }
   };
 
-  const countLabel = stats.count > 0 ? `${stats.count} عنصر` : "لا عناصر";
+  const countLabel =
+    stats.count > 0
+      ? t(`${stats.count} عنصر`, `${stats.count} ${stats.count === 1 ? "item" : "items"}`)
+      : t("لا عناصر", "No items");
+
+  const renderItem = (item: NavItem) => {
+    const isActive = activeView === item.id;
+    const Icon = item.icon;
+    return (
+      <button
+        key={item.id}
+        onClick={() => onNavigate(item.id)}
+        className={`flex flex-col items-center justify-center gap-0.5 flex-1 py-2 rounded-xl transition-all duration-200 ${
+          isActive ? "text-gold" : "text-muted-foreground hover:text-ivory"
+        } ${scannerOpen ? "opacity-0 pointer-events-none" : ""}`}
+      >
+        <Icon size={Math.round(20 * scale)} strokeWidth={isActive ? 2.5 : 1.5} />
+        <span className="font-medium" style={{ fontSize: px(10) }}>
+          {t(item.ar, item.en)}
+        </span>
+        {isActive && <div className="w-1 h-1 rounded-full bg-gold mt-0.5" />}
+      </button>
+    );
+  };
 
   return (
     <nav
@@ -90,25 +116,7 @@ export default function BottomNav({
       }}
     >
       <div className="relative flex items-center justify-around h-16 max-w-lg mx-auto px-2">
-        {LEFT_ITEMS.map((item) => {
-          const isActive = activeView === item.id;
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.id}
-              onClick={() => onNavigate(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 flex-1 py-2 rounded-xl transition-all duration-200 ${
-                isActive ? "text-gold" : "text-muted-foreground hover:text-ivory"
-              } ${scannerOpen ? "opacity-0 pointer-events-none" : ""}`}
-            >
-              <Icon size={Math.round(20 * scale)} strokeWidth={isActive ? 2.5 : 1.5} />
-              <span className="font-medium" style={{ fontSize: px(10) }}>
-                {item.label}
-              </span>
-              {isActive && <div className="w-1 h-1 rounded-full bg-gold mt-0.5" />}
-            </button>
-          );
-        })}
+        {LEFT_ITEMS.map(renderItem)}
 
         {/* ── الزر المركزي: سلة إذا كنا خارج المبيعات / ماسح إذا كنا داخل المبيعات ── */}
         <div
@@ -121,10 +129,10 @@ export default function BottomNav({
             data-testid="button-open-scanner"
             aria-label={
               !isSalesView
-                ? "الانتقال إلى صفحة المبيعات"
+                ? t("الانتقال إلى صفحة المبيعات", "Go to sales")
                 : scannerOpen
-                  ? "العودة إلى السلة"
-                  : "فتح ماسح الباركود"
+                  ? t("العودة إلى السلة", "Back to cart")
+                  : t("فتح ماسح الباركود", "Open barcode scanner")
             }
             className="gold-gradient pointer-events-auto absolute top-0 left-1/2 -translate-x-1/2 flex items-center justify-center overflow-hidden rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-95"
             style={{
@@ -180,30 +188,12 @@ export default function BottomNav({
               className="absolute top-[60px] font-medium text-gold whitespace-nowrap"
               style={{ fontSize: px(10) }}
             >
-              {isSalesView ? "مسح" : "السلة"}
+              {isSalesView ? t("مسح", "Scan") : t("السلة", "Cart")}
             </span>
           )}
         </div>
 
-        {RIGHT_ITEMS.map((item) => {
-          const isActive = activeView === item.id;
-          const Icon = item.icon;
-          return (
-            <button
-              key={item.id}
-              onClick={() => onNavigate(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 flex-1 py-2 rounded-xl transition-all duration-200 ${
-                isActive ? "text-gold" : "text-muted-foreground hover:text-ivory"
-              } ${scannerOpen ? "opacity-0 pointer-events-none" : ""}`}
-            >
-              <Icon size={Math.round(20 * scale)} strokeWidth={isActive ? 2.5 : 1.5} />
-              <span className="font-medium" style={{ fontSize: px(10) }}>
-                {item.label}
-              </span>
-              {isActive && <div className="w-1 h-1 rounded-full bg-gold mt-0.5" />}
-            </button>
-          );
-        })}
+        {RIGHT_ITEMS.map(renderItem)}
       </div>
     </nav>
   );
