@@ -118,7 +118,6 @@ export default function BottomNav({
       <div className="relative flex items-center justify-around h-16 max-w-lg mx-auto px-2">
         {LEFT_ITEMS.map(renderItem)}
 
-        {/* الزر المركزي */}
         <div
           className="relative flex items-center justify-center flex-1 min-w-0 h-14 z-30 transition-[margin] duration-300"
           style={{ marginTop: scannerOpen ? "0px" : "-20px" }}
@@ -142,11 +141,7 @@ export default function BottomNav({
             }}
           >
             {!isSalesView ? (
-              <ShoppingBag
-                size={Math.round(24 * scale)}
-                strokeWidth={2.2}
-                className="text-black"
-              />
+              <ShoppingBag size={Math.round(24 * scale)} strokeWidth={2.2} className="text-black" />
             ) : (
               <ScanBarcode
                 size={Math.round(24 * scale)}
@@ -183,10 +178,7 @@ export default function BottomNav({
           </button>
 
           {!scannerOpen && (
-            <span
-              className="absolute top-[60px] font-medium text-gold whitespace-nowrap"
-              style={{ fontSize: px(10) }}
-            >
+            <span className="absolute top-[60px] font-medium text-gold whitespace-nowrap" style={{ fontSize: px(10) }}>
               {isSalesView ? t("مسح", "Scan") : t("السلة", "Cart")}
             </span>
           )}
