@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
+import { useLanguage } from "../lib/language";
 import { getActiveBranchId, getReceipts } from "../services/localDB";
 import type { CatalogCategory, Product, ProductVariant } from "../types";
 
@@ -31,16 +32,16 @@ const EXPIRY_CLASS: Record<ExpiryTone, string> = {
   ok: "text-muted-foreground",
 };
 
-function expiryInfo(date?: string): { label: string; tone: ExpiryTone } | null {
+function expiryInfo(date?: string, lang: "ar" | "en" = "ar"): { label: string; tone: ExpiryTone } | null {
   if (!date) return null;
   const end = new Date(`${date}T23:59:59`).getTime();
   if (Number.isNaN(end)) return null;
   const diff = end - Date.now();
-  if (diff < 0) return { label: "منتهي الصلاحية", tone: "expired" };
+  if (diff < 0) return { label: lang === "ar" ? "منتهي الصلاحية" : "Expired", tone: "expired" };
   const days = Math.floor(diff / 86_400_000);
-  if (days === 0) return { label: "ينتهي اليوم", tone: "soon" };
-  if (days <= 30) return { label: `ينتهي بعد ${days} يوم`, tone: "soon" };
-  return { label: `ينتهي ${date}`, tone: "ok" };
+  if (days === 0) return { label: lang === "ar" ? "ينتهي اليوم" : "Expires today", tone: "soon" };
+  if (days <= 30) return { label: lang === "ar" ? `ينتهي بعد ${days} يوم` : `Expires in ${days} days`, tone: "soon" };
+  return { label: lang === "ar" ? `ينتهي ${date}` : `Expires ${date}`, tone: "ok" };
 }
 
 function toLatinDigits(value: string): string {
@@ -81,6 +82,7 @@ export default function SellProductsPage({
 }: SellProductsPageProps) {
   const { items, addItem, updateItemQty, removeItem, total, itemCount } = useCart();
   const { settings } = useSettings();
+  const { t, language } = useLanguage();
   const allowZeroStock = Boolean(settings.allowZeroStockSale);
 
   const [searchTerm, setSearchTerm] = useState("");
@@ -107,7 +109,6 @@ export default function SellProductsPage({
     setSalesCounts(counts);
   }, []);
 
-  // ===== إعادة ترتيب الفئات بالسحب المطول =====
   const [draggingCatId, setDraggingCatId] = useState<string | null>(null);
   const [ghostPos, setGhostPos] = useState<{ x: number; y: number } | null>(null);
   const [ghostLabel, setGhostLabel] = useState<string>("");
@@ -193,45 +194,25 @@ export default function SellProductsPage({
     }, 250);
   };
 
-  const handlePointerDown = (
-    cat: CatalogCategory,
-    e: React.PointerEvent<HTMLButtonElement>,
-  ) => {
+  const handlePointerDown = (cat: CatalogCategory, e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     const startX = e.clientX;
     const startY = e.clientY;
-
-    const timer = window.setTimeout(() => {
-      activateDrag(cat, startX, startY);
-    }, 350);
-
-    dragRef.current = {
-      catId: cat.id,
-      startX,
-      startY,
-      active: false,
-      timer,
-      lastSwapTarget: null,
-      rects: new Map(),
-    };
+    const timer = window.setTimeout(() => { activateDrag(cat, startX, startY); }, 350);
+    dragRef.current = { catId: cat.id, startX, startY, active: false, timer, lastSwapTarget: null, rects: new Map() };
 
     const onMove = (ev: PointerEvent) => {
       const state = dragRef.current;
       if (!state || state.catId !== cat.id) return;
-
       if (!state.active) {
         const dx = Math.abs(ev.clientX - startX);
         const dy = Math.abs(ev.clientY - startY);
         if (dx > 10 || dy > 10) {
-          if (state.timer !== null) {
-            window.clearTimeout(state.timer);
-            state.timer = null;
-          }
+          if (state.timer !== null) { window.clearTimeout(state.timer); state.timer = null; }
           return;
         }
         return;
       }
-
       ev.preventDefault();
       handleDragMove(ev.clientX, ev.clientY);
     };
@@ -248,50 +229,29 @@ export default function SellProductsPage({
     window.addEventListener("pointercancel", onUp);
   };
 
-  // ✅ دعم اللمس (لمتصفحات الهاتف التي قد تتعارض مع Pointer Events)
-  const handleTouchStart = (
-    cat: CatalogCategory,
-    e: React.TouchEvent<HTMLButtonElement>,
-  ) => {
+  const handleTouchStart = (cat: CatalogCategory, e: React.TouchEvent<HTMLButtonElement>) => {
     const touch = e.touches[0];
     if (!touch) return;
     const startX = touch.clientX;
     const startY = touch.clientY;
-
-    const timer = window.setTimeout(() => {
-      activateDrag(cat, startX, startY);
-    }, 350);
-
-    dragRef.current = {
-      catId: cat.id,
-      startX,
-      startY,
-      active: false,
-      timer,
-      lastSwapTarget: null,
-      rects: new Map(),
-    };
+    const timer = window.setTimeout(() => { activateDrag(cat, startX, startY); }, 350);
+    dragRef.current = { catId: cat.id, startX, startY, active: false, timer, lastSwapTarget: null, rects: new Map() };
 
     const onMove = (ev: TouchEvent) => {
       const state = dragRef.current;
       if (!state || state.catId !== cat.id) return;
-      const t = ev.touches[0];
-      if (!t) return;
-
+      const t2 = ev.touches[0];
+      if (!t2) return;
       if (!state.active) {
-        const dx = Math.abs(t.clientX - startX);
-        const dy = Math.abs(t.clientY - startY);
+        const dx = Math.abs(t2.clientX - startX);
+        const dy = Math.abs(t2.clientY - startY);
         if (dx > 10 || dy > 10) {
-          if (state.timer !== null) {
-            window.clearTimeout(state.timer);
-            state.timer = null;
-          }
+          if (state.timer !== null) { window.clearTimeout(state.timer); state.timer = null; }
         }
         return;
       }
-
       ev.preventDefault();
-      handleDragMove(t.clientX, t.clientY);
+      handleDragMove(t2.clientX, t2.clientY);
     };
 
     const onEnd = () => {
@@ -358,9 +318,10 @@ export default function SellProductsPage({
 
   const canSellProduct = (product: Product): boolean => {
     if (product.stock > 0 || allowZeroStock) return true;
-    window.alert(
+    window.alert(t(
       `المخزون صفر للمادة "${product.name}". فعّل خيار السماح بالبيع عند نفاد المخزون من الإعدادات.`,
-    );
+      `Zero stock for "${product.name}". Enable "Sell on zero stock" in settings.`
+    ));
     return false;
   };
 
@@ -417,9 +378,9 @@ export default function SellProductsPage({
   };
 
   return (
-    <div className="flex h-full flex-col pb-16" style={{ direction: "rtl" }}>
+    <div className="flex h-full flex-col pb-16" style={{ direction: language === "ar" ? "rtl" : "ltr" }}>
       <div className="glass-card-strong border-b border-gold/20 px-4 pb-2 pt-3">
-        <h1 className="mb-3 text-lg font-bold gold-text">المنتجات</h1>
+        <h1 className="mb-3 text-lg font-bold gold-text">{t("المنتجات", "Products")}</h1>
         <div className="flex items-center rounded-xl border border-gold/20 bg-white/5">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center text-muted-foreground">
             <Search size={16} />
@@ -428,18 +389,14 @@ export default function SellProductsPage({
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="ابحث باسم المنتج أو الباركود..."
+            placeholder={t("ابحث باسم المنتج أو الباركود...", "Search by product name or barcode...")}
             className="flex-1 bg-transparent py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:outline-none"
-            dir="rtl"
+            dir={language === "ar" ? "rtl" : "ltr"}
           />
         </div>
       </div>
 
-      <div
-        className="flex gap-2 overflow-x-auto px-4 py-2"
-        style={{ scrollbarWidth: "none", position: "relative" }}
-      >
-        {/* الأكثر مبيعاً */}
+      <div className="flex gap-2 overflow-x-auto px-4 py-2" style={{ scrollbarWidth: "none", position: "relative" }}>
         <button
           type="button"
           onClick={() => setSelectedCatId(BEST_SELLERS)}
@@ -450,10 +407,9 @@ export default function SellProductsPage({
           }`}
         >
           <TrendingUp size={12} />
-          الأكثر مبيعاً
+          {t("الأكثر مبيعاً", "Best Sellers")}
         </button>
 
-        {/* الفئات القابلة للسحب */}
         {categories.map((cat) => {
           const isDragging = draggingCatId === cat.id;
           return (
@@ -468,11 +424,7 @@ export default function SellProductsPage({
               <button
                 type="button"
                 onClick={(e) => {
-                  if (suppressClickRef.current) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    return;
-                  }
+                  if (suppressClickRef.current) { e.preventDefault(); e.stopPropagation(); return; }
                   setSelectedCatId(cat.id);
                 }}
                 onPointerDown={(e) => handlePointerDown(cat, e)}
@@ -489,10 +441,7 @@ export default function SellProductsPage({
                 }`}
               >
                 {cat.isFavorite && (
-                  <Star
-                    size={11}
-                    className={selectedCatId === cat.id ? "fill-black text-black" : "fill-gold text-gold"}
-                  />
+                  <Star size={11} className={selectedCatId === cat.id ? "fill-black text-black" : "fill-gold text-gold"} />
                 )}
                 <span>
                   {cat.icon} {cat.name}
@@ -502,7 +451,6 @@ export default function SellProductsPage({
           );
         })}
 
-        {/* الكل */}
         <button
           type="button"
           onClick={() => setSelectedCatId(null)}
@@ -512,10 +460,9 @@ export default function SellProductsPage({
               : "border border-white/10 bg-white/5 text-muted-foreground"
           }`}
         >
-          الكل
+          {t("الكل", "All")}
         </button>
 
-        {/* نسخة عائمة أثناء السحب */}
         {draggingCatId && ghostPos && (
           <div
             className="fixed z-[999] pointer-events-none rounded-lg border border-gold/60 bg-[#11110f]/95 px-3 py-1.5 text-xs font-bold text-gold shadow-[0_8px_24px_rgba(0,0,0,0.6)]"
@@ -523,7 +470,7 @@ export default function SellProductsPage({
               left: ghostPos.x,
               top: ghostPos.y,
               transform: "translate(-50%, -130%)",
-              direction: "rtl",
+              direction: language === "ar" ? "rtl" : "ltr",
             }}
           >
             {ghostLabel}
@@ -536,7 +483,7 @@ export default function SellProductsPage({
           <div className="flex h-40 flex-col items-center justify-center text-muted-foreground">
             <Layers size={32} className="mb-2 opacity-30" />
             <p className="text-sm">
-              {selectedCatId === BEST_SELLERS ? "لا توجد مبيعات مسجلة بعد" : "لا توجد منتجات"}
+              {selectedCatId === BEST_SELLERS ? t("لا توجد مبيعات مسجلة بعد", "No sales recorded yet") : t("لا توجد منتجات", "No products")}
             </p>
           </div>
         ) : (
@@ -544,24 +491,15 @@ export default function SellProductsPage({
             {products.map((product) => {
               const variants = product.variants ?? [];
               const hasVariants = variants.length > 0;
-              const productIsWeighted = Boolean(
-                product.isWeighted || variants.some((v) => v.isWeighted),
-              );
-              const stock = hasVariants
-                ? variants.reduce((sum, v) => sum + v.stock, 0)
-                : product.stock;
-              const isOutOfStock = hasVariants
-                ? variants.every((v) => v.stock === 0)
-                : product.stock === 0;
+              const productIsWeighted = Boolean(product.isWeighted || variants.some((v) => v.isWeighted));
+              const stock = hasVariants ? variants.reduce((sum, v) => sum + v.stock, 0) : product.stock;
+              const isOutOfStock = hasVariants ? variants.every((v) => v.stock === 0) : product.stock === 0;
               const disabledByStock = isOutOfStock && !allowZeroStock;
               const isLowStock = !isOutOfStock && stock <= product.stockAlert;
-              const expiry = expiryInfo(product.expiryDate);
+              const expiry = expiryInfo(product.expiryDate, language);
               const expanded = hasVariants && expandedId === product.id;
               const inCart = hasVariants
-                ? variants.reduce(
-                    (sum, v) => sum + (cartQty.get(`${product.id}:${v.id}`) ?? 0),
-                    0,
-                  )
+                ? variants.reduce((sum, v) => sum + (cartQty.get(`${product.id}:${v.id}`) ?? 0), 0)
                 : cartQty.get(`${product.id}:`) ?? 0;
               const prices = variants.map((v) => v.price);
               const minPrice = hasVariants ? Math.min(...prices) : product.price;
@@ -576,13 +514,7 @@ export default function SellProductsPage({
                         setExpandedId(expanded ? null : product.id);
                       } else if (product.isWeighted) {
                         if (!canSellProduct(product)) return;
-                        setWeightedTarget({
-                          productId: product.id,
-                          name: product.name,
-                          price: product.price,
-                          cost: product.cost,
-                          barcode: product.barcode,
-                        });
+                        setWeightedTarget({ productId: product.id, name: product.name, price: product.price, cost: product.cost, barcode: product.barcode });
                       } else {
                         addProduct(product);
                       }
@@ -598,12 +530,8 @@ export default function SellProductsPage({
                             : "hover:border-gold/40"
                     }`}
                   >
-                    {isLowStock && (
-                      <span className="absolute left-1.5 top-1.5 h-2 w-2 animate-pulse rounded-full bg-amber-400" />
-                    )}
-                    {isOutOfStock && (
-                      <span className="absolute left-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500" />
-                    )}
+                    {isLowStock && <span className="absolute left-1.5 top-1.5 h-2 w-2 animate-pulse rounded-full bg-amber-400" />}
+                    {isOutOfStock && <span className="absolute left-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500" />}
                     {inCart > 0 && (
                       <span className="numeric absolute right-1.5 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-bold text-black">
                         {roundQty(inCart)}
@@ -611,58 +539,36 @@ export default function SellProductsPage({
                     )}
                     {product.imageUrl && (
                       <div className="mb-1 aspect-square w-full overflow-hidden rounded-lg">
-                        <img
-                          src={product.imageUrl}
-                          alt={product.name}
-                          className="h-full w-full object-cover"
-                        />
+                        <img src={product.imageUrl} alt={product.name} className="h-full w-full object-cover" />
                       </div>
                     )}
-                    <p className="line-clamp-2 text-xs font-semibold leading-tight text-ivory">
-                      {product.name}
-                    </p>
+                    <p className="line-clamp-2 text-xs font-semibold leading-tight text-ivory">{product.name}</p>
                     {!hasVariants && product.isWeighted && (
                       <span className="w-fit rounded bg-gold/15 px-1.5 py-0.5 text-[9px] font-semibold text-gold">
-                        ميزان
+                        {t("ميزان", "Scale")}
                       </span>
                     )}
                     {hasVariants && productIsWeighted && (
                       <span className="w-fit rounded bg-gold/15 px-1.5 py-0.5 text-[9px] font-semibold text-gold">
-                        يحتوي ميزان
+                        {t("يحتوي ميزان", "Has scale")}
                       </span>
                     )}
                     <p className="numeric text-base font-bold leading-none text-gold">
-                      {minPrice !== maxPrice ? `من ${minPrice.toFixed(2)}` : minPrice.toFixed(2)}
-                      <span className="mr-0.5 text-[9px] font-normal text-gold/70">
-                        {settings.currency}
-                      </span>
+                      {minPrice !== maxPrice ? `${t("من", "from")} ${minPrice.toFixed(2)}` : minPrice.toFixed(2)}
+                      <span className="mr-0.5 text-[9px] font-normal text-gold/70">{settings.currency}</span>
                     </p>
                     <div className="flex items-center justify-between">
-                      <span
-                        className={`numeric text-[9px] font-medium ${
-                          isOutOfStock
-                            ? "text-red-400"
-                            : isLowStock
-                              ? "text-amber-400"
-                              : "text-muted-foreground"
-                        }`}
-                      >
-                        {isOutOfStock
-                          ? "نفذ"
-                          : `${productIsWeighted ? roundQty(stock) : stock}`}
+                      <span className={`numeric text-[9px] font-medium ${isOutOfStock ? "text-red-400" : isLowStock ? "text-amber-400" : "text-muted-foreground"}`}>
+                        {isOutOfStock ? t("نفذ", "Out") : `${productIsWeighted ? roundQty(stock) : stock}`}
                       </span>
                       {hasVariants && (
                         <span className="flex items-center gap-0.5 text-[9px] text-gold">
-                          {variants.length} خيارات
+                          {t(`${variants.length} خيارات`, `${variants.length} options`)}
                           <ChevronDown size={10} className={expanded ? "rotate-180" : ""} />
                         </span>
                       )}
                     </div>
-                    {expiry && (
-                      <span className={`text-[9px] ${EXPIRY_CLASS[expiry.tone]}`}>
-                        {expiry.label}
-                      </span>
-                    )}
+                    {expiry && <span className={`text-[9px] ${EXPIRY_CLASS[expiry.tone]}`}>{expiry.label}</span>}
                   </button>
 
                   {expanded && (
@@ -671,33 +577,20 @@ export default function SellProductsPage({
                         const qty = cartQty.get(`${product.id}:${variant.id}`) ?? 0;
                         const variantOut = variant.stock === 0;
                         const variantDisabled = variantOut && !allowZeroStock;
-                        const variantLow =
-                          !variantOut &&
-                          variant.stock <= (variant.stockAlert ?? product.stockAlert);
-                        const variantExpiry = expiryInfo(variant.expiryDate);
-                        const variantIsWeighted = Boolean(
-                          variant.isWeighted ?? product.isWeighted,
-                        );
+                        const variantLow = !variantOut && variant.stock <= (variant.stockAlert ?? product.stockAlert);
+                        const variantExpiry = expiryInfo(variant.expiryDate, language);
+                        const variantIsWeighted = Boolean(variant.isWeighted ?? product.isWeighted);
                         return (
-                          <div
-                            key={variant.id}
-                            className={`flex items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 py-2 ${
-                              variantDisabled ? "opacity-50" : ""
-                            }`}
-                          >
+                          <div key={variant.id} className={`flex items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 py-2 ${variantDisabled ? "opacity-50" : ""}`}>
                             {variant.imageUrl && (
-                              <img
-                                src={variant.imageUrl}
-                                alt={variant.name}
-                                className="h-10 w-10 shrink-0 rounded-lg object-cover"
-                              />
+                              <img src={variant.imageUrl} alt={variant.name} className="h-10 w-10 shrink-0 rounded-lg object-cover" />
                             )}
                             <div className="min-w-0 flex-1">
                               <p className="flex items-center gap-1.5 truncate text-xs font-semibold text-ivory">
                                 {variant.name}
                                 {variantIsWeighted && (
                                   <span className="rounded bg-gold/15 px-1.5 py-0.5 text-[9px] font-semibold text-gold">
-                                    ميزان
+                                    {t("ميزان", "Scale")}
                                   </span>
                                 )}
                               </p>
@@ -705,60 +598,31 @@ export default function SellProductsPage({
                                 {variant.price.toFixed(2)} {settings.currency}
                               </p>
                               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[9px]">
-                                <span
-                                  className={`numeric ${
-                                    variantOut
-                                      ? "text-red-400"
-                                      : variantLow
-                                        ? "text-amber-400"
-                                        : "text-muted-foreground"
-                                  }`}
-                                >
-                                  {variantOut
-                                    ? "نفذ"
-                                    : `المخزون: ${
-                                        variantIsWeighted ? roundQty(variant.stock) : variant.stock
-                                      }`}
+                                <span className={`numeric ${variantOut ? "text-red-400" : variantLow ? "text-amber-400" : "text-muted-foreground"}`}>
+                                  {variantOut ? t("نفذ", "Out") : t(`المخزون: ${variantIsWeighted ? roundQty(variant.stock) : variant.stock}`, `Stock: ${variantIsWeighted ? roundQty(variant.stock) : variant.stock}`)}
                                 </span>
-                                {variantExpiry && (
-                                  <span className={EXPIRY_CLASS[variantExpiry.tone]}>
-                                    {variantExpiry.label}
-                                  </span>
-                                )}
+                                {variantExpiry && <span className={EXPIRY_CLASS[variantExpiry.tone]}>{variantExpiry.label}</span>}
                               </div>
                             </div>
                             <div className="flex shrink-0 items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => removeOneVariant(product, variant)}
-                                disabled={qty === 0}
-                                aria-label={`تقليل ${variant.name}`}
-                                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-ivory transition disabled:opacity-30"
-                              >
+                              <button type="button" onClick={() => removeOneVariant(product, variant)} disabled={qty === 0} aria-label={t(`تقليل ${variant.name}`, `Decrease ${variant.name}`)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-ivory transition disabled:opacity-30">
                                 <Minus size={14} />
                               </button>
                               <span className="numeric w-10 text-center text-xs font-bold text-ivory">
-                                {variantIsWeighted ? `${roundQty(qty)} كغ` : qty}
+                                {variantIsWeighted ? `${roundQty(qty)} ${t("كغ", "kg")}` : qty}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => {
                                   if (variantDisabled) return;
                                   if (variantIsWeighted) {
-                                    setWeightedTarget({
-                                      productId: product.id,
-                                      variantId: variant.id,
-                                      name: `${product.name} — ${variant.name}`,
-                                      price: variant.price,
-                                      cost: variant.cost,
-                                      barcode: variant.barcode,
-                                    });
+                                    setWeightedTarget({ productId: product.id, variantId: variant.id, name: `${product.name} — ${variant.name}`, price: variant.price, cost: variant.cost, barcode: variant.barcode });
                                   } else {
                                     addVariant(product, variant);
                                   }
                                 }}
                                 disabled={variantDisabled}
-                                aria-label={`زيادة ${variant.name}`}
+                                aria-label={t(`زيادة ${variant.name}`, `Increase ${variant.name}`)}
                                 className="flex h-8 w-8 items-center justify-center rounded-lg border border-gold/30 bg-gold/10 text-gold transition disabled:opacity-30"
                               >
                                 <Plus size={14} />
@@ -778,17 +642,13 @@ export default function SellProductsPage({
 
       {itemCount > 0 && (
         <div className="shrink-0 border-t border-gold/20 bg-[#0b0b09] px-4 py-2">
-          <button
-            type="button"
-            onClick={onOpenSales}
-            className="gold-gradient flex min-h-12 w-full items-center justify-between gap-3 rounded-xl px-4 text-black"
-          >
+          <button type="button" onClick={onOpenSales} className="gold-gradient flex min-h-12 w-full items-center justify-between gap-3 rounded-xl px-4 text-black">
             <span className="flex items-center gap-2 text-sm font-bold">
               <ShoppingBag size={18} />
-              الانتقال إلى الفاتورة
+              {t("الانتقال إلى الفاتورة", "Go to invoice")}
             </span>
             <span className="numeric text-xs font-medium">
-              {itemCount} عنصر · {total.toFixed(2)} {settings.currency}
+              {t(`${itemCount} عنصر · ${total.toFixed(2)} ${settings.currency}`, `${itemCount} items · ${total.toFixed(2)} ${settings.currency}`)}
             </span>
           </button>
         </div>
@@ -820,6 +680,7 @@ function WeightEntryModal({
   onConfirm: (data: { qty: number; price: number; totalOverride?: number }) => void;
   onClose: () => void;
 }) {
+  const { t, language } = useLanguage();
   const [mode, setMode] = useState<"qty" | "total">("total");
   const [priceInput, setPriceInput] = useState(toLatinDigits(String(unitPrice)));
   const [qtyInput, setQtyInput] = useState("");
@@ -840,8 +701,8 @@ function WeightEntryModal({
       }
     } else {
       if (totalInput.trim() && priceNum > 0) {
-        const t = parseFloat(cleanDecimal(totalInput)) || 0;
-        setQtyInput(toLatinDigits(String(roundQty(t / priceNum))));
+        const t2 = parseFloat(cleanDecimal(totalInput)) || 0;
+        setQtyInput(toLatinDigits(String(roundQty(t2 / priceNum))));
       } else {
         setQtyInput("");
       }
@@ -865,8 +726,8 @@ function WeightEntryModal({
     setTotalInput(cleaned);
     setMode("total");
     if (cleaned.trim() && priceNum > 0) {
-      const t = parseFloat(cleaned) || 0;
-      setQtyInput(toLatinDigits(String(roundQty(t / priceNum))));
+      const t2 = parseFloat(cleaned) || 0;
+      setQtyInput(toLatinDigits(String(roundQty(t2 / priceNum))));
     } else {
       setQtyInput("");
     }
@@ -878,8 +739,8 @@ function WeightEntryModal({
     const p = parseFloat(cleaned) || 0;
     if (mode === "total") {
       if (totalInput.trim() && p > 0) {
-        const t = parseFloat(cleanDecimal(totalInput)) || 0;
-        setQtyInput(toLatinDigits(String(roundQty(t / p))));
+        const t2 = parseFloat(cleanDecimal(totalInput)) || 0;
+        setQtyInput(toLatinDigits(String(roundQty(t2 / p))));
       } else {
         setQtyInput("");
       }
@@ -893,151 +754,80 @@ function WeightEntryModal({
     }
   };
 
-  const canSubmit =
-    priceNum > 0 && (mode === "qty" ? qtyNum > 0 : totalNum > 0);
+  const canSubmit = priceNum > 0 && (mode === "qty" ? qtyNum > 0 : totalNum > 0);
 
   const confirm = () => {
     if (priceNum <= 0) return;
-
     if (mode === "total") {
       const enteredTotal = Math.max(0, totalNum);
       const computedQty = roundQty(enteredTotal / priceNum);
       if (computedQty <= 0) return;
-      onConfirm({
-        qty: computedQty,
-        price: priceNum,
-        totalOverride: roundMoney(enteredTotal),
-      });
+      onConfirm({ qty: computedQty, price: priceNum, totalOverride: roundMoney(enteredTotal) });
     } else {
       const enteredQty = roundQty(qtyNum);
       if (enteredQty <= 0) return;
-      onConfirm({
-        qty: enteredQty,
-        price: priceNum,
-      });
+      onConfirm({ qty: enteredQty, price: priceNum });
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center p-4"
-      dir="rtl"
-    >
+    <div className="fixed inset-0 z-[130] flex items-start sm:items-center justify-center p-4 pt-4" dir={language === "ar" ? "rtl" : "ltr"}>
       <div className="absolute inset-0 bg-black/75" onClick={onClose} />
       <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-5 animate-slide-up">
         <div className="flex items-center justify-between mb-3">
           <div>
-            <p className="text-xs text-muted-foreground">إضافة مادة بالوزن / ميزان</p>
+            <p className="text-xs text-muted-foreground">{t("إضافة مادة بالوزن / ميزان", "Add weighted item")}</p>
             <h3 className="text-base font-bold gold-text">{productName}</h3>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-lg hover:bg-white/5 text-muted-foreground"
-          >
-            <X size={18} />
-          </button>
+          <button onClick={onClose} className="p-2 rounded-lg hover:bg-white/5 text-muted-foreground"><X size={18} /></button>
         </div>
 
         <div className="grid grid-cols-2 gap-2 mb-4 p-1 rounded-xl bg-white/5 border border-gold/15">
-          <button
-            type="button"
-            onClick={() => switchMode("total")}
-            className={`py-2 rounded-lg text-xs font-bold transition ${
-              mode === "total"
-                ? "gold-gradient text-black"
-                : "text-muted-foreground hover:text-ivory"
-            }`}
-          >
-            إدخال بالسعر الإجمالي
+          <button type="button" onClick={() => switchMode("total")} className={`py-2 rounded-lg text-xs font-bold transition ${mode === "total" ? "gold-gradient text-black" : "text-muted-foreground hover:text-ivory"}`}>
+            {t("إدخال بالسعر الإجمالي", "Enter total")}
           </button>
-          <button
-            type="button"
-            onClick={() => switchMode("qty")}
-            className={`py-2 rounded-lg text-xs font-bold transition ${
-              mode === "qty"
-                ? "gold-gradient text-black"
-                : "text-muted-foreground hover:text-ivory"
-            }`}
-          >
-            إدخال بالوزن (كغ)
+          <button type="button" onClick={() => switchMode("qty")} className={`py-2 rounded-lg text-xs font-bold transition ${mode === "qty" ? "gold-gradient text-black" : "text-muted-foreground hover:text-ivory"}`}>
+            {t("إدخال بالوزن (كغ)", "Enter weight (kg)")}
           </button>
         </div>
 
         <div className="space-y-3">
           <div>
-            <label className="text-xs text-muted-foreground mb-1 block">
-              سعر الكيلو ({currency})
-            </label>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={priceInput}
-              onChange={(e) => handlePriceChange(e.target.value)}
-              className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/50"
-              dir="ltr"
-            />
+            <label className="text-xs text-muted-foreground mb-1 block">{t(`سعر الكيلو (${currency})`, `Price per kg (${currency})`)}</label>
+            <input type="text" inputMode="decimal" value={priceInput} onChange={(e) => handlePriceChange(e.target.value)} className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/50" dir="ltr" />
           </div>
 
           {mode === "total" ? (
             <>
               <div>
-                <label className="text-xs text-gold mb-1 block">
-                  السعر الإجمالي ({currency})
-                </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={totalInput}
-                  onChange={(e) => handleTotalChange(e.target.value)}
-                  placeholder="0.00"
-                  autoFocus
-                  className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric placeholder:text-muted-foreground/40 focus:outline-none focus:border-gold/60"
-                  dir="ltr"
-                />
+                <label className="text-xs text-gold mb-1 block">{t(`السعر الإجمالي (${currency})`, `Total price (${currency})`)}</label>
+                <input type="text" inputMode="decimal" value={totalInput} onChange={(e) => handleTotalChange(e.target.value)} placeholder="0.00" autoFocus className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric placeholder:text-muted-foreground/40 focus:outline-none focus:border-gold/60" dir="ltr" />
               </div>
               <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">الوزن المحسوب</span>
+                <span className="text-xs text-muted-foreground">{t("الوزن المحسوب", "Computed weight")}</span>
                 <span className="text-base font-bold text-gold numeric">
-                  {totalInput.trim() && priceNum > 0
-                    ? `${roundQty(totalNum / priceNum)} كغ`
-                    : "—"}
+                  {totalInput.trim() && priceNum > 0 ? `${roundQty(totalNum / priceNum)} ${t("كغ", "kg")}` : "—"}
                 </span>
               </div>
             </>
           ) : (
             <>
               <div>
-                <label className="text-xs text-gold mb-1 block">الوزن (كغ)</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={qtyInput}
-                  onChange={(e) => handleQtyChange(e.target.value)}
-                  placeholder="0.000"
-                  autoFocus
-                  className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric placeholder:text-muted-foreground/40 focus:outline-none focus:border-gold/60"
-                  dir="ltr"
-                />
+                <label className="text-xs text-gold mb-1 block">{t("الوزن (كغ)", "Weight (kg)")}</label>
+                <input type="text" inputMode="decimal" value={qtyInput} onChange={(e) => handleQtyChange(e.target.value)} placeholder="0.000" autoFocus className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric placeholder:text-muted-foreground/40 focus:outline-none focus:border-gold/60" dir="ltr" />
               </div>
               <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">السعر الإجمالي</span>
+                <span className="text-xs text-muted-foreground">{t("السعر الإجمالي", "Total price")}</span>
                 <span className="text-base font-bold text-gold numeric">
-                  {qtyInput.trim() && priceNum > 0
-                    ? `${(qtyNum * priceNum).toFixed(2)} ${currency}`
-                    : `0.00 ${currency}`}
+                  {qtyInput.trim() && priceNum > 0 ? `${(qtyNum * priceNum).toFixed(2)} ${currency}` : `0.00 ${currency}`}
                 </span>
               </div>
             </>
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={confirm}
-          disabled={!canSubmit}
-          className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm disabled:opacity-40"
-        >
-          إضافة إلى الفاتورة
+        <button type="button" onClick={confirm} disabled={!canSubmit} className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm disabled:opacity-40">
+          {t("إضافة إلى الفاتورة", "Add to invoice")}
         </button>
       </div>
     </div>
