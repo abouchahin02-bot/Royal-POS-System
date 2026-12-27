@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
+import { useLanguage } from "../lib/language";
 import type { Branch, CatalogCategory, Product, CartItem, PaymentMethod } from "../types";
 import { UNCATEGORIZED_ID, getCartItemTotal } from "../types";
 import {
@@ -205,7 +206,7 @@ function matchFromBarcode(categories: CatalogCategory[], barcode: string): Barco
 }
 
 function formatQty(item: CartItem): string {
-  return item.isWeighted ? `${roundQty(item.qty)} كغ` : `x${item.qty}`;
+  return item.isWeighted ? `${roundQty(item.qty)} kg` : `x${item.qty}`;
 }
 
 interface WeightedTargetProduct { productId: string; variantId?: string; name: string; price: number; cost: number; barcode?: string; }
@@ -239,6 +240,7 @@ export default function SalesView({
 }: SalesViewProps) {
   const { items, addItem, removeItem, updateItem, clearCart, total, totalProfit, itemCount } = useCart();
   const { settings } = useSettings();
+  const { t, language } = useLanguage();
   const allowZeroStock = Boolean(settings.allowZeroStockSale);
 
   const [localBranches, setLocalBranches] = useState<Branch[]>(branches);
@@ -344,10 +346,10 @@ export default function SalesView({
         if (last.prevQty <= 0) return prevItems.filter((item) => (item.variantId || item.productId) !== last.key);
         return prevItems.map((item) => (item.variantId || item.productId) === last.key ? { ...item, qty: last.prevQty, totalOverride: last.prevTotalOverride } : item);
       });
-      setScanSessionFeedback(`تم التراجع عن مسح: ${last.name}`);
+      setScanSessionFeedback(t(`تم التراجع عن مسح: ${last.name}`, `Undid scan: ${last.name}`));
       return prevStack.slice(0, -1);
     });
-  }, []);
+  }, [t]);
 
   const handleUndoCartScan = useCallback(() => {
     if (!lastCartUndo) return;
@@ -405,16 +407,19 @@ export default function SalesView({
         }
       }
     }
-    return results.sort((a, b) => b.score - a.score || a.displayName.localeCompare(b.displayName, "ar")).slice(0, 50);
-  }, [categories, searchTerm]);
+    return results.sort((a, b) => b.score - a.score || a.displayName.localeCompare(b.displayName, language === "ar" ? "ar" : "en")).slice(0, 50);
+  }, [categories, searchTerm, language]);
 
   const isSearchDropdownOpen = showSearchDropdown && searchTerm.trim().length > 0;
 
   const canSellStock = useCallback((stock: number, label: string) => {
     if (stock > 0 || allowZeroStock) return true;
-    window.alert(`المخزون صفر للمادة "${label}". فعّل خيار السماح بالبيع عند نفاد المخزون من الإعدادات.`);
+    window.alert(t(
+      `المخزون صفر للمادة "${label}". فعّل خيار السماح بالبيع عند نفاد المخزون من الإعدادات.`,
+      `Zero stock for "${label}". Enable "Sell on zero stock" in settings.`
+    ));
     return false;
-  }, [allowZeroStock]);
+  }, [allowZeroStock, t]);
 
   const openWeightedForProduct = (product: WeightedTargetProduct, target: "cart" | "scan") => setWeightedModal({ product, target });
 
@@ -463,7 +468,7 @@ export default function SalesView({
     }
     playMp3Sound(foundSoundFile, "found", { vibrate: true });
     if (match.stock <= 0 && !allowZeroStock) {
-      setScanSessionFeedback(`${match.item.name} — المخزون صفر (غير مسموح)`);
+      setScanSessionFeedback(t(`${match.item.name} — المخزون صفر (غير مسموح)`, `${match.item.name} — zero stock (not allowed)`));
       return;
     }
     if (match.item.isWeighted) {
@@ -483,8 +488,8 @@ export default function SalesView({
     });
     setLastScannedKeyNonce({ key, nonce });
     setScanFlyout({ nonce, name: match.item.name, price: match.item.price, qty: nextQty, total: roundMoney(match.item.price * nextQty), isWeighted: false });
-    setScanSessionFeedback(`${match.item.name} — تمت إضافته`);
-  }, [categories, onExternalScannerClose, allowZeroStock, scheduleQuickAdd, foundSoundFile, newSoundFile]);
+    setScanSessionFeedback(t(`${match.item.name} — تمت إضافته`, `${match.item.name} — added`));
+  }, [categories, onExternalScannerClose, allowZeroStock, scheduleQuickAdd, foundSoundFile, newSoundFile, t]);
 
   const scanSessionCount = useMemo(() => scanSessionItems.reduce((sum, item) => sum + item.qty, 0), [scanSessionItems]);
   const scanSessionTotal = useMemo(() => scanSessionItems.reduce((sum, item) => sum + getCartItemTotal(item), 0), [scanSessionItems]);
@@ -512,7 +517,7 @@ export default function SalesView({
         updateItem(scanItem.productId, { qty: scanItem.qty, totalOverride: scanItem.totalOverride }, scanItem.variantId);
       }
     }
-    setScanSessionFeedback("تم إرسال المنتجات إلى السلة");
+    setScanSessionFeedback(t("تم إرسال المنتجات إلى السلة", "Items sent to cart"));
     setScanFlyout(null);
     onExternalScannerClose?.();
   };
@@ -565,7 +570,7 @@ export default function SalesView({
         setScanSessionItems((prev) => [newItem, ...prev]);
         setLastScannedKeyNonce({ key: newVariant.id, nonce });
         setScanFlyout({ nonce, name: newItem.name, price: newItem.price, qty: 1, total: newItem.price, isWeighted: false });
-        setScanSessionFeedback(`${cartItemName} — تمت إضافة`);
+        setScanSessionFeedback(t(`${cartItemName} — تمت إضافة`, `${cartItemName} — added`));
         setLastScannedBarcode(newVariant.barcode ?? "");
         setQuickAddBarcode(null);
         setScannerKey((k) => k + 1);
@@ -611,7 +616,7 @@ export default function SalesView({
       setScanSessionItems((prev) => [newItem, ...prev]);
       setLastScannedKeyNonce({ key: newItem.productId, nonce });
       setScanFlyout({ nonce, name: newItem.name, price: newItem.price, qty: 1, total: newItem.price, isWeighted: false });
-      setScanSessionFeedback(`${product.name} — تمت إضافة`);
+      setScanSessionFeedback(t(`${product.name} — تمت إضافة`, `${product.name} — added`));
       setLastScannedBarcode(product.barcode ?? "");
       setQuickAddBarcode(null);
       setScannerKey((k) => k + 1);
@@ -627,7 +632,6 @@ export default function SalesView({
     setQuickAddBarcode(null);
   };
 
-  // ✅ تم إزالة إضافة خطوة التراجع (scanUndoStack و lastCartUndo) عند تأكيد الميزان
   const handleWeightedConfirm = (data: { qty: number; price: number; totalOverride?: number }) => {
     if (!weightedModal) return;
     const { product, target } = weightedModal;
@@ -650,8 +654,6 @@ export default function SalesView({
       const nextQty = existing ? roundQty(existing.qty + newItem.qty) : newItem.qty;
       const nextTotal = existing ? roundMoney(getCartItemTotal(existing) + getCartItemTotal(newItem)) : getCartItemTotal(newItem);
 
-      // ❌ لا نضيف إلى scanUndoStack هنا
-
       setScanSessionItems((previous) => {
         const existingItem = previous.find((item) => (item.variantId || item.productId) === key);
         const others = previous.filter((item) => (item.variantId || item.productId) !== key);
@@ -667,9 +669,8 @@ export default function SalesView({
       });
       setLastScannedKeyNonce({ key, nonce });
       setScanFlyout({ nonce, name: newItem.name, price: newItem.price, qty: nextQty, total: nextTotal, isWeighted: true });
-      setScanSessionFeedback(`${newItem.name} — تمت إضافة ${roundQty(newItem.qty)} كغ`);
+      setScanSessionFeedback(t(`${newItem.name} — تمت إضافة ${roundQty(newItem.qty)} كغ`, `${newItem.name} — added ${roundQty(newItem.qty)} kg`));
     } else {
-      // ❌ لا نضع lastCartUndo هنا
       addItem(newItem);
     }
     setWeightedModal(null);
@@ -727,7 +728,7 @@ export default function SalesView({
     const copyId = `${now.toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     const copyBranch: Branch = {
       id: copyId,
-      name: `${source.name} - نسخة`,
+      name: `${source.name} - ${t("نسخة", "Copy")}`,
       createdAt: now,
       updatedAt: now,
     };
@@ -739,16 +740,17 @@ export default function SalesView({
 
   const handleDeleteBranchInline = (target: Branch) => {
     if (target.id === currentBranchId) return;
-    const ok = window.confirm(
+    const ok = window.confirm(t(
       `هل أنت متأكد من حذف الفرع "${target.name}" وجميع بياناته؟ لا يمكن التراجع.`,
-    );
+      `Are you sure you want to delete branch "${target.name}" and all its data? This cannot be undone.`
+    ));
     if (!ok) return;
     deleteBranch(target.id);
     refreshBranches();
   };
 
   const scanSessionPanel = useMemo(() => (
-    <div className="flex h-full min-h-[150px] flex-col" dir="rtl">
+    <div className="flex h-full min-h-[150px] flex-col" dir={language === "ar" ? "rtl" : "ltr"}>
       <style>{`
         @keyframes scanCardArrived {
           0% { opacity: 0; transform: translateY(-44px) scale(0.86); box-shadow: 0 0 0 2px rgba(212, 175, 55, 0.85), 0 0 22px rgba(212, 175, 55, 0.45); }
@@ -759,22 +761,24 @@ export default function SalesView({
       `}</style>
       <div className="flex shrink-0 items-center justify-between gap-3 px-3 pb-2 pt-3">
         <div>
-          <h2 className="text-xs font-bold text-ivory">المنتجات الممسوحة</h2>
-          <p className="mt-0.5 text-[10px] text-muted-foreground">انقر لزيادة الكمية · اضغط مطولاً لإنقاصها</p>
+          <h2 className="text-xs font-bold text-ivory">{t("المنتجات الممسوحة", "Scanned Products")}</h2>
+          <p className="mt-0.5 text-[10px] text-muted-foreground">{t("انقر لزيادة الكمية · اضغط مطولاً لإنقاصها", "Tap to increase · long-press to decrease")}</p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {scanUndoStack.length > 0 && (
             <button type="button" onClick={handleUndoScan} className="rounded-full border border-red-400/40 bg-red-500/15 px-2.5 py-1 text-[10px] font-bold text-red-200 flex items-center gap-1">
-              <Undo2 size={12} /> تراجع
+              <Undo2 size={12} /> {t("تراجع", "Undo")}
             </button>
           )}
-          <span className="rounded-full border border-gold/20 bg-gold/10 px-2.5 py-1 text-[10px] font-semibold text-gold tabular-nums">{scanSessionItems.length} عنصر</span>
+          <span className="rounded-full border border-gold/20 bg-gold/10 px-2.5 py-1 text-[10px] font-semibold text-gold tabular-nums">
+            {t(`${scanSessionItems.length} عنصر`, `${scanSessionItems.length} items`)}
+          </span>
         </div>
       </div>
       {scanSessionItems.length === 0 ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 pb-4 text-center text-muted-foreground">
           <ScanBarcode size={30} className="text-gold/35" />
-          <p className="text-xs">امسح باركود منتج لإضافته إلى القائمة</p>
+          <p className="text-xs">{t("امسح باركود منتج لإضافته إلى القائمة", "Scan a product barcode to add it")}</p>
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-1">
@@ -794,23 +798,12 @@ export default function SalesView({
         <p className="shrink-0 border-t border-white/[0.06] px-3 py-1.5 text-[10px] text-emerald-300">{scanSessionFeedback}</p>
       )}
     </div>
-  ), [scanSessionCount, scanSessionFeedback, scanSessionItems, scanUndoStack.length, handleUndoScan, lastScannedKeyNonce]);
-
-  const scanSessionAction = (
-    <button type="button" onClick={commitScanSession} disabled={scanSessionCount <= 0} className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl bg-gold px-4 text-right text-black disabled:opacity-40">
-      <span className="min-w-0">
-        <span className="block text-sm font-bold">الانتقال إلى السلة</span>
-        <span className="mt-0.5 block text-[10px] font-medium opacity-75">{scanSessionItems.length} عنصر · {scanSessionTotal.toFixed(2)} {settings.currency}</span>
-      </span>
-      <ShoppingBag size={19} className="shrink-0" />
-    </button>
-  );
-  void scanSessionAction;
+  ), [scanSessionCount, scanSessionFeedback, scanSessionItems, scanUndoStack.length, handleUndoScan, lastScannedKeyNonce, language, t]);
 
   return (
     <div
       className="flex flex-col h-full pb-16 gap-3 px-2 pt-2 bg-[#0b0d10]"
-      style={{ direction: "rtl" }}
+      style={{ direction: language === "ar" ? "rtl" : "ltr" }}
     >
       <div
         className={`glass-card-strong rounded-2xl border border-gold/25 px-4 pt-4 pb-3 relative shadow-lg ${
@@ -835,7 +828,7 @@ export default function SalesView({
                 onClick={onOpenProducts}
                 className="px-3 py-1.5 rounded-lg gold-gradient text-black text-xs font-bold flex items-center gap-1 shrink-0"
               >
-                <Plus size={14} /> إضافة
+                <Plus size={14} /> {t("إضافة", "Add")}
               </button>
             )}
 
@@ -843,13 +836,13 @@ export default function SalesView({
               <button
                 type="button"
                 onClick={() => setBranchMenuOpen((v) => !v)}
-                aria-label="تبديل الفرع"
+                aria-label={t("تبديل الفرع", "Switch branch")}
                 aria-expanded={branchMenuOpen}
                 className="flex items-center gap-1.5 rounded-xl border border-gold/40 bg-gold/10 px-3 py-1.5 text-gold hover:bg-gold/20 transition-colors"
               >
                 <Building2 size={15} />
                 <span className="text-xs font-bold max-w-[110px] truncate">
-                  {currentBranch?.name ?? "الفرع"}
+                  {currentBranch?.name ?? t("الفرع", "Branch")}
                 </span>
                 <ChevronDown
                   size={14}
@@ -865,10 +858,10 @@ export default function SalesView({
                   />
                   <div
                     className="fixed right-3 top-16 z-[90] w-64 max-w-[calc(100vw-1.5rem)] max-h-[70vh] overflow-y-auto rounded-2xl border border-gold/40 bg-[#12110d] p-2.5 shadow-2xl space-y-2"
-                    style={{ direction: "rtl" }}
+                    style={{ direction: language === "ar" ? "rtl" : "ltr" }}
                   >
                     <p className="text-[11px] font-semibold text-gold px-1">
-                      الفروع ({localBranches.length})
+                      {t(`الفروع (${localBranches.length})`, `Branches (${localBranches.length})`)}
                     </p>
 
                     <div className="space-y-1.5">
@@ -898,7 +891,7 @@ export default function SalesView({
                                   type="button"
                                   onClick={() => handleSaveRename(b.id)}
                                   className="p-1.5 rounded-lg bg-gold text-black"
-                                  title="حفظ"
+                                  title={t("حفظ", "Save")}
                                 >
                                   <CheckCircle2 size={13} />
                                 </button>
@@ -909,7 +902,7 @@ export default function SalesView({
                                     setRenameValue("");
                                   }}
                                   className="p-1.5 rounded-lg bg-white/10 text-muted-foreground"
-                                  title="إلغاء"
+                                  title={t("إلغاء", "Cancel")}
                                 >
                                   <X size={13} />
                                 </button>
@@ -945,7 +938,7 @@ export default function SalesView({
                                       setRenameValue(b.name);
                                     }}
                                     className="p-1 rounded-md border border-white/10 bg-white/5 text-muted-foreground hover:text-gold"
-                                    title="تغيير الاسم"
+                                    title={t("تغيير الاسم", "Rename")}
                                   >
                                     <Pencil size={12} />
                                   </button>
@@ -953,7 +946,7 @@ export default function SalesView({
                                     type="button"
                                     onClick={() => handleDuplicateBranchInline(b)}
                                     className="p-1 rounded-md border border-gold/30 bg-gold/10 text-gold hover:bg-gold/20"
-                                    title="نسخ الفرع (منتجات ومتغيرات فقط)"
+                                    title={t("نسخ الفرع (منتجات ومتغيرات فقط)", "Duplicate branch (products/variants only)")}
                                   >
                                     <Copy size={12} />
                                   </button>
@@ -962,11 +955,7 @@ export default function SalesView({
                                     onClick={() => handleDeleteBranchInline(b)}
                                     disabled={isCurrent}
                                     className="p-1 rounded-md border border-red-400/30 bg-red-500/10 text-red-300 hover:bg-red-500/20 disabled:opacity-30"
-                                    title={
-                                      isCurrent
-                                        ? "لا يمكن حذف الفرع الحالي"
-                                        : "حذف الفرع"
-                                    }
+                                    title={isCurrent ? t("لا يمكن حذف الفرع الحالي", "Cannot delete current branch") : t("حذف الفرع", "Delete branch")}
                                   >
                                     <Trash2 size={12} />
                                   </button>
@@ -981,7 +970,7 @@ export default function SalesView({
                     {onCreateBranch && (
                       <div className="border-t border-white/10 pt-2 space-y-1.5">
                         <p className="text-[10px] font-semibold text-gold px-1">
-                          إضافة فرع جديد
+                          {t("إضافة فرع جديد", "Add new branch")}
                         </p>
                         <div className="flex gap-1">
                           <input
@@ -991,9 +980,9 @@ export default function SalesView({
                             onKeyDown={(e) => {
                               if (e.key === "Enter") void handleCreateBranchInline();
                             }}
-                            placeholder="اسم الفرع الجديد"
+                            placeholder={t("اسم الفرع الجديد", "New branch name")}
                             className="h-8 min-w-0 flex-1 rounded-xl border border-gold/30 bg-black/40 px-2 text-[11px] text-ivory placeholder:text-muted-foreground/50 focus:outline-none focus:border-gold"
-                            dir="rtl"
+                            dir={language === "ar" ? "rtl" : "ltr"}
                           />
                           <button
                             type="button"
@@ -1002,7 +991,7 @@ export default function SalesView({
                             className="shrink-0 rounded-xl gold-gradient px-2.5 text-black text-[11px] font-bold flex items-center gap-1 disabled:opacity-40"
                           >
                             <Plus size={13} />
-                            إضافة
+                            {t("إضافة", "Add")}
                           </button>
                         </div>
                       </div>
@@ -1021,10 +1010,10 @@ export default function SalesView({
               : "border-white/10 bg-white/[0.04]"
           }`}
         >
-          <button onClick={() => { setInlineScannerActive(true); barcodeInputRef.current?.focus(); }} className="flex items-center justify-center w-10 h-10 rounded-r-xl shrink-0">
+          <button onClick={() => { setInlineScannerActive(true); barcodeInputRef.current?.focus(); }} className="flex items-center justify-center w-10 h-10 rounded-xl shrink-0">
             <ScanBarcode size={18} />
           </button>
-          <input ref={barcodeInputRef} type="text" value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setShowSearchDropdown(true); }} onKeyDown={handleSearchKeyDown} onFocus={() => { setInlineScannerActive(true); if (searchTerm.trim()) setShowSearchDropdown(true); }} placeholder="ابحث باسم المادة أو المتغير أو الباركود..." className="flex-1 bg-transparent py-2.5 text-sm text-ivory focus:outline-none" dir="rtl" />
+          <input ref={barcodeInputRef} type="text" value={searchTerm} onChange={(e) => { setSearchTerm(e.target.value); setShowSearchDropdown(true); }} onKeyDown={handleSearchKeyDown} onFocus={() => { setInlineScannerActive(true); if (searchTerm.trim()) setShowSearchDropdown(true); }} placeholder={t("ابحث باسم المادة أو المتغير أو الباركود...", "Search by product, variant or barcode...")} className="flex-1 bg-transparent py-2.5 text-sm text-ivory focus:outline-none" dir={language === "ar" ? "rtl" : "ltr"} />
           {searchTerm && (
             <div className="flex items-center shrink-0">
               <button type="button" onClick={() => { setSearchTerm(""); setShowSearchDropdown(false); }} className="w-8 h-10 flex items-center justify-center"><X size={15} /></button>
@@ -1050,9 +1039,9 @@ export default function SalesView({
       <div className="glass-card-strong flex min-h-0 flex-1 flex-col rounded-2xl border border-gold/20 px-4 py-4 shadow-lg">
         {lastCartUndo && !externalScannerOpen && (
           <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-red-400/30 bg-red-500/10 px-3 py-1.5 shrink-0">
-            <span className="text-[11px] text-ivory truncate">تم مسح: <span className="font-bold text-gold">{lastCartUndo.name}</span></span>
+            <span className="text-[11px] text-ivory truncate">{t("تم مسح:", "Scanned:")} <span className="font-bold text-gold">{lastCartUndo.name}</span></span>
             <button type="button" onClick={handleUndoCartScan} className="shrink-0 rounded-lg border border-red-400/40 bg-red-500/20 px-2.5 py-1 text-[10px] font-bold text-red-200 flex items-center gap-1">
-              <Undo2 size={12} /> تراجع
+              <Undo2 size={12} /> {t("تراجع", "Undo")}
             </button>
           </div>
         )}
@@ -1066,21 +1055,21 @@ export default function SalesView({
         {items.length === 0 && (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center text-muted-foreground px-4">
             <ShoppingBag size={40} className="mb-3 opacity-30 text-gold/50" />
-            <p className="text-sm font-medium text-ivory/80">لا توجد منتجات في الفاتورة</p>
+            <p className="text-sm font-medium text-ivory/80">{t("لا توجد منتجات في الفاتورة", "No items in the invoice")}</p>
             {onOpenProducts && (
               <button type="button" onClick={onOpenProducts} className="mt-5 px-7 py-3 rounded-xl gold-gradient text-black text-sm font-bold flex items-center gap-2">
-                <Plus size={18} /> إضافة منتجات
+                <Plus size={18} /> {t("إضافة منتجات", "Add products")}
               </button>
             )}
           </div>
         )}
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">خصم:</span>
+            <span className="text-xs text-muted-foreground">{t("خصم:", "Discount:")}</span>
             <input type="number" value={discount || ""} onChange={(e) => setDiscount(parseFloat(e.target.value) || 0)} className="w-16 bg-white/5 border border-gold/20 rounded-lg px-2 py-1 text-xs text-ivory numeric" dir="ltr" placeholder="0" />
           </div>
           <div className="text-left">
-            <p className="text-[10px] text-muted-foreground">الإجمالي</p>
+            <p className="text-[10px] text-muted-foreground">{t("الإجمالي", "Total")}</p>
             <p className="text-xl font-bold text-gold numeric">{finalTotal.toFixed(2)}<span className="text-xs font-normal mr-1">{settings.currency}</span></p>
           </div>
         </div>
@@ -1090,7 +1079,7 @@ export default function SalesView({
           </button>
           <button onClick={handleCompleteSale} disabled={items.length === 0} className="flex-1 py-3 px-3 rounded-xl gold-gradient text-black font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-40">
             <ShoppingBag size={18} className="shrink-0" />
-            <span>إتمام البيع</span>
+            <span>{t("إتمام البيع", "Complete Sale")}</span>
             {itemCount > 0 && <span className="numeric inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full bg-black/20 text-black text-xs font-extrabold">{itemCount}</span>}
           </button>
           <button type="button" onClick={() => setQuickAddBarcode(NO_BARCODE_LABEL)} className="p-3 rounded-xl bg-gold/10 border border-gold/30 text-gold">
@@ -1108,7 +1097,7 @@ export default function SalesView({
           isBarcodeKnown={(barcode) => Boolean(matchFromBarcode(categories, barcode))}
           onAddUnknownBarcode={(barcode) => scheduleQuickAdd(barcode)}
           onPlayFeedbackSound={(kind) => { if (kind === "new") playMp3Sound(newSoundFile, "new", { vibrate: true }); }}
-          label="مسح منتج"
+          label={t("مسح منتج", "Scan Product")}
           continuous
           bottomPanel={scanSessionPanel}
           reserveBottomSpace
@@ -1131,7 +1120,6 @@ export default function SalesView({
         </div>
       )}
 
-      {/* ✅ جعل النافذة تظهر في الأعلى (items-start pt-4) */}
       {weightedModal && (
         <div className="relative z-[130]">
           <WeightEntryModal
@@ -1162,14 +1150,15 @@ export default function SalesView({
 }
 
 function ConfirmClearCartModal({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void; }) {
+  const { t, language } = useLanguage();
   return (
-    <div className="fixed inset-0 z-[140] flex items-start justify-center p-4 pt-6" dir="rtl">
+    <div className="fixed inset-0 z-[140] flex items-start justify-center p-4 pt-6" dir={language === "ar" ? "rtl" : "ltr"}>
       <div className="absolute inset-0 bg-black/75" onClick={onCancel} />
       <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 border border-red-500/25 text-center animate-slide-up">
-        <h3 className="text-base font-bold text-ivory mb-2">حذف الفاتورة الحالية</h3>
+        <h3 className="text-base font-bold text-ivory mb-2">{t("حذف الفاتورة الحالية", "Clear current invoice")}</h3>
         <div className="mt-5 grid grid-cols-2 gap-2">
-          <button type="button" onClick={onCancel} className="py-2.5 rounded-xl bg-white/5 border border-white/10 text-ivory text-xs font-bold">إلغاء</button>
-          <button type="button" onClick={onConfirm} className="py-2.5 rounded-xl bg-red-600 text-white text-xs font-bold">تأكيد الحذف</button>
+          <button type="button" onClick={onCancel} className="py-2.5 rounded-xl bg-white/5 border border-white/10 text-ivory text-xs font-bold">{t("إلغاء", "Cancel")}</button>
+          <button type="button" onClick={onConfirm} className="py-2.5 rounded-xl bg-red-600 text-white text-xs font-bold">{t("تأكيد الحذف", "Confirm")}</button>
         </div>
       </div>
     </div>
@@ -1177,6 +1166,7 @@ function ConfirmClearCartModal({ onConfirm, onCancel }: { onConfirm: () => void;
 }
 
 function WeightEntryModal({ productName, unitPrice, currency, onConfirm, onClose }: { productName: string; unitPrice: number; currency: string; onConfirm: (data: { qty: number; price: number; totalOverride?: number }) => void; onClose: () => void; }) {
+  const { t, language } = useLanguage();
   const [mode, setMode] = useState<"qty" | "total">("total");
   const [priceInput, setPriceInput] = useState(toLatinDigits(String(unitPrice)));
   const [qtyInput, setQtyInput] = useState("");
@@ -1188,38 +1178,39 @@ function WeightEntryModal({ productName, unitPrice, currency, onConfirm, onClose
   const handleTotalChange = (raw: string) => { const c = cleanDecimal(raw); setTotalInput(c); setMode("total"); if (c.trim() && priceNum > 0) setQtyInput(String(roundQty((parseFloat(c) || 0) / priceNum))); else setQtyInput(""); };
   const confirm = () => {
     if (priceNum <= 0) return;
-    if (mode === "total") { const t = Math.max(0, totalNum); const q = roundQty(t / priceNum); if (q > 0) onConfirm({ qty: q, price: priceNum, totalOverride: roundMoney(t) }); }
+    if (mode === "total") { const t2 = Math.max(0, totalNum); const q = roundQty(t2 / priceNum); if (q > 0) onConfirm({ qty: q, price: priceNum, totalOverride: roundMoney(t2) }); }
     else { const q = roundQty(qtyNum); if (q > 0) onConfirm({ qty: q, price: priceNum }); }
   };
   return (
-    <div className="fixed inset-0 z-[130] flex items-start justify-center p-4 pt-4" dir="rtl">
+    <div className="fixed inset-0 z-[130] flex items-start justify-center p-4 pt-4" dir={language === "ar" ? "rtl" : "ltr"}>
       <div className="absolute inset-0 bg-black/75" onClick={onClose} />
       <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-5 animate-slide-up">
         <div className="flex items-center justify-between mb-3">
-          <div><p className="text-xs text-muted-foreground">إضافة مادة بالوزن / ميزان</p><h3 className="text-base font-bold gold-text">{productName}</h3></div>
+          <div><p className="text-xs text-muted-foreground">{t("إضافة مادة بالوزن / ميزان", "Add weighted item")}</p><h3 className="text-base font-bold gold-text">{productName}</h3></div>
           <button onClick={onClose} className="p-2 rounded-lg text-muted-foreground"><X size={18} /></button>
         </div>
         <div className="grid grid-cols-2 gap-2 mb-4 p-1 rounded-xl bg-white/5 border border-gold/15">
-          <button type="button" onClick={() => setMode("total")} className={`py-2 rounded-lg text-xs font-bold ${mode === "total" ? "gold-gradient text-black" : "text-muted-foreground"}`}>إدخال بالسعر الإجمالي</button>
-          <button type="button" onClick={() => setMode("qty")} className={`py-2 rounded-lg text-xs font-bold ${mode === "qty" ? "gold-gradient text-black" : "text-muted-foreground"}`}>إدخال بالوزن (كغ)</button>
+          <button type="button" onClick={() => setMode("total")} className={`py-2 rounded-lg text-xs font-bold ${mode === "total" ? "gold-gradient text-black" : "text-muted-foreground"}`}>{t("إدخال بالسعر الإجمالي", "Enter total")}</button>
+          <button type="button" onClick={() => setMode("qty")} className={`py-2 rounded-lg text-xs font-bold ${mode === "qty" ? "gold-gradient text-black" : "text-muted-foreground"}`}>{t("إدخال بالوزن (كغ)", "Enter weight (kg)")}</button>
         </div>
         <div className="space-y-3">
-          <div><label className="text-xs text-muted-foreground mb-1 block">سعر الكيلو ({currency})</label><input type="text" inputMode="decimal" value={priceInput} onChange={(e) => setPriceInput(cleanDecimal(e.target.value))} className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-2.5 text-sm text-ivory numeric" dir="ltr" /></div>
+          <div><label className="text-xs text-muted-foreground mb-1 block">{t(`سعر الكيلو (${currency})`, `Price per kg (${currency})`)}</label><input type="text" inputMode="decimal" value={priceInput} onChange={(e) => setPriceInput(cleanDecimal(e.target.value))} className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-2.5 text-sm text-ivory numeric" dir="ltr" /></div>
           {mode === "total" ? (
-            <><div><label className="text-xs text-gold mb-1 block">السعر الإجمالي ({currency})</label><input type="text" inputMode="decimal" value={totalInput} onChange={(e) => handleTotalChange(e.target.value)} placeholder="0.00" className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric" dir="ltr" /></div>
-            <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex justify-between"><span className="text-xs text-muted-foreground">الوزن المحسوب</span><span className="text-base font-bold text-gold numeric">{totalInput.trim() && priceNum > 0 ? `${roundQty(totalNum / priceNum)} كغ` : "—"}</span></div></>
+            <><div><label className="text-xs text-gold mb-1 block">{t(`السعر الإجمالي (${currency})`, `Total price (${currency})`)}</label><input type="text" inputMode="decimal" value={totalInput} onChange={(e) => handleTotalChange(e.target.value)} placeholder="0.00" className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric" dir="ltr" /></div>
+            <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex justify-between"><span className="text-xs text-muted-foreground">{t("الوزن المحسوب", "Computed weight")}</span><span className="text-base font-bold text-gold numeric">{totalInput.trim() && priceNum > 0 ? `${roundQty(totalNum / priceNum)} ${t("كغ", "kg")}` : "—"}</span></div></>
           ) : (
-            <><div><label className="text-xs text-gold mb-1 block">الوزن (كغ)</label><input type="text" inputMode="decimal" value={qtyInput} onChange={(e) => handleQtyChange(e.target.value)} placeholder="0.000" className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric" dir="ltr" /></div>
-            <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex justify-between"><span className="text-xs text-muted-foreground">السعر الإجمالي</span><span className="text-base font-bold text-gold numeric">{qtyInput.trim() && priceNum > 0 ? `${(qtyNum * priceNum).toFixed(2)} ${currency}` : `0.00 ${currency}`}</span></div></>
+            <><div><label className="text-xs text-gold mb-1 block">{t("الوزن (كغ)", "Weight (kg)")}</label><input type="text" inputMode="decimal" value={qtyInput} onChange={(e) => handleQtyChange(e.target.value)} placeholder="0.000" className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric" dir="ltr" /></div>
+            <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex justify-between"><span className="text-xs text-muted-foreground">{t("السعر الإجمالي", "Total price")}</span><span className="text-base font-bold text-gold numeric">{qtyInput.trim() && priceNum > 0 ? `${(qtyNum * priceNum).toFixed(2)} ${currency}` : `0.00 ${currency}`}</span></div></>
           )}
         </div>
-        <button type="button" onClick={confirm} className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm">إضافة إلى الفاتورة</button>
+        <button type="button" onClick={confirm} className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm">{t("إضافة إلى الفاتورة", "Add to invoice")}</button>
       </div>
     </div>
   );
 }
 
 function ScannedProductCard({ item, onIncrease, onDecrease, onRemove, highlightNonce = 0 }: { item: CartItem; onIncrease: () => void; onDecrease: () => void; onRemove: () => void; highlightNonce?: number; }) {
+  const { t } = useLanguage();
   const [feedback, setFeedback] = useState<"increase" | "decrease" | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
@@ -1246,15 +1237,15 @@ function ScannedProductCard({ item, onIncrease, onDecrease, onRemove, highlightN
         <span className="min-w-0 flex-1">
           <span className="block truncate text-xs font-bold text-ivory">{item.name}</span>
           <span className="mt-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-gold tabular-nums" dir="ltr">
-            <span>{item.price.toFixed(2)} DA</span>
-            {item.isWeighted && <span className="rounded bg-gold/15 px-1.5 py-0.5 text-[9px] text-gold" dir="rtl">ميزان</span>}
+            <span>{item.price.toFixed(2)} {t("د.ج", "DA")}</span>
+            {item.isWeighted && <span className="rounded bg-gold/15 px-1.5 py-0.5 text-[9px] text-gold" dir="rtl">{t("ميزان", "Scale")}</span>}
           </span>
-          <span className="mt-1 block text-[10px] font-semibold text-ivory/80 tabular-nums" dir="ltr">{getCartItemTotal(item).toFixed(2)} DA</span>
+          <span className="mt-1 block text-[10px] font-semibold text-ivory/80 tabular-nums" dir="ltr">{getCartItemTotal(item).toFixed(2)} {t("د.ج", "DA")}</span>
         </span>
         <span className="shrink-0 rounded-full border border-gold/35 bg-gold/10 px-2 py-1 text-[11px] font-bold text-gold tabular-nums" dir="ltr">{formatQty(item)}</span>
       </button>
       <div className="flex items-center justify-between gap-1 border-t border-white/[0.06] pt-1.5">
-        <span className="truncate text-[9px] text-muted-foreground">{item.isWeighted ? "±0.25 كغ" : "زيادة / ضغط مطوّل للإنقاص"}</span>
+        <span className="truncate text-[9px] text-muted-foreground">{item.isWeighted ? t("±0.25 كغ", "±0.25 kg") : t("زيادة / ضغط مطوّل للإنقاص", "Tap to inc / long-press to dec")}</span>
         <div className="flex shrink-0 items-center gap-1">
           <button type="button" onClick={onDecrease} className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 text-ivory"><Minus size={13} /></button>
           <button type="button" onClick={onIncrease} className="flex h-7 w-7 items-center justify-center rounded-lg border border-gold/20 text-gold"><Plus size={13} /></button>
@@ -1266,6 +1257,7 @@ function ScannedProductCard({ item, onIncrease, onDecrease, onRemove, highlightN
 }
 
 function PaymentModal({ total, currency, onConfirm, onClose }: { total: number; currency: string; onConfirm: (payment: { paymentMethod: PaymentMethod; paidAmount: number; remainingAmount: number; debtorName?: string; customerPhone?: string; }) => void; onClose: () => void; }) {
+  const { t, language } = useLanguage();
   const [method, setMethod] = useState<"cash" | "credit">("cash");
   const [paidInput, setPaidInput] = useState("");
   const [debtorName, setDebtorName] = useState("");
@@ -1284,43 +1276,43 @@ function PaymentModal({ total, currency, onConfirm, onClose }: { total: number; 
   const needsDebtor = remainingAmount > 0;
   const canConfirm = !needsDebtor || debtorName.trim().length >= 2;
   return (
-    <div className="fixed inset-0 z-[100] flex items-start justify-center p-4 pt-4 overflow-y-auto" dir="rtl">
+    <div className="fixed inset-0 z-[100] flex items-start justify-center p-4 pt-4 overflow-y-auto" dir={language === "ar" ? "rtl" : "ltr"}>
       <div className="absolute inset-0 bg-black/75" onClick={onClose} />
       <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-5 animate-slide-up">
         <div className="flex items-center justify-between mb-4">
-          <div><p className="text-xs text-muted-foreground">إتمام البيع</p><h3 className="text-lg font-bold gold-text">اختر طريقة الدفع</h3></div>
+          <div><p className="text-xs text-muted-foreground">{t("إتمام البيع", "Complete Sale")}</p><h3 className="text-lg font-bold gold-text">{t("اختر طريقة الدفع", "Choose payment method")}</h3></div>
           <button onClick={onClose} className="p-2 rounded-lg text-muted-foreground"><X size={18} /></button>
         </div>
-        <div className="rounded-xl border border-gold/20 bg-gold/5 p-3 mb-4 flex justify-between"><span className="text-sm text-muted-foreground">الإجمالي</span><span className="text-xl font-bold text-gold numeric">{total.toFixed(2)} {currency}</span></div>
+        <div className="rounded-xl border border-gold/20 bg-gold/5 p-3 mb-4 flex justify-between"><span className="text-sm text-muted-foreground">{t("الإجمالي", "Total")}</span><span className="text-xl font-bold text-gold numeric">{total.toFixed(2)} {currency}</span></div>
         <div className="grid grid-cols-2 gap-2">
-          <button onClick={() => setMethod("cash")} className={`rounded-xl border px-2 py-3 flex flex-col items-center gap-1 text-xs ${method === "cash" ? "border-gold bg-gold/15 text-gold" : "border-white/10 bg-white/5 text-muted-foreground"}`}><Banknote size={18} />نقداً</button>
-          <button onClick={() => setMethod("credit")} className={`rounded-xl border px-2 py-3 flex flex-col items-center gap-1 text-xs ${method === "credit" ? "border-gold bg-gold/15 text-gold" : "border-white/10 bg-white/5 text-muted-foreground"}`}><HandCoins size={18} />دين</button>
+          <button onClick={() => setMethod("cash")} className={`rounded-xl border px-2 py-3 flex flex-col items-center gap-1 text-xs ${method === "cash" ? "border-gold bg-gold/15 text-gold" : "border-white/10 bg-white/5 text-muted-foreground"}`}><Banknote size={18} />{t("نقداً", "Cash")}</button>
+          <button onClick={() => setMethod("credit")} className={`rounded-xl border px-2 py-3 flex flex-col items-center gap-1 text-xs ${method === "credit" ? "border-gold bg-gold/15 text-gold" : "border-white/10 bg-white/5 text-muted-foreground"}`}><HandCoins size={18} />{t("دين", "Credit")}</button>
         </div>
         {method === "credit" && (
           <div className="mt-4 space-y-3">
-            <div><label className="text-xs text-muted-foreground mb-1 block">المبلغ المدفوع (اختياري)</label><input type="number" min="0" max={total} step="0.01" value={paidInput} onChange={(e) => setPaidInput(e.target.value)} placeholder="0.00" className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 text-sm text-ivory numeric" dir="ltr" /></div>
+            <div><label className="text-xs text-muted-foreground mb-1 block">{t("المبلغ المدفوع (اختياري)", "Paid amount (optional)")}</label><input type="number" min="0" max={total} step="0.01" value={paidInput} onChange={(e) => setPaidInput(e.target.value)} placeholder="0.00" className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 text-sm text-ivory numeric" dir="ltr" /></div>
             <div>
-              <label className="text-xs text-muted-foreground mb-1 block">اسم الزبون المدين</label>
+              <label className="text-xs text-muted-foreground mb-1 block">{t("اسم الزبون المدين", "Debtor name")}</label>
               <div className="relative z-[120]">
-                <input type="text" value={debtorName} onChange={(e) => { setDebtorName(e.target.value); setShowDebtorSuggestions(true); }} onFocus={() => setShowDebtorSuggestions(true)} placeholder="اكتب اسم الزبون أو اختر من القائمة" className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 pl-10 text-sm text-ivory" />
+                <input type="text" value={debtorName} onChange={(e) => { setDebtorName(e.target.value); setShowDebtorSuggestions(true); }} onFocus={() => setShowDebtorSuggestions(true)} placeholder={t("اكتب اسم الزبون أو اختر من القائمة", "Type debtor name or choose from list")} className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 pl-10 text-sm text-ivory" />
                 <button type="button" onClick={() => setShowDebtorSuggestions((p) => !p)} className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 text-gold"><ChevronDown size={18} /></button>
                 {showDebtorSuggestions && (
                   <>
                     <div className="fixed inset-0 z-[110]" onClick={() => setShowDebtorSuggestions(false)} />
                     <div className="absolute right-0 left-0 top-full mt-1 z-[120] max-h-44 overflow-y-auto rounded-xl border border-gold/30 bg-[#14130f]">
                       {filteredDebtorNames.map((name) => (
-                        <button key={name} type="button" onClick={() => { setDebtorName(name); setShowDebtorSuggestions(false); }} className="w-full px-3 py-2.5 text-right text-xs text-ivory hover:bg-gold/15 flex justify-between">{name}<span className="text-[10px] text-gold/70">اختيار</span></button>
+                        <button key={name} type="button" onClick={() => { setDebtorName(name); setShowDebtorSuggestions(false); }} className="w-full px-3 py-2.5 text-right text-xs text-ivory hover:bg-gold/15 flex justify-between">{name}<span className="text-[10px] text-gold/70">{t("اختيار", "Select")}</span></button>
                       ))}
                     </div>
                   </>
                 )}
               </div>
             </div>
-            <div className="flex justify-between rounded-xl bg-red-500/10 border border-red-500/20 px-3 py-2"><span className="text-xs text-muted-foreground">المتبقي على الزبون</span><span className="text-sm font-bold text-red-300 numeric">{remainingAmount.toFixed(2)} {currency}</span></div>
+            <div className="flex justify-between rounded-xl bg-red-500/10 border border-red-500/20 px-3 py-2"><span className="text-xs text-muted-foreground">{t("المتبقي على الزبون", "Remaining on debtor")}</span><span className="text-sm font-bold text-red-300 numeric">{remainingAmount.toFixed(2)} {currency}</span></div>
           </div>
         )}
-        <div className="mt-4"><label className="text-xs text-muted-foreground mb-1 block">هاتف العميل (اختياري)</label><input type="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder="رقم الهاتف" className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 text-sm text-ivory numeric" dir="ltr" /></div>
-        <button onClick={() => canConfirm && onConfirm({ paymentMethod: method, paidAmount, remainingAmount, debtorName: needsDebtor ? debtorName.trim() : undefined, customerPhone: customerPhone.trim() || undefined })} disabled={!canConfirm} className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm disabled:opacity-40">تأكيد البيع</button>
+        <div className="mt-4"><label className="text-xs text-muted-foreground mb-1 block">{t("هاتف العميل (اختياري)", "Customer phone (optional)")}</label><input type="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder={t("رقم الهاتف", "Phone number")} className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 text-sm text-ivory numeric" dir="ltr" /></div>
+        <button onClick={() => canConfirm && onConfirm({ paymentMethod: method, paidAmount, remainingAmount, debtorName: needsDebtor ? debtorName.trim() : undefined, customerPhone: customerPhone.trim() || undefined })} disabled={!canConfirm} className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm disabled:opacity-40">{t("تأكيد البيع", "Confirm Sale")}</button>
       </div>
     </div>
   );
