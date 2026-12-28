@@ -18,8 +18,10 @@ import {
   Play,
   BarChart3,
   Palette,
+  Globe,
 } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
+import { useLanguage } from "../lib/language";
 import type { AppSettings, Branch } from "../types";
 import { FONT_FAMILIES } from "../types";
 import { getActiveBranchId, getSettings, saveSettings } from "../services/localDB";
@@ -32,46 +34,38 @@ interface SettingsDrawerProps {
   onSwitchBranch: () => void;
 }
 
-type View = "main" | "general" | "printer" | "store" | "sounds" | "themes";
-
-const titles: Record<View, string> = {
-  main: "الإعدادات",
-  store: "إعدادات المتجر",
-  general: "إعدادات عامة",
-  printer: "إعدادات الطابعة",
-  sounds: "إعدادات صوت الماسح",
-  themes: "الثيمات",
-};
+type View = "main" | "general" | "printer" | "store" | "sounds" | "themes" | "language";
 
 const fonts: { id: AppSettings["fontFamily"]; label: string }[] = [
   { id: "cairo", label: "Cairo" },
   { id: "tajawal", label: "Tajawal" },
-  { id: "naskh", label: "النسخ" },
-  { id: "kufi", label: "الكوفي" },
-  { id: "ruqaa", label: "الرقعة" },
+  { id: "naskh", label: "النسخ / Naskh" },
+  { id: "kufi", label: "الكوفي / Kufi" },
+  { id: "ruqaa", label: "الرقعة / Ruqaa" },
 ];
 
 const themes: {
   id: NonNullable<AppSettings["appTheme"]>;
-  label: string;
+  labelAr: string;
+  labelEn: string;
   preview: string;
 }[] = [
-  { id: "green", label: "الأخضر الملكي (الافتراضي)", preview: "linear-gradient(135deg,#14684c,#0b4632,#06291e)" },
-  { id: "navy", label: "الكحلي الملكي", preview: "linear-gradient(135deg,#1d4a8a,#102c59,#07162f)" },
-  { id: "maroon", label: "العنابي الملكي", preview: "linear-gradient(135deg,#8a2341,#5a1129,#2e0714)" },
-  { id: "black", label: "الأسود الفاخر", preview: "linear-gradient(135deg,#222222,#0d0d0d,#000000)" },
-  { id: "cream", label: "الكريمي الفاتح", preview: "linear-gradient(135deg,#fffaf0,#f4e6c4,#e6cf9c)" },
+  { id: "green", labelAr: "الأخضر الملكي (الافتراضي)", labelEn: "Royal Green (Default)", preview: "linear-gradient(135deg,#14684c,#0b4632,#06291e)" },
+  { id: "navy", labelAr: "الكحلي الملكي", labelEn: "Royal Navy", preview: "linear-gradient(135deg,#1d4a8a,#102c59,#07162f)" },
+  { id: "maroon", labelAr: "العنابي الملكي", labelEn: "Royal Maroon", preview: "linear-gradient(135deg,#8a2341,#5a1129,#2e0714)" },
+  { id: "black", labelAr: "الأسود الفاخر", labelEn: "Luxury Black", preview: "linear-gradient(135deg,#222222,#0d0d0d,#000000)" },
+  { id: "cream", labelAr: "الكريمي الفاتح", labelEn: "Light Cream", preview: "linear-gradient(135deg,#fffaf0,#f4e6c4,#e6cf9c)" },
 ];
 
 const FOUND_SOUND_STORAGE_KEY = "royal_pos_scan_found_sound_v1";
 const NEW_SOUND_STORAGE_KEY = "royal_pos_scan_new_sound_v1";
 
 const SOUND_FILES = [
-  { file: "03_double_beep.mp3", label: "صفير مزدوج", description: "نغمة قصيرة مزدوجة كلاسيكية" },
-  { file: "04_succes_montant.mp3", label: "نجاح / صاعد", description: "نغمة نجاح واضحة" },
-  { file: "06_caisse.mp3", label: "جرس الصندوق", description: "صوت الكاشير الكلاسيكي" },
-  { file: "09_erreur.mp3", label: "خطأ / تنبيه", description: "نغمة تحذير أو خطأ" },
-  { file: "10_produit_inconnu.mp3", label: "منتج غير معروف", description: "تنبيه المادة غير المسجلة" },
+  { file: "03_double_beep.mp3", labelAr: "صفير مزدوج", labelEn: "Double Beep", descAr: "نغمة قصيرة مزدوجة كلاسيكية", descEn: "Classic short double beep" },
+  { file: "04_succes_montant.mp3", labelAr: "نجاح / صاعد", labelEn: "Success / Rising", descAr: "نغمة نجاح واضحة", descEn: "Clear success tone" },
+  { file: "06_caisse.mp3", labelAr: "جرس الصندوق", labelEn: "Cash Register", descAr: "صوت الكاشير الكلاسيكي", descEn: "Classic cashier sound" },
+  { file: "09_erreur.mp3", labelAr: "خطأ / تنبيه", labelEn: "Error / Alert", descAr: "نغمة تحذير أو خطأ", descEn: "Warning or error tone" },
+  { file: "10_produit_inconnu.mp3", labelAr: "منتج غير معروف", labelEn: "Unknown Product", descAr: "تنبيه المادة غير المسجلة", descEn: "Unregistered product alert" },
 ];
 
 const inputClass =
@@ -84,7 +78,18 @@ export default function SettingsDrawer({
   onSwitchBranch,
 }: SettingsDrawerProps) {
   const { settings, updateSettings } = useSettings();
+  const { language, setLanguage, t } = useLanguage();
   const [view, setView] = useState<View>("main");
+
+  const titles: Record<View, string> = {
+    main: t("الإعدادات", "Settings"),
+    store: t("إعدادات المتجر", "Store Settings"),
+    general: t("إعدادات عامة", "General Settings"),
+    printer: t("إعدادات الطابعة", "Printer Settings"),
+    sounds: t("إعدادات صوت الماسح", "Scanner Sounds"),
+    themes: t("الثيمات", "Themes"),
+    language: t("اللغة", "Language"),
+  };
 
   const savedPassword = (settings.inventoryPassword ?? "").trim();
   const isLocked = savedPassword.length > 0;
@@ -199,102 +204,102 @@ export default function SettingsDrawer({
     setError("");
     setSuccess("");
     if (passwordInput.trim().length < 1) {
-      setError("أدخل كلمة سر أولاً");
+      setError(t("أدخل كلمة سر أولاً", "Enter a password first"));
       return;
     }
     if (passwordInput.trim() !== confirmInput.trim()) {
-      setError("كلمة السر وتأكيد كلمة السر غير متطابقين");
+      setError(t("كلمة السر وتأكيد كلمة السر غير متطابقين", "Password and confirmation do not match"));
       return;
     }
     persistPassword(passwordInput.trim());
     resetFields();
     setMode("idle");
-    setSuccess("تم قفل إدارة المخزون بنجاح. احتفظ بكلمة السر!");
+    setSuccess(t("تم قفل إدارة المخزون بنجاح. احتفظ بكلمة السر!", "Inventory management locked successfully. Keep your password!"));
   };
 
   const handleChangePassword = () => {
     setError("");
     setSuccess("");
     if (oldPasswordInput.trim() !== savedPassword) {
-      setError("كلمة السر الحالية غير صحيحة");
+      setError(t("كلمة السر الحالية غير صحيحة", "Current password is incorrect"));
       return;
     }
     if (passwordInput.trim().length < 1) {
-      setError("أدخل كلمة السر الجديدة");
+      setError(t("أدخل كلمة السر الجديدة", "Enter the new password"));
       return;
     }
     if (passwordInput.trim() !== confirmInput.trim()) {
-      setError("كلمة السر الجديدة وتأكيدها غير متطابقين");
+      setError(t("كلمة السر الجديدة وتأكيدها غير متطابقين", "New password and confirmation do not match"));
       return;
     }
     persistPassword(passwordInput.trim());
     resetFields();
     setMode("idle");
-    setSuccess("تم تغيير كلمة السر بنجاح");
+    setSuccess(t("تم تغيير كلمة السر بنجاح", "Password changed successfully"));
   };
 
   const handleRemoveLock = () => {
     setError("");
     setSuccess("");
     if (oldPasswordInput.trim() !== savedPassword) {
-      setError("كلمة السر الحالية غير صحيحة");
+      setError(t("كلمة السر الحالية غير صحيحة", "Current password is incorrect"));
       return;
     }
     persistPassword("");
     resetFields();
     setMode("idle");
-    setSuccess("تم إلغاء القفل");
+    setSuccess(t("تم إلغاء القفل", "Lock removed"));
   };
 
   const handleReportsLock = () => {
     setReportsError("");
     setReportsSuccess("");
     if (reportsPasswordInput.trim().length < 1) {
-      setReportsError("أدخل كلمة سر أولاً");
+      setReportsError(t("أدخل كلمة سر أولاً", "Enter a password first"));
       return;
     }
     if (reportsPasswordInput.trim() !== reportsConfirmInput.trim()) {
-      setReportsError("كلمة السر وتأكيد كلمة السر غير متطابقين");
+      setReportsError(t("كلمة السر وتأكيد كلمة السر غير متطابقين", "Password and confirmation do not match"));
       return;
     }
     persistReportsPassword(reportsPasswordInput.trim());
     resetReportsFields();
     setReportsMode("idle");
-    setReportsSuccess("تم قفل صفحة التقارير بنجاح");
+    setReportsSuccess(t("تم قفل صفحة التقارير بنجاح", "Reports page locked successfully"));
   };
 
   const handleReportsChangePassword = () => {
     setReportsError("");
     setReportsSuccess("");
     if (reportsOldPasswordInput.trim() !== savedReportsPassword) {
-      setReportsError("كلمة السر الحالية غير صحيحة");
+      setReportsError(t("كلمة السر الحالية غير صحيحة", "Current password is incorrect"));
       return;
     }
     if (reportsPasswordInput.trim().length < 1) {
-      setReportsError("أدخل كلمة السر الجديدة");
+      setReportsError(t("أدخل كلمة السر الجديدة", "Enter the new password"));
       return;
     }
     if (reportsPasswordInput.trim() !== reportsConfirmInput.trim()) {
-      setReportsError("كلمة السر الجديدة وتأكيدها غير متطابقين");
+      setReportsError(t("كلمة السر الجديدة وتأكيدها غير متطابقين", "New password and confirmation do not match"));
       return;
     }
     persistReportsPassword(reportsPasswordInput.trim());
     resetReportsFields();
     setReportsMode("idle");
-    setReportsSuccess("تم تغيير كلمة سر التقارير");
+    setReportsSuccess(t("تم تغيير كلمة سر التقارير", "Reports password changed"));
   };
 
   const handleReportsRemoveLock = () => {
     setReportsError("");
     setReportsSuccess("");
     if (reportsOldPasswordInput.trim() !== savedReportsPassword) {
-      setReportsError("كلمة السر الحالية غير صحيحة");
+      setReportsError(t("كلمة السر الحالية غير صحيحة", "Current password is incorrect"));
       return;
     }
     persistReportsPassword("");
     resetReportsFields();
     setReportsMode("idle");
-    setReportsSuccess("تم إلغاء قفل التقارير");
+    setReportsSuccess(t("تم إلغاء قفل التقارير", "Reports lock removed"));
   };
 
   const chooseFoundSound = (file: string) => {
@@ -317,25 +322,31 @@ export default function SettingsDrawer({
     {
       id: "store" as const,
       label: titles.store,
-      hint: "البيع عند نفاد المخزون، قفل المخزون، قفل التقارير",
+      hint: t("البيع عند نفاد المخزون، قفل المخزون، قفل التقارير", "Sell on zero stock, inventory lock, reports lock"),
       Icon: Store,
     },
     {
       id: "general" as const,
       label: titles.general,
-      hint: "الاسم، الهاتف، العملة، الخط، صوت الماسح",
+      hint: t("الاسم، الهاتف، العملة، الخط، صوت الماسح", "Name, phone, currency, font, scanner sound"),
       Icon: GitBranch,
     },
     {
       id: "themes" as const,
       label: titles.themes,
-      hint: "تغيير ألوان ومظهر التطبيق",
+      hint: t("تغيير ألوان ومظهر التطبيق", "Change app colors and appearance"),
       Icon: Palette,
+    },
+    {
+      id: "language" as const,
+      label: titles.language,
+      hint: t("تبديل لغة التطبيق بين العربية والإنجليزية", "Switch app language between Arabic and English"),
+      Icon: Globe,
     },
     {
       id: "printer" as const,
       label: titles.printer,
-      hint: "إضافة الطابعات واختبارها",
+      hint: t("إضافة الطابعات واختبارها", "Add and test printers"),
       Icon: Printer,
     },
   ];
@@ -349,7 +360,7 @@ export default function SettingsDrawer({
         className={`fixed top-0 right-0 h-full w-[300px] max-w-[85vw] z-[70] glass-card-strong border-l border-gold/30 transition-transform duration-300 ease-out ${
           open ? "translate-x-0" : "translate-x-full"
         }`}
-        style={{ direction: "rtl" }}
+        style={{ direction: language === "ar" ? "rtl" : "ltr" }}
       >
         <div className="flex items-center justify-between p-4 border-b border-gold/20">
           <div className="flex items-center gap-1">
@@ -357,7 +368,7 @@ export default function SettingsDrawer({
               <button
                 onClick={() => setView("main")}
                 className="p-1 rounded-lg hover:bg-white/5 text-gold"
-                aria-label="رجوع"
+                aria-label="Back"
               >
                 <ChevronRight size={22} />
               </button>
@@ -367,7 +378,7 @@ export default function SettingsDrawer({
           <button
             onClick={onClose}
             className="p-2 rounded-lg hover:bg-white/5 text-muted-foreground"
-            aria-label="إغلاق"
+            aria-label="Close"
           >
             <X size={20} />
           </button>
@@ -402,10 +413,10 @@ export default function SettingsDrawer({
                   <PackageCheck size={18} className="text-gold shrink-0 mt-0.5" />
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-ivory">
-                      البيع عند نفاد المخزون
+                      {t("البيع عند نفاد المخزون", "Sell on zero stock")}
                     </p>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
-                      السماح بإتمام البيع حتى لو كان المخزون صفر
+                      {t("السماح بإتمام البيع حتى لو كان المخزون صفر", "Allow selling even when stock is zero")}
                     </p>
                   </div>
                 </div>
@@ -419,7 +430,7 @@ export default function SettingsDrawer({
                 />
               </label>
 
-              {/* قفل إدارة المخزون */}
+              {/* Inventory lock */}
               <div className="rounded-xl border border-gold/20 bg-white/5 p-3.5 space-y-3">
                 <div className="flex items-center gap-2.5">
                   <Lock
@@ -427,11 +438,11 @@ export default function SettingsDrawer({
                     className={isLocked ? "text-emerald-400 shrink-0" : "text-gold shrink-0"}
                   />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ivory">قفل إدارة المخزون</p>
+                    <p className="text-sm font-semibold text-ivory">{t("قفل إدارة المخزون", "Lock inventory management")}</p>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
                       {isLocked
-                        ? "إدارة المنتجات وإجمالي التكلفة والبيع مقفلة حالياً"
-                        : "عند تعيين كلمة سر، ستُقفل إدارة المنتجات وإجمالي التكلفة والبيع"}
+                        ? t("إدارة المنتجات وإجمالي التكلفة والبيع مقفلة حالياً", "Products management and totals are currently locked")
+                        : t("عند تعيين كلمة سر، ستُقفل إدارة المنتجات وإجمالي التكلفة والبيع", "Setting a password locks products management and totals")}
                     </p>
                   </div>
                 </div>
@@ -447,7 +458,7 @@ export default function SettingsDrawer({
                           setError("");
                           setSuccess("");
                         }}
-                        placeholder="كلمة السر"
+                        placeholder={t("كلمة السر", "Password")}
                         className={`${inputClass} pl-10`}
                         dir="ltr"
                         autoComplete="new-password"
@@ -469,7 +480,7 @@ export default function SettingsDrawer({
                           setError("");
                           setSuccess("");
                         }}
-                        placeholder="تأكيد كلمة السر"
+                        placeholder={t("تأكيد كلمة السر", "Confirm password")}
                         className={`${inputClass} pl-10`}
                         dir="ltr"
                         autoComplete="new-password"
@@ -494,7 +505,7 @@ export default function SettingsDrawer({
                       className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold flex items-center justify-center gap-1.5"
                     >
                       <Lock size={14} />
-                      تأكيد كلمة السر والقفل
+                      {t("تأكيد كلمة السر والقفل", "Confirm password and lock")}
                     </button>
                   </>
                 ) : (
@@ -512,7 +523,7 @@ export default function SettingsDrawer({
                           mode === "change" ? "gold-gradient text-black" : "text-muted-foreground"
                         }`}
                       >
-                        تغيير كلمة السر
+                        {t("تغيير كلمة السر", "Change password")}
                       </button>
                       <button
                         type="button"
@@ -526,7 +537,7 @@ export default function SettingsDrawer({
                           mode === "remove" ? "bg-red-500/20 text-red-300" : "text-muted-foreground"
                         }`}
                       >
-                        إلغاء القفل
+                        {t("إلغاء القفل", "Remove lock")}
                       </button>
                     </div>
 
@@ -541,7 +552,7 @@ export default function SettingsDrawer({
                               setError("");
                               setSuccess("");
                             }}
-                            placeholder="كلمة السر الحالية"
+                            placeholder={t("كلمة السر الحالية", "Current password")}
                             className={`${inputClass} pl-10`}
                             dir="ltr"
                             autoComplete="current-password"
@@ -563,7 +574,7 @@ export default function SettingsDrawer({
                               setError("");
                               setSuccess("");
                             }}
-                            placeholder="كلمة السر الجديدة"
+                            placeholder={t("كلمة السر الجديدة", "New password")}
                             className={`${inputClass} pl-10`}
                             dir="ltr"
                             autoComplete="new-password"
@@ -585,7 +596,7 @@ export default function SettingsDrawer({
                               setError("");
                               setSuccess("");
                             }}
-                            placeholder="تأكيد كلمة السر الجديدة"
+                            placeholder={t("تأكيد كلمة السر الجديدة", "Confirm new password")}
                             className={`${inputClass} pl-10`}
                             dir="ltr"
                             autoComplete="new-password"
@@ -609,7 +620,7 @@ export default function SettingsDrawer({
                           onClick={handleChangePassword}
                           className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold"
                         >
-                          تغيير كلمة السر
+                          {t("تغيير كلمة السر", "Change password")}
                         </button>
                       </>
                     )}
@@ -625,7 +636,7 @@ export default function SettingsDrawer({
                               setError("");
                               setSuccess("");
                             }}
-                            placeholder="كلمة السر الحالية"
+                            placeholder={t("كلمة السر الحالية", "Current password")}
                             className={`${inputClass} pl-10`}
                             dir="ltr"
                             autoComplete="current-password"
@@ -649,7 +660,7 @@ export default function SettingsDrawer({
                           onClick={handleRemoveLock}
                           className="w-full py-2.5 rounded-xl bg-red-500/20 border border-red-400/30 text-red-300 text-xs font-bold"
                         >
-                          تأكيد إلغاء القفل
+                          {t("تأكيد إلغاء القفل", "Confirm unlock")}
                         </button>
                       </>
                     )}
@@ -657,7 +668,7 @@ export default function SettingsDrawer({
                 )}
               </div>
 
-              {/* ✅ قفل صفحة التقارير */}
+              {/* Reports lock */}
               <div className="rounded-xl border border-gold/20 bg-white/5 p-3.5 space-y-3">
                 <div className="flex items-center gap-2.5">
                   <BarChart3
@@ -665,11 +676,11 @@ export default function SettingsDrawer({
                     className={isReportsLocked ? "text-emerald-400 shrink-0" : "text-gold shrink-0"}
                   />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ivory">قفل صفحة التقارير</p>
+                    <p className="text-sm font-semibold text-ivory">{t("قفل صفحة التقارير", "Lock reports page")}</p>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
                       {isReportsLocked
-                        ? "صفحة التقارير محمية بكلمة سر حالياً"
-                        : "عند تعيين كلمة سر، لن تُفتح صفحة التقارير إلا بعد إدخالها"}
+                        ? t("صفحة التقارير محمية بكلمة سر حالياً", "Reports page is password protected")
+                        : t("عند تعيين كلمة سر، لن تُفتح صفحة التقارير إلا بعد إدخالها", "Setting a password protects the reports page")}
                     </p>
                   </div>
                 </div>
@@ -685,7 +696,7 @@ export default function SettingsDrawer({
                           setReportsError("");
                           setReportsSuccess("");
                         }}
-                        placeholder="كلمة السر"
+                        placeholder={t("كلمة السر", "Password")}
                         className={`${inputClass} pl-10`}
                         dir="ltr"
                         autoComplete="new-password"
@@ -707,7 +718,7 @@ export default function SettingsDrawer({
                           setReportsError("");
                           setReportsSuccess("");
                         }}
-                        placeholder="تأكيد كلمة السر"
+                        placeholder={t("تأكيد كلمة السر", "Confirm password")}
                         className={`${inputClass} pl-10`}
                         dir="ltr"
                         autoComplete="new-password"
@@ -732,7 +743,7 @@ export default function SettingsDrawer({
                       className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold flex items-center justify-center gap-1.5"
                     >
                       <Lock size={14} />
-                      تأكيد كلمة السر والقفل
+                      {t("تأكيد كلمة السر والقفل", "Confirm password and lock")}
                     </button>
                   </>
                 ) : (
@@ -752,7 +763,7 @@ export default function SettingsDrawer({
                             : "text-muted-foreground"
                         }`}
                       >
-                        تغيير كلمة السر
+                        {t("تغيير كلمة السر", "Change password")}
                       </button>
                       <button
                         type="button"
@@ -768,7 +779,7 @@ export default function SettingsDrawer({
                             : "text-muted-foreground"
                         }`}
                       >
-                        إلغاء القفل
+                        {t("إلغاء القفل", "Remove lock")}
                       </button>
                     </div>
 
@@ -783,7 +794,7 @@ export default function SettingsDrawer({
                               setReportsError("");
                               setReportsSuccess("");
                             }}
-                            placeholder="كلمة السر الحالية"
+                            placeholder={t("كلمة السر الحالية", "Current password")}
                             className={`${inputClass} pl-10`}
                             dir="ltr"
                           />
@@ -804,7 +815,7 @@ export default function SettingsDrawer({
                               setReportsError("");
                               setReportsSuccess("");
                             }}
-                            placeholder="كلمة السر الجديدة"
+                            placeholder={t("كلمة السر الجديدة", "New password")}
                             className={`${inputClass} pl-10`}
                             dir="ltr"
                           />
@@ -825,7 +836,7 @@ export default function SettingsDrawer({
                               setReportsError("");
                               setReportsSuccess("");
                             }}
-                            placeholder="تأكيد كلمة السر الجديدة"
+                            placeholder={t("تأكيد كلمة السر الجديدة", "Confirm new password")}
                             className={`${inputClass} pl-10`}
                             dir="ltr"
                           />
@@ -848,7 +859,7 @@ export default function SettingsDrawer({
                           onClick={handleReportsChangePassword}
                           className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold"
                         >
-                          تغيير كلمة السر
+                          {t("تغيير كلمة السر", "Change password")}
                         </button>
                       </>
                     )}
@@ -864,7 +875,7 @@ export default function SettingsDrawer({
                               setReportsError("");
                               setReportsSuccess("");
                             }}
-                            placeholder="كلمة السر الحالية"
+                            placeholder={t("كلمة السر الحالية", "Current password")}
                             className={`${inputClass} pl-10`}
                             dir="ltr"
                           />
@@ -887,7 +898,7 @@ export default function SettingsDrawer({
                           onClick={handleReportsRemoveLock}
                           className="w-full py-2.5 rounded-xl bg-red-500/20 border border-red-400/30 text-red-300 text-xs font-bold"
                         >
-                          تأكيد إلغاء القفل
+                          {t("تأكيد إلغاء القفل", "Confirm unlock")}
                         </button>
                       </>
                     )}
@@ -902,7 +913,7 @@ export default function SettingsDrawer({
               <div className="space-y-3">
                 <div className="flex items-center gap-2 text-gold">
                   <Store size={16} />
-                  <span className="text-sm font-semibold">اسم المتجر</span>
+                  <span className="text-sm font-semibold">{t("اسم المتجر", "Store name")}</span>
                 </div>
                 <input
                   type="text"
@@ -916,7 +927,7 @@ export default function SettingsDrawer({
               <div className="space-y-3">
                 <div className="flex items-center gap-2 text-gold">
                   <Phone size={16} />
-                  <span className="text-sm font-semibold">هاتف المتجر</span>
+                  <span className="text-sm font-semibold">{t("هاتف المتجر", "Store phone")}</span>
                 </div>
                 <input
                   type="tel"
@@ -924,13 +935,13 @@ export default function SettingsDrawer({
                   onChange={(e) => updateSettings({ storePhone: e.target.value })}
                   className={inputClass}
                   dir="ltr"
-                  placeholder="رقم هاتف المتجر"
+                  placeholder={t("رقم هاتف المتجر", "Store phone number")}
                 />
               </div>
 
               <div className="space-y-3">
                 <div className="flex items-center gap-2 text-gold">
-                  <span className="text-sm font-semibold">العملة</span>
+                  <span className="text-sm font-semibold">{t("العملة", "Currency")}</span>
                 </div>
                 <input
                   type="text"
@@ -944,7 +955,7 @@ export default function SettingsDrawer({
               <div className="space-y-3">
                 <div className="flex items-center gap-2 text-gold">
                   <Type size={16} />
-                  <span className="text-sm font-semibold">نوع الخط</span>
+                  <span className="text-sm font-semibold">{t("نوع الخط", "Font type")}</span>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   {fonts.map(({ id, label }) => (
@@ -968,7 +979,7 @@ export default function SettingsDrawer({
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-gold">
                     <Maximize2 size={16} />
-                    <span className="text-sm font-semibold">حجم خط المنتجات</span>
+                    <span className="text-sm font-semibold">{t("حجم خط المنتجات", "Products font size")}</span>
                   </div>
                   <span className="text-xs numeric text-muted-foreground">
                     {settings.productsFontSize ?? settings.fontSize}px
@@ -996,7 +1007,7 @@ export default function SettingsDrawer({
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-gold">
                     <Maximize2 size={16} />
-                    <span className="text-sm font-semibold">حجم خط الأزرار</span>
+                    <span className="text-sm font-semibold">{t("حجم خط الأزرار", "Buttons font size")}</span>
                   </div>
                   <span className="text-xs numeric text-muted-foreground">
                     {settings.buttonsFontSize ?? settings.fontSize}px
@@ -1028,9 +1039,9 @@ export default function SettingsDrawer({
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Volume2 size={18} className="text-gold shrink-0" />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ivory">إعدادات صوت الماسح</p>
+                    <p className="text-sm font-semibold text-ivory">{t("إعدادات صوت الماسح", "Scanner sound settings")}</p>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
-                      اختيار نغمات المسح للمنتج المسجل وغير المسجل
+                      {t("اختيار نغمات المسح للمنتج المسجل وغير المسجل", "Choose scanner sounds for known/unknown products")}
                     </p>
                   </div>
                 </div>
@@ -1039,20 +1050,19 @@ export default function SettingsDrawer({
             </>
           )}
 
-          {/* ✅ قسم الثيمات */}
           {view === "themes" && (
             <div className="space-y-3">
               <p className="text-xs text-muted-foreground">
-                اختر مظهر التطبيق المفضل لديك
+                {t("اختر مظهر التطبيق المفضل لديك", "Choose your preferred app theme")}
               </p>
               <div className="space-y-2">
-                {themes.map((t) => {
-                  const current = (settings.appTheme || "green") === t.id;
+                {themes.map((th) => {
+                  const current = (settings.appTheme || "green") === th.id;
                   return (
                     <button
-                      key={t.id}
+                      key={th.id}
                       type="button"
-                      onClick={() => updateSettings({ appTheme: t.id })}
+                      onClick={() => updateSettings({ appTheme: th.id })}
                       className={`w-full flex items-center justify-between gap-3 rounded-xl border p-3 text-right transition-all ${
                         current
                           ? "border-gold bg-gold/10"
@@ -1062,16 +1072,48 @@ export default function SettingsDrawer({
                       <div className="flex items-center gap-3 min-w-0">
                         <span
                           className="h-9 w-9 rounded-lg border border-white/20 shrink-0 shadow-inner"
-                          style={{ background: t.preview }}
+                          style={{ background: th.preview }}
                         />
                         <span className="text-sm font-semibold text-ivory truncate">
-                          {t.label}
+                          {t(th.labelAr, th.labelEn)}
                         </span>
                       </div>
                       {current && <Check size={16} className="text-gold shrink-0" />}
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {view === "language" && (
+            <div className="space-y-3">
+              <p className="text-xs text-muted-foreground">
+                {t("اختر لغة التطبيق", "Choose app language")}
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLanguage("ar")}
+                  className={`py-3 rounded-xl border text-sm font-bold transition ${
+                    language === "ar"
+                      ? "border-gold bg-gold/10 text-gold"
+                      : "border-white/10 bg-white/5 text-muted-foreground hover:border-gold/40"
+                  }`}
+                >
+                  العربية
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLanguage("en")}
+                  className={`py-3 rounded-xl border text-sm font-bold transition ${
+                    language === "en"
+                      ? "border-gold bg-gold/10 text-gold"
+                      : "border-white/10 bg-white/5 text-muted-foreground hover:border-gold/40"
+                  }`}
+                >
+                  English
+                </button>
               </div>
             </div>
           )}
@@ -1086,7 +1128,7 @@ export default function SettingsDrawer({
                     soundTab === "found" ? "gold-gradient text-black" : "text-muted-foreground"
                   }`}
                 >
-                  المادة المسجلة
+                  {t("المادة المسجلة", "Known product")}
                 </button>
                 <button
                   type="button"
@@ -1095,7 +1137,7 @@ export default function SettingsDrawer({
                     soundTab === "new" ? "gold-gradient text-black" : "text-muted-foreground"
                   }`}
                 >
-                  المادة غير المسجلة
+                  {t("المادة غير المسجلة", "Unknown product")}
                 </button>
               </div>
 
@@ -1121,9 +1163,9 @@ export default function SettingsDrawer({
                         }
                         className="flex-1 text-right min-w-0"
                       >
-                        <p className="text-xs font-bold text-ivory">{sound.label}</p>
+                        <p className="text-xs font-bold text-ivory">{t(sound.labelAr, sound.labelEn)}</p>
                         <p className="text-[10px] text-muted-foreground">
-                          {sound.description}
+                          {t(sound.descAr, sound.descEn)}
                         </p>
                       </button>
                       <button
@@ -1139,7 +1181,7 @@ export default function SettingsDrawer({
                         }}
                         className="shrink-0 rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1.5 text-[10px] font-bold text-gold flex items-center gap-1"
                       >
-                        <Play size={11} /> تجربة
+                        <Play size={11} /> {t("تجربة", "Test")}
                       </button>
                     </div>
                   );

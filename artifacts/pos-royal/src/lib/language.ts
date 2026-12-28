@@ -15,12 +15,20 @@ function read(): AppLanguage {
 
 let current: AppLanguage = read();
 
+function applyToDocument(lang: AppLanguage) {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+}
+
+// ✅ تطبيق اللغة فور تحميل الملف
+applyToDocument(current);
+
 function setLanguage(next: AppLanguage) {
   current = next;
   try {
     localStorage.setItem(KEY, next);
   } catch {}
-  document.documentElement.lang = next;
+  applyToDocument(next);
   listeners.forEach((notify) => notify());
 }
 
@@ -35,4 +43,30 @@ export function useLanguage() {
   const language = useSyncExternalStore(subscribe, () => current);
   const t = (ar: string, en: string) => (language === "en" ? en : ar);
   return { language, setLanguage, t };
+}
+
+// ✅ للحصول على اللغة الحالية من خارج React (مثل App.tsx)
+export function getCurrentLanguage(): AppLanguage {
+  return current;
+}
+
+// ✅ ترجمة أسماء الفئات الافتراضية عند العرض فقط
+export function translateCategoryName(
+  name: string,
+  language: AppLanguage,
+): string {
+  if (language === "ar") return name;
+  const map: Record<string, string> = {
+    "منتجات غير مصنفة": "Uncategorized",
+    "طعام": "Food",
+    "مشروبات": "Drinks",
+    "وجبات خفيفة": "Snacks",
+    "مأكولات": "Food",
+    "حلويات": "Sweets",
+    "مخبوزات": "Bakery",
+    "منظفات": "Cleaning",
+    "غير مصنف": "Uncategorized",
+    "منتجات غير مصنفة 🆕": "Uncategorized",
+  };
+  return map[name] ?? name;
 }

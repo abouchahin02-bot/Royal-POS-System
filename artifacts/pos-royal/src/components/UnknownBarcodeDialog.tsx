@@ -1,4 +1,5 @@
 import { Plus, ScanBarcode } from "lucide-react";
+import { useLanguage } from "../lib/language";
 
 interface UnknownBarcodeDialogProps {
   barcode: string;
@@ -11,10 +12,12 @@ export default function UnknownBarcodeDialog({
   onAddProduct,
   onRescan,
 }: UnknownBarcodeDialogProps) {
+  const { t, language } = useLanguage();
+
   return (
     <div
       className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 px-4 py-6 backdrop-blur-sm"
-      dir="rtl"
+      dir={language === "ar" ? "rtl" : "ltr"}
     >
       <section
         role="alertdialog"
@@ -30,19 +33,22 @@ export default function UnknownBarcodeDialog({
         <p
           className="mt-3 break-all rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 font-mono text-xl font-semibold tracking-wider text-ivory"
           dir="ltr"
-          aria-label={`الباركود ${barcode}`}
+          aria-label={t(`الباركود ${barcode}`, `Barcode ${barcode}`)}
         >
           {barcode}
         </p>
 
         <h2 id="unknown-barcode-title" className="mt-5 text-xl font-bold text-ivory">
-          يبدو أنه منتج جديد!
+          {t("يبدو أنه منتج جديد!", "Looks like a new product!")}
         </h2>
         <p
           id="unknown-barcode-description"
           className="mx-auto mt-2 max-w-sm text-sm leading-7 text-muted-foreground"
         >
-          هذا الباركود غير مسجل في النظام. هل تريد إعادة المسح للتأكد من الرقم أم إضافته كمنتج جديد؟
+          {t(
+            "هذا الباركود غير مسجل في النظام. هل تريد إعادة المسح للتأكد من الرقم أم إضافته كمنتج جديد؟",
+            "This barcode is not registered in the system. Do you want to rescan to confirm the number or add it as a new product?"
+          )}
         </p>
 
         <div className="mt-6 grid gap-3">
@@ -52,14 +58,14 @@ export default function UnknownBarcodeDialog({
             className="flex w-full items-center justify-center gap-2 rounded-xl gold-gradient py-3.5 text-sm font-bold text-black shadow-[0_0_24px_rgba(212,175,55,0.2)] transition-transform active:scale-[0.98]"
           >
             <Plus size={18} aria-hidden="true" />
-            إضافة منتج جديد
+            {t("إضافة منتج جديد", "Add New Product")}
           </button>
           <button
             type="button"
             onClick={onRescan}
             className="w-full rounded-xl border border-white/15 bg-white/[0.04] py-3 text-sm font-semibold text-ivory transition-colors hover:border-gold/35 hover:bg-gold/5"
           >
-            إعادة المسح
+            {t("إعادة المسح", "Rescan")}
           </button>
         </div>
       </section>

@@ -20,6 +20,7 @@ import {
 import type { CatalogCategory, Product, ProductVariant, StockReceipt, StockReceiptItem } from "../types";
 import { UNCATEGORIZED_ID } from "../types";
 import { useSettings } from "../context/SettingsContext";
+import { useLanguage, translateCategoryName } from "../lib/language";
 import CameraScanner from "./CameraScanner";
 import {
   generateId,
@@ -71,6 +72,7 @@ export default function StockReceiptPage({
   onClose,
 }: StockReceiptPageProps) {
   const { settings } = useSettings();
+  const { t, language } = useLanguage();
   const branchId = getActiveBranchId() ?? "main";
 
   const [searchTerm, setSearchTerm] = useState("");
@@ -78,7 +80,6 @@ export default function StockReceiptPage({
   const [scannerOpen, setScannerOpen] = useState(false);
   const [picked, setPicked] = useState<PickedTarget | null>(null);
 
-  // ✅ رأس الوصل الموحّد
   const [currentReceiptNumber] = useState<string>(() =>
     generateStockReceiptNumber(branchId),
   );
@@ -88,7 +89,6 @@ export default function StockReceiptPage({
   const [fieldCategoryId, setFieldCategoryId] = useState<string>(UNCATEGORIZED_ID);
   const [showFieldMenu, setShowFieldMenu] = useState(false);
 
-  // بيانات المنتج الحالي
   const [expiryDate, setExpiryDate] = useState("");
   const [unitsInput, setUnitsInput] = useState("");
   const [boxesInput, setBoxesInput] = useState("");
@@ -100,7 +100,6 @@ export default function StockReceiptPage({
 
   const [showAddProductModal, setShowAddProductModal] = useState(false);
 
-  // ✅ سجل وصلات الاستلام (نافذة منبثقة)
   const [receiptsHistory, setReceiptsHistory] = useState<StockReceipt[]>(() =>
     getStockReceipts(branchId),
   );
@@ -175,22 +174,28 @@ export default function StockReceiptPage({
         }
       }
     }
-    setError("الباركود غير مسجل");
+    setError(t("الباركود غير مسجل", "Barcode not registered"));
     setScannerOpen(false);
   };
 
   const handleAddItem = () => {
     if (!picked) return;
     if (computedTotal <= 0) {
-      setError("أدخل كمية أكبر من صفر");
+      setError(t("أدخل كمية أكبر من صفر", "Enter a quantity greater than zero"));
       return;
     }
     if (pickedIsWeighted && pickedUnitsPerBox <= 0) {
-      setError("هذا المنتج بالميزان ولا يحتوي على وزن الكيس (كم 1كغ في الكيس). أدخله من إدارة المنتجات.");
+      setError(t(
+        "هذا المنتج بالميزان ولا يحتوي على وزن الكيس (كم 1كغ في الكيس). أدخله من إدارة المنتجات.",
+        "This weighted product has no bag weight (kg per bag). Set it in product management."
+      ));
       return;
     }
     if (!pickedIsWeighted && pickedUnitsPerBox <= 0 && (parseFloat(cleanDecimal(boxesInput)) || 0) > 0) {
-      setError("هذا المنتج لا يحتوي على عدد وحدات في الصندوق. أدخله من إدارة المنتجات.");
+      setError(t(
+        "هذا المنتج لا يحتوي على عدد وحدات في الصندوق. أدخله من إدارة المنتجات.",
+        "This product has no units per box. Set it in product management."
+      ));
       return;
     }
 
@@ -228,7 +233,7 @@ export default function StockReceiptPage({
 
   const handleSaveReceipt = () => {
     if (items.length === 0) {
-      setError("أضف منتجاً واحداً على الأقل");
+      setError(t("أضف منتجاً واحداً على الأقل", "Add at least one product"));
       return;
     }
 
@@ -318,36 +323,37 @@ export default function StockReceiptPage({
   const selectedFieldCategory = categories.find((c) => c.id === fieldCategoryId);
 
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col bg-black animate-fade-in" dir="rtl">
-      {/* ✅ الشريط العلوي: زر سجل الوصلات على اليسار */}
+    <div
+      className="fixed inset-0 z-[70] flex flex-col bg-black animate-fade-in"
+      dir={language === "ar" ? "rtl" : "ltr"}
+    >
       <div className="glass-card-strong border-b border-gold/20 px-4 py-3 flex items-center gap-3 shrink-0">
         <button
           type="button"
           onClick={onClose}
           className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-muted-foreground"
-          aria-label="العودة"
+          aria-label={t("العودة", "Back")}
         >
           <ArrowRight size={18} />
         </button>
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-bold gold-text flex items-center gap-2">
             <PackagePlus size={18} className="text-gold" />
-            وصل الاستلام
+            {t("وصل الاستلام", "Stock Receipt")}
           </h2>
           <p className="text-[10px] text-muted-foreground mt-0.5">
-            إدخال مخزون جديد عن طريق الصناديق والوحدات
+            {t("إدخال مخزون جديد عن طريق الصناديق والوحدات", "Add new stock by boxes and units")}
           </p>
         </div>
 
-        {/* ✅ زر سجل الوصلات على اليسار */}
         <button
           type="button"
           onClick={() => setShowHistoryModal(true)}
           className="shrink-0 flex items-center gap-1.5 rounded-xl border border-gold/30 bg-gold/10 px-2.5 py-1.5 text-[10px] font-semibold text-gold hover:bg-gold/20 transition"
-          title="سجل وصلات الاستلام"
+          title={t("سجل وصلات الاستلام", "Stock receipts history")}
         >
           <ClipboardList size={14} />
-          <span>سجل الوصلات</span>
+          <span>{t("سجل الوصلات", "History")}</span>
           {receiptsHistory.length > 0 && (
             <span className="rounded-full bg-gold/25 px-1.5 py-0.5 text-[9px] numeric">
               {toLatinDigits(String(receiptsHistory.length))}
@@ -357,34 +363,33 @@ export default function StockReceiptPage({
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 pb-28">
-        {/* ✅ رأس الوصل: رقم تسلسلي + المورد + المجال + التاريخ */}
         <div className="glass-card rounded-2xl border border-gold/20 p-3 space-y-2">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-bold text-gold flex items-center gap-1.5">
-              <Tag size={13} /> بيانات الوصل
+              <Tag size={13} /> {t("بيانات الوصل", "Receipt Info")}
             </p>
             <span className="text-[10px] text-gold numeric">{currentReceiptNumber}</span>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="text-[10px] text-muted-foreground block mb-1">المورّد (اختياري)</label>
+              <label className="text-[10px] text-muted-foreground block mb-1">{t("المورّد (اختياري)", "Supplier (optional)")}</label>
               <input
                 type="text"
                 value={supplierName}
                 onChange={(e) => setSupplierName(e.target.value)}
-                placeholder="اسم المورّد"
+                placeholder={t("اسم المورّد", "Supplier name")}
                 className="w-full bg-white/5 border border-gold/20 rounded-lg px-2.5 py-2 text-xs text-ivory focus:outline-none focus:border-gold/50"
-                dir="rtl"
+                dir={language === "ar" ? "rtl" : "ltr"}
               />
             </div>
             <div>
-              <label className="text-[10px] text-muted-foreground block mb-1">رقم الفاتورة (اختياري)</label>
+              <label className="text-[10px] text-muted-foreground block mb-1">{t("رقم الفاتورة (اختياري)", "Invoice no. (optional)")}</label>
               <input
                 type="text"
                 value={invoiceNumber}
                 onChange={(e) => setInvoiceNumber(e.target.value)}
-                placeholder="رقم الفاتورة"
+                placeholder={t("رقم الفاتورة", "Invoice number")}
                 className="w-full bg-white/5 border border-gold/20 rounded-lg px-2.5 py-2 text-xs text-ivory focus:outline-none focus:border-gold/50"
                 dir="ltr"
               />
@@ -394,7 +399,7 @@ export default function StockReceiptPage({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="text-[10px] text-muted-foreground block mb-1 flex items-center gap-1">
-                <Calendar size={11} /> تاريخ الاستلام
+                <Calendar size={11} /> {t("تاريخ الاستلام", "Receive date")}
               </label>
               <input
                 type="date"
@@ -405,9 +410,8 @@ export default function StockReceiptPage({
               />
             </div>
 
-            {/* المجال (الفئة) */}
             <div className="relative">
-              <label className="text-[10px] text-muted-foreground block mb-1">المجال (الفئة)</label>
+              <label className="text-[10px] text-muted-foreground block mb-1">{t("المجال (الفئة)", "Field (Category)")}</label>
               <button
                 type="button"
                 onClick={() => setShowFieldMenu((v) => !v)}
@@ -415,8 +419,8 @@ export default function StockReceiptPage({
               >
                 <span className="truncate">
                   {selectedFieldCategory
-                    ? `${selectedFieldCategory.icon ? `${selectedFieldCategory.icon} ` : ""}${selectedFieldCategory.name}`
-                    : "بدون مجال"}
+                    ? `${selectedFieldCategory.icon ? `${selectedFieldCategory.icon} ` : ""}${translateCategoryName(selectedFieldCategory.name, language)}`
+                    : t("بدون مجال", "No field")}
                 </span>
                 <ChevronDown size={14} className="text-gold shrink-0" />
               </button>
@@ -433,7 +437,7 @@ export default function StockReceiptPage({
                       }}
                       className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-right text-[11px] text-muted-foreground hover:bg-white/5"
                     >
-                      <span>بدون مجال</span>
+                      <span>{t("بدون مجال", "No field")}</span>
                       {fieldCategoryId === UNCATEGORIZED_ID && <Check size={12} className="text-gold" />}
                     </button>
                     {categories
@@ -452,7 +456,7 @@ export default function StockReceiptPage({
                         >
                           <span className="truncate">
                             {cat.icon ? `${cat.icon} ` : ""}
-                            {cat.name}
+                            {translateCategoryName(cat.name, language)}
                           </span>
                           {fieldCategoryId === cat.id && <Check size={12} className="text-gold" />}
                         </button>
@@ -464,7 +468,6 @@ export default function StockReceiptPage({
           </div>
         </div>
 
-        {/* بحث + مسح + زر إضافة منتج جديد */}
         <div className="glass-card rounded-2xl border border-gold/20 p-3 space-y-2">
           <div className="flex items-center gap-2">
             <div className="flex-1 flex items-center gap-2 rounded-xl border border-gold/20 bg-white/5 px-3">
@@ -473,15 +476,15 @@ export default function StockReceiptPage({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="ابحث باسم المادة أو الباركود..."
+                placeholder={t("ابحث باسم المادة أو الباركود...", "Search by product or barcode...")}
                 className="flex-1 bg-transparent py-2.5 text-xs text-ivory placeholder:text-muted-foreground/50 focus:outline-none"
-                dir="rtl"
+                dir={language === "ar" ? "rtl" : "ltr"}
               />
               <button
                 type="button"
                 onClick={() => setScannerOpen(true)}
                 className="p-1.5 rounded-lg bg-gold/10 border border-gold/30 text-gold shrink-0"
-                aria-label="مسح بالكاميرا"
+                aria-label={t("مسح بالكاميرا", "Scan with camera")}
               >
                 <ScanBarcode size={16} />
               </button>
@@ -493,11 +496,10 @@ export default function StockReceiptPage({
               className="shrink-0 h-10 px-3 rounded-xl gold-gradient text-black text-xs font-bold flex items-center gap-1"
             >
               <Plus size={15} />
-              منتج جديد
+              {t("منتج جديد", "New Product")}
             </button>
           </div>
 
-          {/* الفئات */}
           <div className="flex gap-1.5 overflow-x-auto pb-1" style={{ scrollbarWidth: "none" }}>
             <button
               type="button"
@@ -508,7 +510,7 @@ export default function StockReceiptPage({
                   : "border-white/10 bg-white/5 text-muted-foreground"
               }`}
             >
-              الكل
+              {t("الكل", "All")}
             </button>
             {categories.map((cat) => (
               <button
@@ -521,16 +523,15 @@ export default function StockReceiptPage({
                     : "border-white/10 bg-white/5 text-muted-foreground"
                 }`}
               >
-                {cat.icon} {cat.name}
+                {cat.icon} {translateCategoryName(cat.name, language)}
               </button>
             ))}
           </div>
 
-          {/* شبكة المنتجات */}
           <div className="grid grid-cols-2 gap-2 max-h-[35vh] overflow-y-auto pt-1">
             {filteredProducts.length === 0 ? (
               <p className="col-span-2 text-center text-[11px] text-muted-foreground py-4">
-                لا توجد نتائج
+                {t("لا توجد نتائج", "No results")}
               </p>
             ) : (
               filteredProducts.map(({ product, categoryId }) => {
@@ -549,16 +550,16 @@ export default function StockReceiptPage({
                   >
                     <p className="text-[11px] font-bold text-ivory truncate">{product.name}</p>
                     <p className="text-[9px] text-muted-foreground mt-0.5 numeric">
-                      المخزون: {product.stock}
+                      {t("المخزون:", "Stock:")} {product.stock}
                       {product.unitsPerBox
                         ? isW
-                          ? ` · ${product.unitsPerBox} كغ/كيس`
-                          : ` · ${product.unitsPerBox}/صندوق`
+                          ? ` · ${product.unitsPerBox} ${t("كغ/كيس", "kg/bag")}`
+                          : ` · ${product.unitsPerBox}${t("/صندوق", "/box")}`
                         : ""}
                     </p>
                     {hasVariants && (
                       <p className="text-[9px] text-gold mt-0.5">
-                        {product.variants.length} متغير
+                        {t(`${product.variants.length} متغير`, `${product.variants.length} variants`)}
                       </p>
                     )}
                   </button>
@@ -568,10 +569,9 @@ export default function StockReceiptPage({
           </div>
         </div>
 
-        {/* المتغيرات */}
         {picked && (picked.product.variants ?? []).length > 0 && !picked.variant && (
           <div className="glass-card rounded-2xl border border-gold/25 p-3 space-y-2">
-            <p className="text-[11px] font-semibold text-gold">اختر المتغير:</p>
+            <p className="text-[11px] font-semibold text-gold">{t("اختر المتغير:", "Choose variant:")}</p>
             <div className="space-y-1.5">
               {(picked.product.variants ?? []).map((v) => {
                 const vIsW = Boolean(v.isWeighted ?? picked.product.isWeighted);
@@ -584,7 +584,7 @@ export default function StockReceiptPage({
                   >
                     <span className="text-[11px] text-ivory truncate">{v.name}</span>
                     <span className="text-[10px] text-muted-foreground numeric shrink-0">
-                      {v.stock} · {v.unitsPerBox ?? 0}{vIsW ? " كغ/كيس" : "/صندوق"}
+                      {v.stock} · {v.unitsPerBox ?? 0}{vIsW ? t(" كغ/كيس", " kg/bag") : t("/صندوق", "/box")}
                     </span>
                   </button>
                 );
@@ -593,7 +593,6 @@ export default function StockReceiptPage({
           </div>
         )}
 
-        {/* بطاقة إدخال الكمية للمنتج/المتغير المختار */}
         {picked && ((picked.product.variants ?? []).length === 0 || picked.variant) && (
           <div className="glass-card rounded-2xl border border-gold/30 p-3 space-y-2.5">
             <div className="flex items-center justify-between">
@@ -602,18 +601,14 @@ export default function StockReceiptPage({
                   ? `${picked.product.name} — ${picked.variant.name}`
                   : picked.product.name}
               </p>
-              <button
-                type="button"
-                onClick={() => setPicked(null)}
-                className="text-muted-foreground p-1"
-              >
+              <button type="button" onClick={() => setPicked(null)} className="text-muted-foreground p-1">
                 <Minus size={14} />
               </button>
             </div>
 
             <div>
               <label className="text-[10px] text-muted-foreground block mb-1 flex items-center gap-1">
-                <Calendar size={11} /> تاريخ الصلاحية (اختياري)
+                <Calendar size={11} /> {t("تاريخ الصلاحية (اختياري)", "Expiry date (optional)")}
               </label>
               <input
                 type="date"
@@ -627,7 +622,7 @@ export default function StockReceiptPage({
             {pickedIsWeighted ? (
               <div>
                 <label className="text-[10px] text-muted-foreground block mb-1 flex items-center gap-1">
-                  <Box size={11} /> عدد الأكياس
+                  <Box size={11} /> {t("عدد الأكياس", "Number of bags")}
                 </label>
                 <input
                   type="text"
@@ -643,7 +638,7 @@ export default function StockReceiptPage({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-[10px] text-muted-foreground block mb-1 flex items-center gap-1">
-                    <Box size={11} /> الصناديق
+                    <Box size={11} /> {t("الصناديق", "Boxes")}
                   </label>
                   <input
                     type="text"
@@ -657,7 +652,7 @@ export default function StockReceiptPage({
                 </div>
                 <div>
                   <label className="text-[10px] text-muted-foreground block mb-1 flex items-center gap-1">
-                    <Layers size={11} /> الوحدات
+                    <Layers size={11} /> {t("الوحدات", "Units")}
                   </label>
                   <input
                     type="text"
@@ -673,23 +668,29 @@ export default function StockReceiptPage({
             )}
 
             <div className="flex items-center justify-between rounded-xl bg-gold/10 border border-gold/25 px-3 py-2">
-              <span className="text-[11px] text-muted-foreground">المجموع</span>
+              <span className="text-[11px] text-muted-foreground">{t("المجموع", "Total")}</span>
               <span className="text-base font-bold text-gold" dir="ltr">
                 {pickedIsWeighted
-                  ? `${roundQty(computedTotal)} كغ`
-                  : `${Math.round(computedTotal)} وحدة`}
+                  ? `${roundQty(computedTotal)} ${t("كغ", "kg")}`
+                  : `${Math.round(computedTotal)} ${t("وحدة", "units")}`}
               </span>
             </div>
 
             {pickedIsWeighted && pickedUnitsPerBox > 0 && (
               <p className="text-[10px] text-muted-foreground">
-                الكيس يحتوي على {pickedUnitsPerBox} كغ ({pickedBagsCount} × {pickedUnitsPerBox} = {roundQty(computedTotal)} كغ)
+                {t(
+                  `الكيس يحتوي على ${pickedUnitsPerBox} كغ (${pickedBagsCount} × ${pickedUnitsPerBox} = ${roundQty(computedTotal)} كغ)`,
+                  `Bag contains ${pickedUnitsPerBox} kg (${pickedBagsCount} × ${pickedUnitsPerBox} = ${roundQty(computedTotal)} kg)`
+                )}
               </p>
             )}
 
             {!pickedIsWeighted && pickedUnitsPerBox > 0 && (
               <p className="text-[10px] text-muted-foreground">
-                الصندوق يحتوي على {pickedUnitsPerBox} وحدة ({(parseFloat(cleanDecimal(boxesInput)) || 0)} × {pickedUnitsPerBox} + {parseFloat(cleanDecimal(unitsInput)) || 0})
+                {t(
+                  `الصندوق يحتوي على ${pickedUnitsPerBox} وحدة (${parseFloat(cleanDecimal(boxesInput)) || 0} × ${pickedUnitsPerBox} + ${parseFloat(cleanDecimal(unitsInput)) || 0})`,
+                  `Box contains ${pickedUnitsPerBox} units (${parseFloat(cleanDecimal(boxesInput)) || 0} × ${pickedUnitsPerBox} + ${parseFloat(cleanDecimal(unitsInput)) || 0})`
+                )}
               </p>
             )}
 
@@ -698,44 +699,36 @@ export default function StockReceiptPage({
               onClick={handleAddItem}
               className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold flex items-center justify-center gap-1.5"
             >
-              <Plus size={14} /> إضافة إلى الوصل
+              <Plus size={14} /> {t("إضافة إلى الوصل", "Add to receipt")}
             </button>
           </div>
         )}
 
         {error && <p className="text-[11px] text-red-400">{error}</p>}
 
-        {/* جدول الوصل الحالي */}
         {items.length > 0 && (
           <div className="glass-card rounded-2xl border border-gold/25 p-3 space-y-2">
             <div className="flex items-center justify-between">
-              <p className="text-xs font-bold text-gold">تفاصيل الوصل الحالي</p>
-              <span className="text-[10px] text-muted-foreground numeric">{items.length} صنف</span>
+              <p className="text-xs font-bold text-gold">{t("تفاصيل الوصل الحالي", "Current Receipt Details")}</p>
+              <span className="text-[10px] text-muted-foreground numeric">{t(`${items.length} صنف`, `${items.length} items`)}</span>
             </div>
             <div className="space-y-1.5">
               {items.map((it, i) => (
-                <div
-                  key={i}
-                  className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5 flex items-start justify-between gap-2"
-                >
+                <div key={i} className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5 flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <p className="text-[11px] font-bold text-ivory truncate">{it.name}</p>
                     <p className="text-[10px] text-muted-foreground numeric mt-0.5">
                       {it.isWeighted
-                        ? `${it.boxes} كيس × ${it.unitsPerBox} كغ = ${it.total} كغ`
-                        : `${it.boxes} صندوق × ${it.unitsPerBox} + ${it.units} = ${it.total} وحدة`}
+                        ? t(`${it.boxes} كيس × ${it.unitsPerBox} كغ = ${it.total} كغ`, `${it.boxes} bags × ${it.unitsPerBox} kg = ${it.total} kg`)
+                        : t(`${it.boxes} صندوق × ${it.unitsPerBox} + ${it.units} = ${it.total} وحدة`, `${it.boxes} boxes × ${it.unitsPerBox} + ${it.units} = ${it.total} units`)}
                     </p>
                     {it.expiryDate && (
                       <p className="text-[9px] text-muted-foreground numeric">
-                        صلاحية: {it.expiryDate}
+                        {t("صلاحية:", "Expiry:")} {it.expiryDate}
                       </p>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => removeItem(i)}
-                    className="p-1 text-red-400/70 shrink-0"
-                  >
+                  <button type="button" onClick={() => removeItem(i)} className="p-1 text-red-400/70 shrink-0">
                     <Trash2 size={14} />
                   </button>
                 </div>
@@ -745,7 +738,6 @@ export default function StockReceiptPage({
         )}
       </div>
 
-      {/* شريط الحفظ السفلي */}
       <div className="fixed bottom-0 inset-x-0 z-[80] glass-card-strong border-t border-gold/25 px-4 py-3">
         <button
           type="button"
@@ -755,11 +747,11 @@ export default function StockReceiptPage({
         >
           {saved ? (
             <>
-              <Check size={16} /> تم الحفظ بنجاح
+              <Check size={16} /> {t("تم الحفظ بنجاح", "Saved successfully")}
             </>
           ) : (
             <>
-              <PackagePlus size={16} /> تأكيد وحفظ الوصل ({totalUnits.toFixed(2)})
+              <PackagePlus size={16} /> {t(`تأكيد وحفظ الوصل (${totalUnits.toFixed(2)})`, `Confirm & Save Receipt (${totalUnits.toFixed(2)})`)}
             </>
           )}
         </button>
@@ -769,7 +761,7 @@ export default function StockReceiptPage({
         <CameraScanner
           onDetected={handleBarcodeDetected}
           onClose={() => setScannerOpen(false)}
-          label="مسح باركود المادة"
+          label={t("مسح باركود المادة", "Scan product barcode")}
         />
       )}
 
@@ -782,38 +774,33 @@ export default function StockReceiptPage({
         />
       )}
 
-      {/* ✅ نافذة سجل وصلات الاستلام المنبثقة */}
       {showHistoryModal && (
-        <div className="fixed inset-0 z-[100] flex items-start justify-center p-4 pt-4 animate-fade-in">
+        <div
+          className="fixed inset-0 z-[100] flex items-start justify-center p-4 pt-4 animate-fade-in"
+          dir={language === "ar" ? "rtl" : "ltr"}
+        >
           <div className="absolute inset-0 bg-black/75" onClick={() => setShowHistoryModal(false)} />
           <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-4 animate-slide-up max-h-[85vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-base font-bold gold-text flex items-center gap-1.5">
                 <ClipboardList size={16} />
-                سجل وصلات الاستلام ({toLatinDigits(String(receiptsHistory.length))})
+                {t(`سجل وصلات الاستلام (${toLatinDigits(String(receiptsHistory.length))})`, `Stock Receipts History (${receiptsHistory.length})`)}
               </h3>
-              <button
-                type="button"
-                onClick={() => setShowHistoryModal(false)}
-                className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground"
-              >
+              <button type="button" onClick={() => setShowHistoryModal(false)} className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground">
                 <X size={18} />
               </button>
             </div>
 
             {receiptsHistory.length === 0 ? (
               <p className="text-center text-xs text-muted-foreground py-8">
-                لا توجد وصلات استلام محفوظة بعد.
+                {t("لا توجد وصلات استلام محفوظة بعد.", "No stock receipts saved yet.")}
               </p>
             ) : (
               <div className="space-y-1.5">
                 {receiptsHistory.map((r) => {
                   const isExpanded = expandedReceiptId === r.id;
                   return (
-                    <div
-                      key={r.id}
-                      className="rounded-xl border border-white/10 bg-white/[0.03] overflow-hidden"
-                    >
+                    <div key={r.id} className="rounded-xl border border-white/10 bg-white/[0.03] overflow-hidden">
                       <button
                         type="button"
                         onClick={() => setExpandedReceiptId(isExpanded ? null : r.id)}
@@ -822,10 +809,10 @@ export default function StockReceiptPage({
                         <div className="min-w-0">
                           <p className="text-[11px] font-bold text-gold numeric">{r.receiptNumber}</p>
                           <p className="text-[9px] text-muted-foreground numeric mt-0.5">
-                            {new Date(r.createdAt).toLocaleString("ar-DZ")} · {r.items.length} صنف · {roundQty(r.totalUnits)} إجمالي
+                            {new Date(r.createdAt).toLocaleString(language === "ar" ? "ar-DZ" : "en-GB")} · {t(`${r.items.length} صنف`, `${r.items.length} items`)} · {roundQty(r.totalUnits)} {t("إجمالي", "total")}
                           </p>
                           {r.supplierName && (
-                            <p className="text-[9px] text-muted-foreground">المورد: {r.supplierName}</p>
+                            <p className="text-[9px] text-muted-foreground">{t("المورد:", "Supplier:")} {r.supplierName}</p>
                           )}
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
@@ -849,12 +836,12 @@ export default function StockReceiptPage({
                               <p className="text-[10px] font-semibold text-ivory">{it.name}</p>
                               <p className="text-[9px] text-muted-foreground numeric">
                                 {it.isWeighted
-                                  ? `${it.boxes} كيس × ${it.unitsPerBox} كغ = ${it.total} كغ`
-                                  : `${it.boxes} صندوق × ${it.unitsPerBox} + ${it.units} = ${it.total} وحدة`}
+                                  ? t(`${it.boxes} كيس × ${it.unitsPerBox} كغ = ${it.total} كغ`, `${it.boxes} bags × ${it.unitsPerBox} kg = ${it.total} kg`)
+                                  : t(`${it.boxes} صندوق × ${it.unitsPerBox} + ${it.units} = ${it.total} وحدة`, `${it.boxes} boxes × ${it.unitsPerBox} + ${it.units} = ${it.total} units`)}
                               </p>
                               <p className="text-[9px] text-muted-foreground numeric">
-                                استلام: {it.receiveDate}
-                                {it.expiryDate ? ` · صلاحية: ${it.expiryDate}` : ""}
+                                {t("استلام:", "Received:")} {it.receiveDate}
+                                {it.expiryDate ? ` · ${t("صلاحية:", "Expiry:")} ${it.expiryDate}` : ""}
                               </p>
                             </div>
                           ))}
@@ -872,9 +859,6 @@ export default function StockReceiptPage({
   );
 }
 
-// ============================================================
-// ✅ نافذة إضافة منتج جديد
-// ============================================================
 function AddProductModal({
   existingProducts,
   categories,
@@ -887,6 +871,7 @@ function AddProductModal({
   onClose: () => void;
 }) {
   const { settings } = useSettings();
+  const { t, language } = useLanguage();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [parentProductId, setParentProductId] = useState("");
@@ -968,11 +953,14 @@ function AddProductModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-start justify-center p-4 pt-4 animate-fade-in">
+    <div
+      className="fixed inset-0 z-[90] flex items-start justify-center p-4 pt-4 animate-fade-in"
+      dir={language === "ar" ? "rtl" : "ltr"}
+    >
       <div className="absolute inset-0 bg-black/75" onClick={onClose} />
       <div className="relative glass-card-strong rounded-2xl w-full max-w-sm p-6 animate-slide-up max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-bold gold-text">إضافة منتج جديد</h3>
+          <h3 className="text-lg font-bold gold-text">{t("إضافة منتج جديد", "Add New Product")}</h3>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground">
             <X size={18} />
           </button>
@@ -981,7 +969,7 @@ function AddProductModal({
         <div className="space-y-3">
           <div>
             <label className="text-xs text-muted-foreground mb-1 block">
-              البحث في المنتجات السابقة (اختياري)
+              {t("البحث في المنتجات السابقة (اختياري)", "Search previous products (optional)")}
             </label>
             <div className="relative">
               <input
@@ -997,9 +985,8 @@ function AddProductModal({
                   if (selectedParent) setSearchQuery("");
                 }}
                 onBlur={() => setTimeout(() => setIsDropdownOpen(false), 150)}
-                placeholder="ابحث عن منتج مسجل..."
+                placeholder={t("ابحث عن منتج مسجل...", "Search for an existing product...")}
                 className="w-full rounded-lg border border-gold/20 bg-white/5 px-3 py-2.5 pl-9 text-sm text-ivory placeholder:text-muted-foreground/50 focus:border-gold/50 focus:outline-none"
-                dir="rtl"
               />
               <ChevronDown size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gold" />
               {isDropdownOpen && (
@@ -1029,7 +1016,7 @@ function AddProductModal({
                     ))
                   ) : (
                     <div className="px-3 py-2 text-center text-xs text-muted-foreground">
-                      لا توجد نتائج مطابقة (سيتم حفظه كمنتج جديد)
+                      {t("لا توجد نتائج مطابقة (سيتم حفظه كمنتج جديد)", "No matches (will save as new product)")}
                     </div>
                   )}
                 </div>
@@ -1040,23 +1027,23 @@ function AddProductModal({
           {selectedParent && (
             <div>
               <label className="text-xs text-gold mb-1 block">
-                اسم المتغير (داخل: {selectedParent.name})
+                {t(`اسم المتغير (داخل: ${selectedParent.name})`, `Variant name (inside: ${selectedParent.name})`)}
               </label>
               <input
                 type="text"
                 value={variantName}
                 onChange={(e) => setVariantName(e.target.value)}
-                placeholder="أدخل اسم المتغير"
+                placeholder={t("أدخل اسم المتغير", "Enter variant name")}
                 className="w-full bg-white/5 border border-gold/30 rounded-lg px-3 py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:outline-none focus:border-gold/60"
                 autoFocus
-                dir="rtl"
+                dir={language === "ar" ? "rtl" : "ltr"}
               />
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-xs text-muted-foreground mb-1 block">سعر البيع</label>
+              <label className="text-xs text-muted-foreground mb-1 block">{t("سعر البيع", "Sale Price")}</label>
               <input
                 type="number"
                 value={price}
@@ -1068,7 +1055,7 @@ function AddProductModal({
               />
             </div>
             <div>
-              <label className="text-xs text-muted-foreground mb-1 block">التكلفة</label>
+              <label className="text-xs text-muted-foreground mb-1 block">{t("التكلفة", "Cost")}</label>
               <input
                 type="number"
                 value={cost}
@@ -1083,20 +1070,20 @@ function AddProductModal({
 
           <div>
             <label className="text-xs text-muted-foreground mb-1 block">
-              {isWeightedContext ? "كم 1كغ في الكيس" : "عدد الوحدات في الصندوق"}
+              {isWeightedContext ? t("كم 1كغ في الكيس", "kg per bag") : t("عدد الوحدات في الصندوق", "Units per box")}
             </label>
             <input
               type="number"
               value={unitsPerBox}
               onChange={(e) => setUnitsPerBox(cleanDecimal(e.target.value))}
-              placeholder={isWeightedContext ? "مثال: 5 كغ" : "مثال: 25"}
+              placeholder={isWeightedContext ? t("مثال: 5 كغ", "e.g. 5 kg") : t("مثال: 25", "e.g. 25")}
               className="w-full bg-white/5 border border-gold/20 rounded-lg px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/50"
               dir="ltr"
             />
           </div>
 
           <div className="flex items-center justify-between rounded-lg border border-gold/20 bg-white/[0.04] px-3 py-2 text-xs">
-            <span className="text-muted-foreground">نسبة الربح</span>
+            <span className="text-muted-foreground">{t("نسبة الربح", "Profit Margin")}</span>
             <div className="flex items-center gap-2 numeric" dir="ltr">
               <span className={isLoss ? "font-bold text-red-400" : "font-bold text-emerald-400"}>
                 {profit >= 0 ? "+" : ""}
@@ -1115,11 +1102,11 @@ function AddProductModal({
           {!selectedParent && (
             <div className="flex items-center justify-between gap-2 pt-1">
               <div className="min-w-0 flex-1">
-                <span className="text-[10px] text-muted-foreground block mb-1">الفئة (اختياري)</span>
+                <span className="text-[10px] text-muted-foreground block mb-1">{t("الفئة (اختياري)", "Category (optional)")}</span>
                 <span className="truncate text-xs font-medium text-ivory block">
                   {selectedCategory
-                    ? `${selectedCategory.icon ? `${selectedCategory.icon} ` : ""}${selectedCategory.name}`
-                    : "بدون فئة"}
+                    ? `${selectedCategory.icon ? `${selectedCategory.icon} ` : ""}${translateCategoryName(selectedCategory.name, language)}`
+                    : t("بدون فئة", "No category")}
                 </span>
               </div>
               <div className="relative shrink-0">
@@ -1142,7 +1129,7 @@ function AddProductModal({
                         }}
                         className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-right text-[11px] text-muted-foreground hover:bg-white/5"
                       >
-                        <span>بدون فئة</span>
+                        <span>{t("بدون فئة", "No category")}</span>
                         {categoryId === UNCATEGORIZED_ID && <Check size={12} className="text-gold" />}
                       </button>
                       {categories
@@ -1161,7 +1148,7 @@ function AddProductModal({
                           >
                             <span className="truncate">
                               {cat.icon ? `${cat.icon} ` : ""}
-                              {cat.name}
+                              {translateCategoryName(cat.name, language)}
                             </span>
                             {categoryId === cat.id && <Check size={12} className="text-gold" />}
                           </button>
@@ -1183,7 +1170,7 @@ function AddProductModal({
                 onChange={(e) => setSaveToCatalog(e.target.checked)}
                 className="h-4 w-4 accent-[#d4af37]"
               />
-              إدراج هذا المنتج في إدارة المنتجات
+              {t("إدراج هذا المنتج في إدارة المنتجات", "Add this product to catalog")}
             </label>
             <label className="mt-2 flex items-center gap-2 text-xs text-ivory">
               <input
@@ -1192,7 +1179,7 @@ function AddProductModal({
                 onChange={(e) => setIsWeightedProduct(e.target.checked)}
                 className="h-4 w-4 accent-[#d4af37]"
               />
-              منتج بالميزان (بالوزن)
+              {t("منتج بالميزان (بالوزن)", "Weighted product (by scale)")}
             </label>
           </>
         ) : (
@@ -1203,7 +1190,7 @@ function AddProductModal({
               onChange={(e) => setIsWeightedVariant(e.target.checked)}
               className="h-4 w-4 accent-[#d4af37]"
             />
-            متغير بالميزان (بالوزن)
+            {t("متغير بالميزان (بالوزن)", "Weighted variant (by scale)")}
           </label>
         )}
 
@@ -1213,7 +1200,7 @@ function AddProductModal({
           className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
         >
           <Plus size={16} />
-          حفظ وإضافة للوصل
+          {t("حفظ وإضافة للوصل", "Save & Add to Receipt")}
         </button>
       </div>
     </div>
