@@ -1,29 +1,13 @@
 import ProductsPage, { OrderReceiptPage, buildOrderSlipItems } from "./ProductsPage";
 import {
-  Package,
-  Download,
-  Upload,
-  Trash2,
-  Info,
-  Database,
-  HandCoins,
-  ChevronDown,
-  ChevronLeft,
-  ArrowRight,
-  CheckCircle2,
-  FileText,
-  UserRound,
-  CalendarDays,
-  WalletCards,
-  Search,
-  X,
-  ClipboardList,
-  PackagePlus,
+  Package, Download, Upload, Trash2, Info, Database, HandCoins, ChevronDown,
+  ChevronLeft, ArrowRight, CheckCircle2, FileText, UserRound, CalendarDays,
+  WalletCards, Search, X, ClipboardList, PackagePlus,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { CatalogCategory, Receipt } from "../types";
 import { useSettings } from "../context/SettingsContext";
-import { useLanguage } from "../lib/language";
+import { useLanguage, translateCategoryName } from "../lib/language";
 import { generateId, getActiveBranchId, saveCategories, saveReceipts } from "../services/localDB";
 import { getReceiptNumber } from "../services/invoiceService";
 import InvoiceDetailView from "./InvoiceDetailView";
@@ -37,12 +21,7 @@ interface MorePageProps {
   onReceiptsChange: (receipts: Receipt[]) => void;
 }
 
-export default function MorePage({
-  categories,
-  receipts,
-  onCategoriesChange,
-  onReceiptsChange,
-}: MorePageProps) {
+export default function MorePage({ categories, receipts, onCategoriesChange, onReceiptsChange }: MorePageProps) {
   const { settings } = useSettings();
   const { t, language } = useLanguage();
   const [showConfirmClear, setShowConfirmClear] = useState(false);
@@ -130,32 +109,19 @@ export default function MorePage({
             <Database size={14} /> {t("ملخص البيانات", "Data Summary")}
           </h3>
           <div className="grid grid-cols-3 gap-3 text-center">
-            <div>
-              <p className="text-lg font-bold text-gold numeric">{totalProducts}</p>
-              <p className="text-[10px] text-muted-foreground">{t("منتج", "Products")}</p>
-            </div>
-            <div>
-              <p className="text-lg font-bold text-gold numeric">{categories.length}</p>
-              <p className="text-[10px] text-muted-foreground">{t("فئة", "Categories")}</p>
-            </div>
-            <div>
-              <p className="text-lg font-bold text-gold numeric">{receipts.length}</p>
-              <p className="text-[10px] text-muted-foreground">{t("فاتورة", "Receipts")}</p>
-            </div>
+            <div><p className="text-lg font-bold text-gold numeric">{totalProducts}</p><p className="text-[10px] text-muted-foreground">{t("منتج", "Products")}</p></div>
+            <div><p className="text-lg font-bold text-gold numeric">{categories.length}</p><p className="text-[10px] text-muted-foreground">{t("فئة", "Categories")}</p></div>
+            <div><p className="text-lg font-bold text-gold numeric">{receipts.length}</p><p className="text-[10px] text-muted-foreground">{t("فاتورة", "Receipts")}</p></div>
           </div>
         </div>
 
         <button type="button" onClick={() => setShowProducts(true)} className="w-full glass-card rounded-xl p-4 text-right hover:border-gold/40 transition-all">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-lg bg-gold/10 flex items-center justify-center shrink-0">
-                <Package size={19} className="text-gold" />
-              </div>
+              <div className="w-10 h-10 rounded-lg bg-gold/10 flex items-center justify-center shrink-0"><Package size={19} className="text-gold" /></div>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-ivory">{t("إدارة المنتجات", "Manage Products")}</p>
-                <p className="text-[10px] text-muted-foreground mt-1">
-                  {t(`${totalProducts} منتج · ${categories.length} فئة`, `${totalProducts} products · ${categories.length} categories`)}
-                </p>
+                <p className="text-[10px] text-muted-foreground mt-1">{t(`${totalProducts} منتج · ${categories.length} فئة`, `${totalProducts} products · ${categories.length} categories`)}</p>
               </div>
             </div>
             <ChevronLeft size={18} className="text-muted-foreground" />
@@ -165,22 +131,14 @@ export default function MorePage({
         <button type="button" onClick={() => setShowOrderReceipt(true)} className="w-full glass-card rounded-xl p-4 text-right hover:border-gold/40 transition-all">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center shrink-0">
-                <ClipboardList size={19} className="text-amber-300" />
-              </div>
+              <div className="w-10 h-10 rounded-lg bg-amber-500/10 flex items-center justify-center shrink-0"><ClipboardList size={19} className="text-amber-300" /></div>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-ivory">{t("وصل الطلب (النواقص)", "Order Slip (Shortages)")}</p>
-                <p className="text-[10px] text-muted-foreground mt-1">
-                  {t(`منخفض المخزون ومنتهي الصلاحية${!settings.allowZeroStockSale ? " والمنعدم" : ""}`, `Low stock and expired${!settings.allowZeroStockSale ? " and out of stock" : ""}`)}
-                </p>
+                <p className="text-[10px] text-muted-foreground mt-1">{t(`منخفض المخزون ومنتهي الصلاحية${!settings.allowZeroStockSale ? " والمنعدم" : ""}`, `Low stock and expired${!settings.allowZeroStockSale ? " and out of stock" : ""}`)}</p>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              {orderSlipCount > 0 && (
-                <span className="rounded-full bg-red-500/15 border border-red-500/30 px-2 py-0.5 text-xs font-bold text-red-300 numeric">
-                  {orderSlipCount}
-                </span>
-              )}
+              {orderSlipCount > 0 && <span className="rounded-full bg-red-500/15 border border-red-500/30 px-2 py-0.5 text-xs font-bold text-red-300 numeric">{orderSlipCount}</span>}
               <ChevronLeft size={18} className="text-muted-foreground" />
             </div>
           </div>
@@ -189,14 +147,10 @@ export default function MorePage({
         <button type="button" onClick={() => setShowStockReceipt(true)} className="w-full glass-card rounded-xl p-4 text-right hover:border-emerald-400/40 transition-all">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center shrink-0">
-                <PackagePlus size={19} className="text-emerald-300" />
-              </div>
+              <div className="w-10 h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center shrink-0"><PackagePlus size={19} className="text-emerald-300" /></div>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-ivory">{t("وصل الاستلام (إدخال مخزون)", "Stock Receipt (Add Stock)")}</p>
-                <p className="text-[10px] text-muted-foreground mt-1">
-                  {t("إضافة مخزون بالصناديق والوحدات أو بالكيلوغرام", "Add stock by boxes, units or kg")}
-                </p>
+                <p className="text-[10px] text-muted-foreground mt-1">{t("إضافة مخزون بالصناديق والوحدات أو بالكيلوغرام", "Add stock by boxes, units or kg")}</p>
               </div>
             </div>
             <ChevronLeft size={18} className="text-muted-foreground" />
@@ -206,9 +160,7 @@ export default function MorePage({
         <button type="button" onClick={() => setShowDebtors(true)} className="w-full glass-card rounded-xl p-4 text-right hover:border-red-400/40 transition-all">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-lg bg-red-500/10 flex items-center justify-center shrink-0">
-                <HandCoins size={19} className="text-red-300" />
-              </div>
+              <div className="w-10 h-10 rounded-lg bg-red-500/10 flex items-center justify-center shrink-0"><HandCoins size={19} className="text-red-300" /></div>
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-ivory">{t("المدينون", "Debtors")}</p>
                 <p className="text-[10px] text-muted-foreground mt-1">
@@ -230,41 +182,21 @@ export default function MorePage({
 
         <div className="space-y-2">
           <button onClick={handleExport} className="w-full glass-card rounded-xl p-4 flex items-center gap-3 hover:border-gold/30 transition-all">
-            <div className="w-10 h-10 rounded-lg bg-green-500/10 flex items-center justify-center">
-              <Download size={18} className="text-green-400" />
-            </div>
-            <div className="text-right">
-              <p className="text-sm font-medium text-ivory">{t("تصدير البيانات", "Export Data")}</p>
-              <p className="text-[10px] text-muted-foreground">{t("حفظ نسخة احتياطية", "Save backup")}</p>
-            </div>
+            <div className="w-10 h-10 rounded-lg bg-green-500/10 flex items-center justify-center"><Download size={18} className="text-green-400" /></div>
+            <div className="text-right"><p className="text-sm font-medium text-ivory">{t("تصدير البيانات", "Export Data")}</p><p className="text-[10px] text-muted-foreground">{t("حفظ نسخة احتياطية", "Save backup")}</p></div>
           </button>
-
           <button onClick={handleImport} className="w-full glass-card rounded-xl p-4 flex items-center gap-3 hover:border-gold/30 transition-all">
-            <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center">
-              <Upload size={18} className="text-blue-400" />
-            </div>
-            <div className="text-right">
-              <p className="text-sm font-medium text-ivory">{t("استيراد البيانات", "Import Data")}</p>
-              <p className="text-[10px] text-muted-foreground">{t("استعادة نسخة احتياطية", "Restore backup")}</p>
-            </div>
+            <div className="w-10 h-10 rounded-lg bg-blue-500/10 flex items-center justify-center"><Upload size={18} className="text-blue-400" /></div>
+            <div className="text-right"><p className="text-sm font-medium text-ivory">{t("استيراد البيانات", "Import Data")}</p><p className="text-[10px] text-muted-foreground">{t("استعادة نسخة احتياطية", "Restore backup")}</p></div>
           </button>
-
           <button onClick={() => setShowConfirmClear(true)} className="w-full glass-card rounded-xl p-4 flex items-center gap-3 hover:border-red-500/30 transition-all">
-            <div className="w-10 h-10 rounded-lg bg-red-500/10 flex items-center justify-center">
-              <Trash2 size={18} className="text-red-400" />
-            </div>
-            <div className="text-right">
-              <p className="text-sm font-medium text-ivory">{t("مسح جميع البيانات", "Clear All Data")}</p>
-              <p className="text-[10px] text-muted-foreground">{t("حذف كل البيانات المحلية", "Delete all local data")}</p>
-            </div>
+            <div className="w-10 h-10 rounded-lg bg-red-500/10 flex items-center justify-center"><Trash2 size={18} className="text-red-400" /></div>
+            <div className="text-right"><p className="text-sm font-medium text-ivory">{t("مسح جميع البيانات", "Clear All Data")}</p><p className="text-[10px] text-muted-foreground">{t("حذف كل البيانات المحلية", "Delete all local data")}</p></div>
           </button>
         </div>
 
         <div className="glass-card rounded-xl p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <Info size={14} className="text-gold" />
-            <h3 className="text-sm font-semibold text-gold">{t("حول التطبيق", "About")}</h3>
-          </div>
+          <div className="flex items-center gap-2 mb-2"><Info size={14} className="text-gold" /><h3 className="text-sm font-semibold text-gold">{t("حول التطبيق", "About")}</h3></div>
           <p className="text-xs text-muted-foreground">{t("Royal POS - النسخة الملكية", "Royal POS - Royal Edition")}</p>
           <p className="text-[10px] text-muted-foreground mt-1">{t("نظام نقاط البيع مع تخزين محلي آمن", "Point of sale system with secure local storage")}</p>
         </div>
@@ -278,12 +210,8 @@ export default function MorePage({
             <h3 className="text-base font-bold text-ivory mb-2">{t("تأكيد الحذف", "Confirm Delete")}</h3>
             <p className="text-xs text-muted-foreground mb-4">{t("سيتم حذف جميع البيانات بشكل نهائي", "All data will be permanently deleted")}</p>
             <div className="flex gap-2">
-              <button onClick={() => setShowConfirmClear(false)} className="flex-1 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-ivory">
-                {t("إلغاء", "Cancel")}
-              </button>
-              <button onClick={handleClearData} className="flex-1 py-2.5 rounded-xl bg-red-500 text-white text-sm font-bold">
-                {t("حذف الكل", "Delete All")}
-              </button>
+              <button onClick={() => setShowConfirmClear(false)} className="flex-1 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-ivory">{t("إلغاء", "Cancel")}</button>
+              <button onClick={handleClearData} className="flex-1 py-2.5 rounded-xl bg-red-500 text-white text-sm font-bold">{t("حذف الكل", "Delete All")}</button>
             </div>
           </div>
         </div>
@@ -300,24 +228,16 @@ export default function MorePage({
         />
       )}
 
-      {showOrderReceipt && (
-        <OrderReceiptPage categories={categories} onClose={() => setShowOrderReceipt(false)} />
-      )}
+      {showOrderReceipt && <OrderReceiptPage categories={categories} onClose={() => setShowOrderReceipt(false)} />}
 
       {showStockReceipt && (
-        <StockReceiptPage
-          categories={categories}
-          onCategoriesChange={onCategoriesChange}
-          onClose={() => setShowStockReceipt(false)}
-        />
+        <StockReceiptPage categories={categories} onCategoriesChange={onCategoriesChange} onClose={() => setShowStockReceipt(false)} />
       )}
 
       {showProducts && (
         <div className="fixed inset-0 z-[70] flex flex-col bg-black animate-fade-in" dir={language === "ar" ? "rtl" : "ltr"}>
           <div className="glass-card-strong border-b border-gold/20 px-4 py-3 flex items-center gap-3 shrink-0">
-            <button type="button" onClick={() => setShowProducts(false)} className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-muted-foreground" aria-label={t("العودة", "Back")}>
-              <ArrowRight size={18} />
-            </button>
+            <button type="button" onClick={() => setShowProducts(false)} className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-muted-foreground" aria-label={t("العودة", "Back")}><ArrowRight size={18} /></button>
             <h2 className="text-lg font-bold gold-text">{t("إدارة المنتجات", "Manage Products")}</h2>
           </div>
           <div className="min-h-0 flex-1 overflow-hidden">
@@ -334,12 +254,7 @@ function normalizeDebtorName(name?: string) {
 }
 
 function DebtorsPage({
-  debtors,
-  receipts,
-  totalDebt,
-  currency,
-  onClose,
-  onReceiptsChange,
+  debtors, receipts, totalDebt, currency, onClose, onReceiptsChange,
 }: {
   debtors: { name: string; receipts: Receipt[]; total: number }[];
   receipts: Receipt[];
@@ -372,11 +287,7 @@ function DebtorsPage({
           return receiptNo.includes(normalizedQuery) || phone.includes(normalizedQuery) || itemsText.includes(normalizedQuery);
         });
         if (matchedReceipts.length > 0) {
-          return {
-            ...debtor,
-            receipts: matchedReceipts,
-            total: matchedReceipts.reduce((sum, receipt) => sum + Math.max(0, receipt.remainingAmount ?? 0), 0),
-          };
+          return { ...debtor, receipts: matchedReceipts, total: matchedReceipts.reduce((sum, receipt) => sum + Math.max(0, receipt.remainingAmount ?? 0), 0) };
         }
         return null;
       })
@@ -429,9 +340,7 @@ function DebtorsPage({
   return (
     <div className="fixed inset-0 z-[70] bg-black flex flex-col animate-fade-in" dir={language === "ar" ? "rtl" : "ltr"}>
       <div className="glass-card-strong border-b border-gold/20 px-4 py-3 flex items-center gap-3 shrink-0">
-        <button type="button" onClick={onClose} className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-ivory hover:border-gold/40" aria-label={t("العودة", "Back")}>
-          <ArrowRight size={18} />
-        </button>
+        <button type="button" onClick={onClose} className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-ivory hover:border-gold/40" aria-label={t("العودة", "Back")}><ArrowRight size={18} /></button>
         <div className="min-w-0">
           <h2 className="text-lg font-bold gold-text">{t("المدينون", "Debtors")}</h2>
           <p className="text-[10px] text-muted-foreground mt-0.5">{t("متابعة وتسديد الأرصدة المستحقة", "Track and settle outstanding balances")}</p>
@@ -458,9 +367,7 @@ function DebtorsPage({
             </div>
             <div className="text-left">
               <p className="text-xs text-muted-foreground numeric">{t(`${activeDebtorsCount} مدين`, `${activeDebtorsCount} debtors`)}</p>
-              {activeDebtorsCount === 0 && debtors.length > 0 && (
-                <p className="text-[10px] text-green-400 mt-0.5">{t("جميع الحسابات مسددة", "All accounts settled")}</p>
-              )}
+              {activeDebtorsCount === 0 && debtors.length > 0 && <p className="text-[10px] text-green-400 mt-0.5">{t("جميع الحسابات مسددة", "All accounts settled")}</p>}
             </div>
           </div>
         </div>
@@ -480,14 +387,10 @@ function DebtorsPage({
               <div key={debtorKey} className="glass-card rounded-2xl overflow-hidden border border-white/10">
                 <button type="button" onClick={() => setExpandedDebtor(isExpanded ? null : debtorKey)} className="w-full p-4 flex items-center justify-between gap-3 text-right hover:bg-white/[0.03] transition-colors">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isDebtorSettled ? "bg-green-500/10" : "bg-red-500/10"}`}>
-                      <UserRound size={18} className={isDebtorSettled ? "text-green-300" : "text-red-300"} />
-                    </div>
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${isDebtorSettled ? "bg-green-500/10" : "bg-red-500/10"}`}><UserRound size={18} className={isDebtorSettled ? "text-green-300" : "text-red-300"} /></div>
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-ivory truncate">{debtor.name}</p>
-                      <p className="text-[10px] text-muted-foreground mt-1">
-                        {t(`${debtor.receipts.length} فاتورة`, `${debtor.receipts.length} invoices`)}
-                      </p>
+                      <p className="text-[10px] text-muted-foreground mt-1">{t(`${debtor.receipts.length} فاتورة`, `${debtor.receipts.length} invoices`)}</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -504,9 +407,7 @@ function DebtorsPage({
                     <div className="flex items-center justify-between gap-2 py-3">
                       <p className="text-[10px] text-muted-foreground">{t(`فواتير ${debtor.name}`, `Invoices for ${debtor.name}`)}</p>
                       {!isDebtorSettled ? (
-                        <button type="button" onClick={() => settleDebtor(debtor.name)} className="text-[11px] font-semibold text-green-300 hover:text-green-200 flex items-center gap-1">
-                          <CheckCircle2 size={14} /> {t("تسديد الكل", "Settle All")}
-                        </button>
+                        <button type="button" onClick={() => settleDebtor(debtor.name)} className="text-[11px] font-semibold text-green-300 hover:text-green-200 flex items-center gap-1"><CheckCircle2 size={14} /> {t("تسديد الكل", "Settle All")}</button>
                       ) : (
                         <span className="text-[10px] font-semibold text-green-300 flex items-center gap-1"><CheckCircle2 size={13} /> {t("جميع الفواتير مسددة", "All invoices paid")}</span>
                       )}
@@ -522,10 +423,7 @@ function DebtorsPage({
                                 <FileText size={15} className="text-gold mt-0.5 shrink-0" />
                                 <div className="min-w-0">
                                   <p className="text-xs text-gold font-semibold underline decoration-gold/30 underline-offset-4">{t("فاتورة", "Invoice")} {getReceiptNumber(receipt)}</p>
-                                  <p className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1">
-                                    <CalendarDays size={11} />
-                                    {new Date(receipt.createdAt).toLocaleString(language === "ar" ? "ar-DZ" : "en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
-                                  </p>
+                                  <p className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1"><CalendarDays size={11} />{new Date(receipt.createdAt).toLocaleString(language === "ar" ? "ar-DZ" : "en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</p>
                                 </div>
                               </button>
                               {isReceiptSettled ? (
@@ -547,12 +445,8 @@ function DebtorsPage({
                                 <span className="text-[10px] text-green-300 font-medium shrink-0">{t("تم التسديد", "Settled")}</span>
                               ) : (
                                 <div className="flex items-center gap-1.5 shrink-0">
-                                  <button type="button" onClick={() => { setPartialReceiptId(receipt.id); setPartialAmount(""); setPaymentError(""); }} className="rounded-lg bg-gold/10 border border-gold/20 text-gold px-2.5 py-1.5 text-[10px] font-semibold hover:bg-gold/20 flex items-center gap-1">
-                                    <WalletCards size={12} /> {t("تسديد جزئي", "Partial")}
-                                  </button>
-                                  <button type="button" onClick={() => settleReceipt(receipt.id)} className="rounded-lg bg-green-500/10 border border-green-400/20 text-green-300 px-2.5 py-1.5 text-[10px] font-semibold hover:bg-green-500/20">
-                                    {t("تسديد كامل", "Full")}
-                                  </button>
+                                  <button type="button" onClick={() => { setPartialReceiptId(receipt.id); setPartialAmount(""); setPaymentError(""); }} className="rounded-lg bg-gold/10 border border-gold/20 text-gold px-2.5 py-1.5 text-[10px] font-semibold hover:bg-gold/20 flex items-center gap-1"><WalletCards size={12} /> {t("تسديد جزئي", "Partial")}</button>
+                                  <button type="button" onClick={() => settleReceipt(receipt.id)} className="rounded-lg bg-green-500/10 border border-green-400/20 text-green-300 px-2.5 py-1.5 text-[10px] font-semibold hover:bg-green-500/20">{t("تسديد كامل", "Full")}</button>
                                 </div>
                               )}
                             </div>
