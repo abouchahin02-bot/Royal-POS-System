@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { useCart } from "../context/CartContext";
 import { useSettings } from "../context/SettingsContext";
-import { useLanguage } from "../lib/language";
+import { useLanguage, translateCategoryName } from "../lib/language";
 import { getActiveBranchId, getReceipts } from "../services/localDB";
 import type { CatalogCategory, Product, ProductVariant } from "../types";
 
@@ -90,7 +90,6 @@ export default function SellProductsPage({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [weightedTarget, setWeightedTarget] = useState<WeightedTarget | null>(null);
 
-  // ===== الأكثر مبيعاً =====
   const [salesCounts, setSalesCounts] = useState<Map<string, number>>(new Map());
   useEffect(() => {
     const branchId = getActiveBranchId();
@@ -139,7 +138,7 @@ export default function SellProductsPage({
     dragRef.current.active = true;
     dragRef.current.rects = snapshotRects();
     setDraggingCatId(cat.id);
-    setGhostLabel(`${cat.icon ? `${cat.icon} ` : ""}${cat.name}`);
+    setGhostLabel(`${cat.icon ? `${cat.icon} ` : ""}${translateCategoryName(cat.name, language)}`);
     setGhostPos({ x, y });
     suppressClickRef.current = true;
     try {
@@ -444,7 +443,7 @@ export default function SellProductsPage({
                   <Star size={11} className={selectedCatId === cat.id ? "fill-black text-black" : "fill-gold text-gold"} />
                 )}
                 <span>
-                  {cat.icon} {cat.name}
+                  {cat.icon} {translateCategoryName(cat.name, language)}
                 </span>
               </button>
             </div>
