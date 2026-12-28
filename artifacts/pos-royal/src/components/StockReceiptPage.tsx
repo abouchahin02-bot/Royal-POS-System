@@ -20,7 +20,7 @@ import {
 import type { CatalogCategory, Product, ProductVariant, StockReceipt, StockReceiptItem } from "../types";
 import { UNCATEGORIZED_ID } from "../types";
 import { useSettings } from "../context/SettingsContext";
-import { useLanguage } from "../lib/language";
+import { useLanguage, translateCategoryName } from "../lib/language";
 import CameraScanner from "./CameraScanner";
 import {
   generateId,
@@ -80,7 +80,6 @@ export default function StockReceiptPage({
   const [scannerOpen, setScannerOpen] = useState(false);
   const [picked, setPicked] = useState<PickedTarget | null>(null);
 
-  // ✅ رأس الوصل الموحّد
   const [currentReceiptNumber] = useState<string>(() =>
     generateStockReceiptNumber(branchId),
   );
@@ -90,7 +89,6 @@ export default function StockReceiptPage({
   const [fieldCategoryId, setFieldCategoryId] = useState<string>(UNCATEGORIZED_ID);
   const [showFieldMenu, setShowFieldMenu] = useState(false);
 
-  // بيانات المنتج الحالي
   const [expiryDate, setExpiryDate] = useState("");
   const [unitsInput, setUnitsInput] = useState("");
   const [boxesInput, setBoxesInput] = useState("");
@@ -102,7 +100,6 @@ export default function StockReceiptPage({
 
   const [showAddProductModal, setShowAddProductModal] = useState(false);
 
-  // ✅ سجل وصلات الاستلام (نافذة منبثقة)
   const [receiptsHistory, setReceiptsHistory] = useState<StockReceipt[]>(() =>
     getStockReceipts(branchId),
   );
@@ -330,7 +327,6 @@ export default function StockReceiptPage({
       className="fixed inset-0 z-[70] flex flex-col bg-black animate-fade-in"
       dir={language === "ar" ? "rtl" : "ltr"}
     >
-      {/* ✅ الشريط العلوي: زر سجل الوصلات على اليسار */}
       <div className="glass-card-strong border-b border-gold/20 px-4 py-3 flex items-center gap-3 shrink-0">
         <button
           type="button"
@@ -350,7 +346,6 @@ export default function StockReceiptPage({
           </p>
         </div>
 
-        {/* ✅ زر سجل الوصلات على اليسار */}
         <button
           type="button"
           onClick={() => setShowHistoryModal(true)}
@@ -368,7 +363,6 @@ export default function StockReceiptPage({
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 pb-28">
-        {/* ✅ رأس الوصل: رقم تسلسلي + المورد + المجال + التاريخ */}
         <div className="glass-card rounded-2xl border border-gold/20 p-3 space-y-2">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-bold text-gold flex items-center gap-1.5">
@@ -416,7 +410,6 @@ export default function StockReceiptPage({
               />
             </div>
 
-            {/* المجال (الفئة) */}
             <div className="relative">
               <label className="text-[10px] text-muted-foreground block mb-1">{t("المجال (الفئة)", "Field (Category)")}</label>
               <button
@@ -426,7 +419,7 @@ export default function StockReceiptPage({
               >
                 <span className="truncate">
                   {selectedFieldCategory
-                    ? `${selectedFieldCategory.icon ? `${selectedFieldCategory.icon} ` : ""}${selectedFieldCategory.name}`
+                    ? `${selectedFieldCategory.icon ? `${selectedFieldCategory.icon} ` : ""}${translateCategoryName(selectedFieldCategory.name, language)}`
                     : t("بدون مجال", "No field")}
                 </span>
                 <ChevronDown size={14} className="text-gold shrink-0" />
@@ -463,7 +456,7 @@ export default function StockReceiptPage({
                         >
                           <span className="truncate">
                             {cat.icon ? `${cat.icon} ` : ""}
-                            {cat.name}
+                            {translateCategoryName(cat.name, language)}
                           </span>
                           {fieldCategoryId === cat.id && <Check size={12} className="text-gold" />}
                         </button>
@@ -475,7 +468,6 @@ export default function StockReceiptPage({
           </div>
         </div>
 
-        {/* بحث + مسح + زر إضافة منتج جديد */}
         <div className="glass-card rounded-2xl border border-gold/20 p-3 space-y-2">
           <div className="flex items-center gap-2">
             <div className="flex-1 flex items-center gap-2 rounded-xl border border-gold/20 bg-white/5 px-3">
@@ -508,7 +500,6 @@ export default function StockReceiptPage({
             </button>
           </div>
 
-          {/* الفئات */}
           <div className="flex gap-1.5 overflow-x-auto pb-1" style={{ scrollbarWidth: "none" }}>
             <button
               type="button"
@@ -532,12 +523,11 @@ export default function StockReceiptPage({
                     : "border-white/10 bg-white/5 text-muted-foreground"
                 }`}
               >
-                {cat.icon} {cat.name}
+                {cat.icon} {translateCategoryName(cat.name, language)}
               </button>
             ))}
           </div>
 
-          {/* شبكة المنتجات */}
           <div className="grid grid-cols-2 gap-2 max-h-[35vh] overflow-y-auto pt-1">
             {filteredProducts.length === 0 ? (
               <p className="col-span-2 text-center text-[11px] text-muted-foreground py-4">
@@ -579,7 +569,6 @@ export default function StockReceiptPage({
           </div>
         </div>
 
-        {/* المتغيرات */}
         {picked && (picked.product.variants ?? []).length > 0 && !picked.variant && (
           <div className="glass-card rounded-2xl border border-gold/25 p-3 space-y-2">
             <p className="text-[11px] font-semibold text-gold">{t("اختر المتغير:", "Choose variant:")}</p>
@@ -604,7 +593,6 @@ export default function StockReceiptPage({
           </div>
         )}
 
-        {/* بطاقة إدخال الكمية للمنتج/المتغير المختار */}
         {picked && ((picked.product.variants ?? []).length === 0 || picked.variant) && (
           <div className="glass-card rounded-2xl border border-gold/30 p-3 space-y-2.5">
             <div className="flex items-center justify-between">
@@ -613,11 +601,7 @@ export default function StockReceiptPage({
                   ? `${picked.product.name} — ${picked.variant.name}`
                   : picked.product.name}
               </p>
-              <button
-                type="button"
-                onClick={() => setPicked(null)}
-                className="text-muted-foreground p-1"
-              >
+              <button type="button" onClick={() => setPicked(null)} className="text-muted-foreground p-1">
                 <Minus size={14} />
               </button>
             </div>
@@ -722,7 +706,6 @@ export default function StockReceiptPage({
 
         {error && <p className="text-[11px] text-red-400">{error}</p>}
 
-        {/* جدول الوصل الحالي */}
         {items.length > 0 && (
           <div className="glass-card rounded-2xl border border-gold/25 p-3 space-y-2">
             <div className="flex items-center justify-between">
@@ -731,10 +714,7 @@ export default function StockReceiptPage({
             </div>
             <div className="space-y-1.5">
               {items.map((it, i) => (
-                <div
-                  key={i}
-                  className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5 flex items-start justify-between gap-2"
-                >
+                <div key={i} className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5 flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <p className="text-[11px] font-bold text-ivory truncate">{it.name}</p>
                     <p className="text-[10px] text-muted-foreground numeric mt-0.5">
@@ -748,11 +728,7 @@ export default function StockReceiptPage({
                       </p>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => removeItem(i)}
-                    className="p-1 text-red-400/70 shrink-0"
-                  >
+                  <button type="button" onClick={() => removeItem(i)} className="p-1 text-red-400/70 shrink-0">
                     <Trash2 size={14} />
                   </button>
                 </div>
@@ -762,7 +738,6 @@ export default function StockReceiptPage({
         )}
       </div>
 
-      {/* شريط الحفظ السفلي */}
       <div className="fixed bottom-0 inset-x-0 z-[80] glass-card-strong border-t border-gold/25 px-4 py-3">
         <button
           type="button"
@@ -799,7 +774,6 @@ export default function StockReceiptPage({
         />
       )}
 
-      {/* ✅ نافذة سجل وصلات الاستلام المنبثقة */}
       {showHistoryModal && (
         <div
           className="fixed inset-0 z-[100] flex items-start justify-center p-4 pt-4 animate-fade-in"
@@ -812,11 +786,7 @@ export default function StockReceiptPage({
                 <ClipboardList size={16} />
                 {t(`سجل وصلات الاستلام (${toLatinDigits(String(receiptsHistory.length))})`, `Stock Receipts History (${receiptsHistory.length})`)}
               </h3>
-              <button
-                type="button"
-                onClick={() => setShowHistoryModal(false)}
-                className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground"
-              >
+              <button type="button" onClick={() => setShowHistoryModal(false)} className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground">
                 <X size={18} />
               </button>
             </div>
@@ -830,10 +800,7 @@ export default function StockReceiptPage({
                 {receiptsHistory.map((r) => {
                   const isExpanded = expandedReceiptId === r.id;
                   return (
-                    <div
-                      key={r.id}
-                      className="rounded-xl border border-white/10 bg-white/[0.03] overflow-hidden"
-                    >
+                    <div key={r.id} className="rounded-xl border border-white/10 bg-white/[0.03] overflow-hidden">
                       <button
                         type="button"
                         onClick={() => setExpandedReceiptId(isExpanded ? null : r.id)}
@@ -892,9 +859,6 @@ export default function StockReceiptPage({
   );
 }
 
-// ============================================================
-// ✅ نافذة إضافة منتج جديد
-// ============================================================
 function AddProductModal({
   existingProducts,
   categories,
@@ -1141,7 +1105,7 @@ function AddProductModal({
                 <span className="text-[10px] text-muted-foreground block mb-1">{t("الفئة (اختياري)", "Category (optional)")}</span>
                 <span className="truncate text-xs font-medium text-ivory block">
                   {selectedCategory
-                    ? `${selectedCategory.icon ? `${selectedCategory.icon} ` : ""}${selectedCategory.name}`
+                    ? `${selectedCategory.icon ? `${selectedCategory.icon} ` : ""}${translateCategoryName(selectedCategory.name, language)}`
                     : t("بدون فئة", "No category")}
                 </span>
               </div>
@@ -1184,7 +1148,7 @@ function AddProductModal({
                           >
                             <span className="truncate">
                               {cat.icon ? `${cat.icon} ` : ""}
-                              {cat.name}
+                              {translateCategoryName(cat.name, language)}
                             </span>
                             {categoryId === cat.id && <Check size={12} className="text-gold" />}
                           </button>
