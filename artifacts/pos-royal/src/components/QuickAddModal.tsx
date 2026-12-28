@@ -4,7 +4,7 @@ import type { CatalogCategory, Product, ProductVariant } from "../types";
 import { UNCATEGORIZED_ID } from "../types";
 import { generateId } from "../services/localDB";
 import { useSettings } from "../context/SettingsContext";
-import { useLanguage } from "../lib/language";
+import { useLanguage, translateCategoryName } from "../lib/language";
 
 interface QuickAddModalProps {
   barcode: string;
@@ -21,9 +21,7 @@ function toLatinDigits(value: string): string {
 }
 
 function cleanNumber(raw: string): string {
-  const latin = toLatinDigits(raw)
-    .replace(/[\u066b\u060c,]/g, ".")
-    .replace(/[^0-9.]/g, "");
+  const latin = toLatinDigits(raw).replace(/[\u066b\u060c,]/g, ".").replace(/[^0-9.]/g, "");
   const [head, ...rest] = latin.split(".");
   return rest.length > 0 ? `${head}.${rest.join("")}` : head;
 }
@@ -39,19 +37,16 @@ export default function QuickAddModal({
   const { t, language } = useLanguage();
   const hasBarcode = barcode !== "بدون باركود";
 
-  // ===== حقول المنتج / المتغير =====
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
   const [saveToCatalog, setSaveToCatalog] = useState(hasBarcode);
   const [isWeightedProduct, setIsWeightedProduct] = useState(false);
   const [isWeightedVariant, setIsWeightedVariant] = useState(false);
 
-  // ===== حقل البحث / المنتج الأب =====
   const [parentProductId, setParentProductId] = useState<string>("");
   const [searchQuery, setSearchQuery] = useState("");
   const [variantName, setVariantName] = useState("");
 
-  // ===== الفئة (اختياري) =====
   const [categoryId, setCategoryId] = useState<string>(UNCATEGORIZED_ID);
   const [showCategoryMenu, setShowCategoryMenu] = useState(false);
 
@@ -116,24 +111,14 @@ export default function QuickAddModal({
       <div className="relative glass-card-strong rounded-2xl w-full max-w-sm p-6 animate-slide-up max-h-[90vh] overflow-y-auto" dir={language === "ar" ? "rtl" : "ltr"}>
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-bold gold-text">{t("إضافة منتج جديد", "Add New Product")}</h3>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground"
-          >
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/5 text-muted-foreground">
             <X size={18} />
           </button>
         </div>
 
         <div className={hasBarcode ? "mb-3 px-3 py-2 rounded-lg bg-gold/10 border border-gold/20" : "hidden"}>
           <span className="text-[10px] text-muted-foreground">{t("الباركود", "Barcode")}</span>
-          <input
-            type="text"
-            value={barcode}
-            readOnly
-            aria-label={t("الباركود", "Barcode")}
-            className="mt-1 w-full bg-transparent text-sm font-mono font-medium tracking-wider text-gold focus:outline-none"
-            dir="ltr"
-          />
+          <input type="text" value={barcode} readOnly aria-label={t("الباركود", "Barcode")} className="mt-1 w-full bg-transparent text-sm font-mono font-medium tracking-wider text-gold focus:outline-none" dir="ltr" />
         </div>
 
         <div className="space-y-3">
@@ -203,11 +188,7 @@ export default function QuickAddModal({
                 {profit >= 0 ? "+" : ""}
                 {profit.toFixed(2)} {settings.currency}
               </span>
-              <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                  isLoss ? "bg-red-500/15 text-red-300" : "bg-gold/15 text-gold"
-                }`}
-              >
+              <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${isLoss ? "bg-red-500/15 text-red-300" : "bg-gold/15 text-gold"}`}>
                 {marginPercent.toFixed(1)}%
               </span>
             </div>
@@ -219,7 +200,7 @@ export default function QuickAddModal({
                 <span className="text-[10px] text-muted-foreground block mb-1">{t("الفئة (اختياري)", "Category (optional)")}</span>
                 <span className="truncate text-xs font-medium text-ivory block">
                   {selectedCategory
-                    ? `${selectedCategory.icon ? `${selectedCategory.icon} ` : ""}${selectedCategory.name}`
+                    ? `${selectedCategory.icon ? `${selectedCategory.icon} ` : ""}${translateCategoryName(selectedCategory.name, language)}`
                     : t("بدون فئة", "No category")}
                 </span>
               </div>
@@ -231,18 +212,12 @@ export default function QuickAddModal({
                   aria-label={t("اختيار الفئة", "Choose category")}
                   className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-white/10 backdrop-blur-md text-gold shadow-[0_0_18px_rgba(212,175,55,0.18)] transition-all hover:bg-white/20 active:scale-95"
                 >
-                  <ChevronDown
-                    size={16}
-                    className={`transition-transform ${showCategoryMenu ? "rotate-180" : ""}`}
-                  />
+                  <ChevronDown size={16} className={`transition-transform ${showCategoryMenu ? "rotate-180" : ""}`} />
                 </button>
 
                 {showCategoryMenu && (
                   <>
-                    <div
-                      className="fixed inset-0 z-[85]"
-                      onClick={() => setShowCategoryMenu(false)}
-                    />
+                    <div className="fixed inset-0 z-[85]" onClick={() => setShowCategoryMenu(false)} />
                     <div className="absolute left-0 z-[90] mt-2 max-h-48 w-44 overflow-y-auto rounded-xl border border-gold/30 bg-[#15130f] p-1 shadow-2xl backdrop-blur-xl">
                       <button
                         type="button"
@@ -253,9 +228,7 @@ export default function QuickAddModal({
                         className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-right text-[11px] text-muted-foreground hover:bg-white/5"
                       >
                         <span>{t("بدون فئة", "No category")}</span>
-                        {categoryId === UNCATEGORIZED_ID && (
-                          <Check size={12} className="text-gold" />
-                        )}
+                        {categoryId === UNCATEGORIZED_ID && <Check size={12} className="text-gold" />}
                       </button>
 
                       {categories
@@ -274,11 +247,9 @@ export default function QuickAddModal({
                           >
                             <span className="truncate">
                               {cat.icon ? `${cat.icon} ` : ""}
-                              {cat.name}
+                              {translateCategoryName(cat.name, language)}
                             </span>
-                            {categoryId === cat.id && (
-                              <Check size={12} className="text-gold" />
-                            )}
+                            {categoryId === cat.id && <Check size={12} className="text-gold" />}
                           </button>
                         ))}
                     </div>
@@ -292,33 +263,17 @@ export default function QuickAddModal({
         {!selectedParent ? (
           <>
             <label className="mt-3 flex items-center gap-2 text-xs text-ivory">
-              <input
-                type="checkbox"
-                checked={saveToCatalog}
-                onChange={(e) => setSaveToCatalog(e.target.checked)}
-                className="h-4 w-4 accent-[#d4af37]"
-              />
+              <input type="checkbox" checked={saveToCatalog} onChange={(e) => setSaveToCatalog(e.target.checked)} className="h-4 w-4 accent-[#d4af37]" />
               {t("إدراج هذا المنتج في إدارة المنتجات", "Add this product to catalog")}
             </label>
-
             <label className="mt-2 flex items-center gap-2 text-xs text-ivory">
-              <input
-                type="checkbox"
-                checked={isWeightedProduct}
-                onChange={(e) => setIsWeightedProduct(e.target.checked)}
-                className="h-4 w-4 accent-[#d4af37]"
-              />
+              <input type="checkbox" checked={isWeightedProduct} onChange={(e) => setIsWeightedProduct(e.target.checked)} className="h-4 w-4 accent-[#d4af37]" />
               {t("منتج بالميزان (بالوزن)", "Weighted product (by scale)")}
             </label>
           </>
         ) : (
           <label className="mt-3 flex items-center gap-2 text-xs text-ivory">
-            <input
-              type="checkbox"
-              checked={isWeightedVariant}
-              onChange={(e) => setIsWeightedVariant(e.target.checked)}
-              className="h-4 w-4 accent-[#d4af37]"
-            />
+            <input type="checkbox" checked={isWeightedVariant} onChange={(e) => setIsWeightedVariant(e.target.checked)} className="h-4 w-4 accent-[#d4af37]" />
             {t("متغير بالميزان (بالوزن)", "Weighted variant (by scale)")}
           </label>
         )}
@@ -355,9 +310,7 @@ function SearchableProductSelect({
     if (!query.trim()) return products;
     const q = query.trim().toLowerCase();
     return products.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        (p.barcode && p.barcode.toLowerCase().includes(q)),
+      (p) => p.name.toLowerCase().includes(q) || (p.barcode && p.barcode.toLowerCase().includes(q)),
     );
   }, [products, query]);
 
@@ -379,17 +332,12 @@ function SearchableProductSelect({
             setIsOpen(true);
             if (selectedProduct) setQuery("");
           }}
-          onBlur={() => {
-            setTimeout(() => setIsOpen(false), 150);
-          }}
+          onBlur={() => setTimeout(() => setIsOpen(false), 150)}
           placeholder={placeholder}
           className="w-full rounded-lg border border-gold/20 bg-white/5 px-3 py-2.5 pl-9 text-sm text-ivory placeholder:text-muted-foreground/50 focus:border-gold/50 focus:outline-none"
           dir={language === "ar" ? "rtl" : "ltr"}
         />
-        <ChevronDown
-          size={16}
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gold"
-        />
+        <ChevronDown size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gold" />
       </div>
 
       {isOpen && (
