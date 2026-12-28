@@ -15,12 +15,20 @@ function read(): AppLanguage {
 
 let current: AppLanguage = read();
 
+function applyToDocument(lang: AppLanguage) {
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+}
+
+// ✅ تطبيق اللغة فور تحميل الملف
+applyToDocument(current);
+
 function setLanguage(next: AppLanguage) {
   current = next;
   try {
     localStorage.setItem(KEY, next);
   } catch {}
-  document.documentElement.lang = next;
+  applyToDocument(next);
   listeners.forEach((notify) => notify());
 }
 
@@ -35,4 +43,9 @@ export function useLanguage() {
   const language = useSyncExternalStore(subscribe, () => current);
   const t = (ar: string, en: string) => (language === "en" ? en : ar);
   return { language, setLanguage, t };
+}
+
+// ✅ تصدير دالة للحصول على اللغة الحالية من خارج React (مثلاً في App.tsx)
+export function getCurrentLanguage(): AppLanguage {
+  return current;
 }
