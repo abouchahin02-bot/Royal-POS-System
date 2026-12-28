@@ -45,7 +45,28 @@ export function useLanguage() {
   return { language, setLanguage, t };
 }
 
-// ✅ تصدير دالة للحصول على اللغة الحالية من خارج React (مثلاً في App.tsx)
+// ✅ للحصول على اللغة الحالية من خارج React (مثل App.tsx)
 export function getCurrentLanguage(): AppLanguage {
   return current;
+}
+
+// ✅ ترجمة أسماء الفئات الافتراضية عند العرض فقط
+export function translateCategoryName(
+  name: string,
+  language: AppLanguage,
+): string {
+  if (language === "ar") return name;
+  const map: Record<string, string> = {
+    "منتجات غير مصنفة": "Uncategorized",
+    "طعام": "Food",
+    "مشروبات": "Drinks",
+    "وجبات خفيفة": "Snacks",
+    "مأكولات": "Food",
+    "حلويات": "Sweets",
+    "مخبوزات": "Bakery",
+    "منظفات": "Cleaning",
+    "غير مصنف": "Uncategorized",
+    "منتجات غير مصنفة 🆕": "Uncategorized",
+  };
+  return map[name] ?? name;
 }
