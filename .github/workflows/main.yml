@@ -2,7 +2,7 @@ name: Build Royal POS APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, Test ]
   workflow_dispatch:
 
 jobs:
@@ -78,6 +78,18 @@ jobs:
             pnpm exec cap add android
           fi
           pnpm exec cap sync android
+
+      # ✅ توليد أيقونات التطبيق من resources/icon.png
+      - name: Generate Android app icons
+        working-directory: artifacts/pos-royal
+        run: |
+          if [ -f resources/icon.png ]; then
+            pnpm add -D @capacitor/assets
+            pnpm exec capacitor-assets generate --android
+            echo "Icons generated successfully from resources/icon.png"
+          else
+            echo "No resources/icon.png found, skipping icon generation."
+          fi
 
       - name: Cache Gradle packages and wrapper
         uses: actions/cache@v4
