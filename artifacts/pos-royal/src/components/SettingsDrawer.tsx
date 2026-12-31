@@ -16,7 +16,6 @@ import {
   Check,
   Volume2,
   Play,
-  BarChart3,
   Palette,
   Globe,
   Database,
@@ -92,8 +91,6 @@ export default function SettingsDrawer({
   const { settings, updateSettings } = useSettings();
   const { language, setLanguage, t } = useLanguage();
   const [view, setView] = useState<View>("main");
-
-  // ✅ حالة تأكيد مسح البيانات
   const [showConfirmClear, setShowConfirmClear] = useState(false);
 
   const titles: Record<View, string> = {
@@ -107,7 +104,10 @@ export default function SettingsDrawer({
     data: t("البيانات", "Data"),
   };
 
-  const savedPassword = (settings.inventoryPassword ?? "").trim();
+  // ✅ قفل موحّد: نتحقق من وجود أي من الكلمتين (للتوافق مع البيانات القديمة)
+  const savedInventoryPassword = (settings.inventoryPassword ?? "").trim();
+  const savedReportsPassword = (settings.reportsPassword ?? "").trim();
+  const savedPassword = savedInventoryPassword || savedReportsPassword;
   const isLocked = savedPassword.length > 0;
 
   const [passwordInput, setPasswordInput] = useState("");
@@ -119,18 +119,6 @@ export default function SettingsDrawer({
   const [mode, setMode] = useState<"set" | "change" | "remove" | "idle">("idle");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-
-  const savedReportsPassword = (settings.reportsPassword ?? "").trim();
-  const isReportsLocked = savedReportsPassword.length > 0;
-  const [reportsPasswordInput, setReportsPasswordInput] = useState("");
-  const [reportsConfirmInput, setReportsConfirmInput] = useState("");
-  const [reportsOldPasswordInput, setReportsOldPasswordInput] = useState("");
-  const [reportsMode, setReportsMode] = useState<"set" | "change" | "remove" | "idle">("idle");
-  const [reportsError, setReportsError] = useState("");
-  const [reportsSuccess, setReportsSuccess] = useState("");
-  const [showReportsNew, setShowReportsNew] = useState(false);
-  const [showReportsConfirm, setShowReportsConfirm] = useState(false);
-  const [showReportsOld, setShowReportsOld] = useState(false);
 
   const [foundSoundFile, setFoundSoundFile] = useState<string>(() => {
     try {
@@ -159,41 +147,25 @@ export default function SettingsDrawer({
     setError("");
     setSuccess("");
     setMode("idle");
-    setReportsPasswordInput("");
-    setReportsConfirmInput("");
-    setReportsOldPasswordInput("");
-    setShowReportsNew(false);
-    setShowReportsConfirm(false);
-    setShowReportsOld(false);
-    setReportsError("");
-    setReportsSuccess("");
-    setReportsMode("idle");
-  }, [open, isLocked, isReportsLocked]);
+  }, [open, isLocked]);
 
+  // ✅ حفظ/مسح كلمة السر في الحقلين معاً (قفل موحّد)
   const persistPassword = (value: string) => {
-    updateSettings({ inventoryPassword: value });
+    const trimmed = value.trim();
+    updateSettings({ inventoryPassword: trimmed, reportsPassword: trimmed });
     const branchId = branch.id || getActiveBranchId();
     if (branchId) {
       const current = getSettings(branchId);
-      saveSettings({ ...current, inventoryPassword: value }, branchId);
+      saveSettings({ ...current, inventoryPassword: trimmed, reportsPassword: trimmed }, branchId);
     }
     window.dispatchEvent(
       new CustomEvent("royal-pos:inventory-password-changed", {
-        detail: { password: value, branchId },
+        detail: { password: trimmed, branchId },
       }),
     );
-  };
-
-  const persistReportsPassword = (value: string) => {
-    updateSettings({ reportsPassword: value });
-    const branchId = branch.id || getActiveBranchId();
-    if (branchId) {
-      const current = getSettings(branchId);
-      saveSettings({ ...current, reportsPassword: value }, branchId);
-    }
     window.dispatchEvent(
       new CustomEvent("royal-pos:reports-password-changed", {
-        detail: { password: value, branchId },
+        detail: { password: trimmed, branchId },
       }),
     );
   };
@@ -205,15 +177,6 @@ export default function SettingsDrawer({
     setShowNew(false);
     setShowConfirm(false);
     setShowOld(false);
-  };
-
-  const resetReportsFields = () => {
-    setReportsPasswordInput("");
-    setReportsConfirmInput("");
-    setReportsOldPasswordInput("");
-    setShowReportsNew(false);
-    setShowReportsConfirm(false);
-    setShowReportsOld(false);
   };
 
   const handleLock = () => {
@@ -230,7 +193,7 @@ export default function SettingsDrawer({
     persistPassword(passwordInput.trim());
     resetFields();
     setMode("idle");
-    setSuccess(t("تم قفل إدارة المخزون بنجاح. احتفظ بكلمة السر!", "Inventory management locked successfully. Keep your password!"));
+    setSuccess(t("تم القفل بنجاح. احتفظ بكلمة السر!", "Locked successfully. Keep your password!"));
   };
 
   const handleChangePassword = () => {
@@ -265,57 +228,6 @@ export default function SettingsDrawer({
     resetFields();
     setMode("idle");
     setSuccess(t("تم إلغاء القفل", "Lock removed"));
-  };
-
-  const handleReportsLock = () => {
-    setReportsError("");
-    setReportsSuccess("");
-    if (reportsPasswordInput.trim().length < 1) {
-      setReportsError(t("أدخل كلمة سر أولاً", "Enter a password first"));
-      return;
-    }
-    if (reportsPasswordInput.trim() !== reportsConfirmInput.trim()) {
-      setReportsError(t("كلمة السر وتأكيد كلمة السر غير متطابقين", "Password and confirmation do not match"));
-      return;
-    }
-    persistReportsPassword(reportsPasswordInput.trim());
-    resetReportsFields();
-    setReportsMode("idle");
-    setReportsSuccess(t("تم قفل صفحة التقارير بنجاح", "Reports page locked successfully"));
-  };
-
-  const handleReportsChangePassword = () => {
-    setReportsError("");
-    setReportsSuccess("");
-    if (reportsOldPasswordInput.trim() !== savedReportsPassword) {
-      setReportsError(t("كلمة السر الحالية غير صحيحة", "Current password is incorrect"));
-      return;
-    }
-    if (reportsPasswordInput.trim().length < 1) {
-      setReportsError(t("أدخل كلمة السر الجديدة", "Enter the new password"));
-      return;
-    }
-    if (reportsPasswordInput.trim() !== reportsConfirmInput.trim()) {
-      setReportsError(t("كلمة السر الجديدة وتأكيدها غير متطابقين", "New password and confirmation do not match"));
-      return;
-    }
-    persistReportsPassword(reportsPasswordInput.trim());
-    resetReportsFields();
-    setReportsMode("idle");
-    setReportsSuccess(t("تم تغيير كلمة سر التقارير", "Reports password changed"));
-  };
-
-  const handleReportsRemoveLock = () => {
-    setReportsError("");
-    setReportsSuccess("");
-    if (reportsOldPasswordInput.trim() !== savedReportsPassword) {
-      setReportsError(t("كلمة السر الحالية غير صحيحة", "Current password is incorrect"));
-      return;
-    }
-    persistReportsPassword("");
-    resetReportsFields();
-    setReportsMode("idle");
-    setReportsSuccess(t("تم إلغاء قفل التقارير", "Reports lock removed"));
   };
 
   const chooseFoundSound = (file: string) => {
@@ -387,7 +299,7 @@ export default function SettingsDrawer({
     {
       id: "store" as const,
       label: titles.store,
-      hint: t("البيع عند نفاد المخزون، قفل المخزون، قفل التقارير", "Sell on zero stock, inventory lock, reports lock"),
+      hint: t("البيع عند نفاد المخزون، قفل الإدارة والتقارير", "Sell on zero stock, management and reports lock"),
       Icon: Store,
     },
     {
@@ -414,7 +326,6 @@ export default function SettingsDrawer({
       hint: t("إضافة الطابعات واختبارها", "Add and test printers"),
       Icon: Printer,
     },
-    // ✅ قسم البيانات تحت إعدادات الطابعة
     {
       id: "data" as const,
       label: titles.data,
@@ -495,14 +406,12 @@ export default function SettingsDrawer({
                 <input
                   type="checkbox"
                   checked={Boolean(settings.allowZeroStockSale)}
-                  onChange={(e) =>
-                    updateSettings({ allowZeroStockSale: e.target.checked })
-                  }
+                  onChange={(e) => updateSettings({ allowZeroStockSale: e.target.checked })}
                   className="h-4 w-4 shrink-0 mt-1 accent-[#d4af37]"
                 />
               </label>
 
-              {/* Inventory lock */}
+              {/* ✅ قفل موحّد لإدارة المخزون وصفحة التقارير */}
               <div className="rounded-xl border border-gold/20 bg-white/5 p-3.5 space-y-3">
                 <div className="flex items-center gap-2.5">
                   <Lock
@@ -510,11 +419,13 @@ export default function SettingsDrawer({
                     className={isLocked ? "text-emerald-400 shrink-0" : "text-gold shrink-0"}
                   />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ivory">{t("قفل إدارة المخزون", "Lock inventory management")}</p>
+                    <p className="text-sm font-semibold text-ivory">
+                      {t("قفل إدارة المخزون والتقارير", "Lock Inventory & Reports")}
+                    </p>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
                       {isLocked
-                        ? t("إدارة المنتجات وإجمالي التكلفة والبيع مقفلة حالياً", "Products management and totals are currently locked")
-                        : t("عند تعيين كلمة سر، ستُقفل إدارة المنتجات وإجمالي التكلفة والبيع", "Setting a password locks products management and totals")}
+                        ? t("إدارة المنتجات وإجمالي التكلفة والبيع وصفحة التقارير مقفلة حالياً", "Products management, totals, and reports page are currently locked")
+                        : t("عند تعيين كلمة سر، ستُقفل إدارة المنتجات وإجمالي التكلفة والبيع وصفحة التقارير", "Setting a password locks products management, totals, and the reports page")}
                     </p>
                   </div>
                 </div>
@@ -739,244 +650,6 @@ export default function SettingsDrawer({
                   </>
                 )}
               </div>
-
-              {/* Reports lock */}
-              <div className="rounded-xl border border-gold/20 bg-white/5 p-3.5 space-y-3">
-                <div className="flex items-center gap-2.5">
-                  <BarChart3
-                    size={18}
-                    className={isReportsLocked ? "text-emerald-400 shrink-0" : "text-gold shrink-0"}
-                  />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ivory">{t("قفل صفحة التقارير", "Lock reports page")}</p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      {isReportsLocked
-                        ? t("صفحة التقارير محمية بكلمة سر حالياً", "Reports page is password protected")
-                        : t("عند تعيين كلمة سر، لن تُفتح صفحة التقارير إلا بعد إدخالها", "Setting a password protects the reports page")}
-                    </p>
-                  </div>
-                </div>
-
-                {!isReportsLocked ? (
-                  <>
-                    <div className="relative">
-                      <input
-                        type={showReportsNew ? "text" : "password"}
-                        value={reportsPasswordInput}
-                        onChange={(e) => {
-                          setReportsPasswordInput(e.target.value);
-                          setReportsError("");
-                          setReportsSuccess("");
-                        }}
-                        placeholder={t("كلمة السر", "Password")}
-                        className={`${inputClass} pl-10`}
-                        dir="ltr"
-                        autoComplete="new-password"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowReportsNew((v) => !v)}
-                        className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                      >
-                        {showReportsNew ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
-                    <div className="relative">
-                      <input
-                        type={showReportsConfirm ? "text" : "password"}
-                        value={reportsConfirmInput}
-                        onChange={(e) => {
-                          setReportsConfirmInput(e.target.value);
-                          setReportsError("");
-                          setReportsSuccess("");
-                        }}
-                        placeholder={t("تأكيد كلمة السر", "Confirm password")}
-                        className={`${inputClass} pl-10`}
-                        dir="ltr"
-                        autoComplete="new-password"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowReportsConfirm((v) => !v)}
-                        className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                      >
-                        {showReportsConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
-                    {reportsError && <p className="text-[11px] text-red-400">{reportsError}</p>}
-                    {reportsSuccess && (
-                      <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                        <Check size={12} /> {reportsSuccess}
-                      </p>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleReportsLock}
-                      className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold flex items-center justify-center gap-1.5"
-                    >
-                      <Lock size={14} />
-                      {t("تأكيد كلمة السر والقفل", "Confirm password and lock")}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <div className="grid grid-cols-2 gap-2 p-1 rounded-lg bg-white/5 border border-gold/15">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReportsMode(reportsMode === "change" ? "idle" : "change");
-                          resetReportsFields();
-                          setReportsError("");
-                          setReportsSuccess("");
-                        }}
-                        className={`py-1.5 rounded-md text-[11px] font-bold ${
-                          reportsMode === "change"
-                            ? "gold-gradient text-black"
-                            : "text-muted-foreground"
-                        }`}
-                      >
-                        {t("تغيير كلمة السر", "Change password")}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReportsMode(reportsMode === "remove" ? "idle" : "remove");
-                          resetReportsFields();
-                          setReportsError("");
-                          setReportsSuccess("");
-                        }}
-                        className={`py-1.5 rounded-md text-[11px] font-bold ${
-                          reportsMode === "remove"
-                            ? "bg-red-500/20 text-red-300"
-                            : "text-muted-foreground"
-                        }`}
-                      >
-                        {t("إلغاء القفل", "Remove lock")}
-                      </button>
-                    </div>
-
-                    {reportsMode === "change" && (
-                      <>
-                        <div className="relative">
-                          <input
-                            type={showReportsOld ? "text" : "password"}
-                            value={reportsOldPasswordInput}
-                            onChange={(e) => {
-                              setReportsOldPasswordInput(e.target.value);
-                              setReportsError("");
-                              setReportsSuccess("");
-                            }}
-                            placeholder={t("كلمة السر الحالية", "Current password")}
-                            className={`${inputClass} pl-10`}
-                            dir="ltr"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowReportsOld((v) => !v)}
-                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                          >
-                            {showReportsOld ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
-                        </div>
-                        <div className="relative">
-                          <input
-                            type={showReportsNew ? "text" : "password"}
-                            value={reportsPasswordInput}
-                            onChange={(e) => {
-                              setReportsPasswordInput(e.target.value);
-                              setReportsError("");
-                              setReportsSuccess("");
-                            }}
-                            placeholder={t("كلمة السر الجديدة", "New password")}
-                            className={`${inputClass} pl-10`}
-                            dir="ltr"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowReportsNew((v) => !v)}
-                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                          >
-                            {showReportsNew ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
-                        </div>
-                        <div className="relative">
-                          <input
-                            type={showReportsConfirm ? "text" : "password"}
-                            value={reportsConfirmInput}
-                            onChange={(e) => {
-                              setReportsConfirmInput(e.target.value);
-                              setReportsError("");
-                              setReportsSuccess("");
-                            }}
-                            placeholder={t("تأكيد كلمة السر الجديدة", "Confirm new password")}
-                            className={`${inputClass} pl-10`}
-                            dir="ltr"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowReportsConfirm((v) => !v)}
-                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                          >
-                            {showReportsConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
-                        </div>
-                        {reportsError && <p className="text-[11px] text-red-400">{reportsError}</p>}
-                        {reportsSuccess && (
-                          <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                            <Check size={12} /> {reportsSuccess}
-                          </p>
-                        )}
-                        <button
-                          type="button"
-                          onClick={handleReportsChangePassword}
-                          className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold"
-                        >
-                          {t("تغيير كلمة السر", "Change password")}
-                        </button>
-                      </>
-                    )}
-
-                    {reportsMode === "remove" && (
-                      <>
-                        <div className="relative">
-                          <input
-                            type={showReportsOld ? "text" : "password"}
-                            value={reportsOldPasswordInput}
-                            onChange={(e) => {
-                              setReportsOldPasswordInput(e.target.value);
-                              setReportsError("");
-                              setReportsSuccess("");
-                            }}
-                            placeholder={t("كلمة السر الحالية", "Current password")}
-                            className={`${inputClass} pl-10`}
-                            dir="ltr"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowReportsOld((v) => !v)}
-                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                          >
-                            {showReportsOld ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
-                        </div>
-                        {reportsError && <p className="text-[11px] text-red-400">{reportsError}</p>}
-                        {reportsSuccess && (
-                          <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                            <Check size={12} /> {reportsSuccess}
-                          </p>
-                        )}
-                        <button
-                          type="button"
-                          onClick={handleReportsRemoveLock}
-                          className="w-full py-2.5 rounded-xl bg-red-500/20 border border-red-400/30 text-red-300 text-xs font-bold"
-                        >
-                          {t("تأكيد إلغاء القفل", "Confirm unlock")}
-                        </button>
-                      </>
-                    )}
-                  </>
-                )}
-              </div>
             </>
           )}
 
@@ -1063,9 +736,7 @@ export default function SettingsDrawer({
                   max={22}
                   step={1}
                   value={settings.productsFontSize ?? settings.fontSize}
-                  onChange={(e) =>
-                    updateSettings({ productsFontSize: Number(e.target.value) })
-                  }
+                  onChange={(e) => updateSettings({ productsFontSize: Number(e.target.value) })}
                   className="w-full accent-gold h-1.5"
                 />
                 <div className="flex justify-between text-[10px] text-muted-foreground numeric">
@@ -1091,9 +762,7 @@ export default function SettingsDrawer({
                   max={20}
                   step={1}
                   value={settings.buttonsFontSize ?? settings.fontSize}
-                  onChange={(e) =>
-                    updateSettings({ buttonsFontSize: Number(e.target.value) })
-                  }
+                  onChange={(e) => updateSettings({ buttonsFontSize: Number(e.target.value) })}
                   className="w-full accent-gold h-1.5"
                 />
                 <div className="flex justify-between text-[10px] text-muted-foreground numeric">
@@ -1264,7 +933,6 @@ export default function SettingsDrawer({
 
           {view === "printer" && <PrinterManagement />}
 
-          {/* ✅ قسم البيانات: تصدير / استيراد / مسح */}
           {view === "data" && (
             <div className="space-y-3">
               <p className="text-xs text-muted-foreground">
@@ -1317,7 +985,6 @@ export default function SettingsDrawer({
         </div>
       </div>
 
-      {/* ✅ نافذة تأكيد مسح البيانات */}
       {showConfirmClear && (
         <div
           className="fixed inset-0 z-[90] flex items-start justify-center p-4 pt-6 animate-fade-in"
