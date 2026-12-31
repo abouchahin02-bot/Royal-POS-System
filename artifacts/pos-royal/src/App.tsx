@@ -84,7 +84,6 @@ function BranchGate() {
     };
   }, []);
 
-  // ✅ الاستماع لتغيّر الفروع (حذف/تعديل/إضافة) من أي مكان في التطبيق
   useEffect(() => {
     const onBranchesChanged = () => {
       const updated = getBranches();
@@ -354,6 +353,7 @@ function BranchWorkspace({
     triggerDebouncedSync();
   }, [branchId, triggerDebouncedSync]);
 
+  // ✅ إضافة customerName إلى دالة إتمام البيع
   const handleCompleteSale = useCallback((sale: {
     items: CartItem[];
     total: number;
@@ -363,6 +363,7 @@ function BranchWorkspace({
     paidAmount: number;
     remainingAmount: number;
     debtorName?: string;
+    customerName?: string;
     customerPhone?: string;
   }) => {
     const currentSettings = getSettings(branchId);
@@ -377,7 +378,7 @@ function BranchWorkspace({
       discount: sale.discount,
       storeName: currentSettings.storeName,
       storePhone: currentSettings.storePhone,
-      customerName: sale.debtorName,
+      customerName: sale.customerName,
       customerPhone: sale.customerPhone,
       paymentMethod: sale.paymentMethod,
       paidAmount: sale.paidAmount,
@@ -416,15 +417,15 @@ function BranchWorkspace({
       const next = prev.map((cat) => ({
         ...cat,
         items: cat.items.map((item) => ({
-            ...item,
-            stock: item.stock - (productQuantities.get(item.id) ?? 0),
-            variants: item.variants.map((variant) => {
-              const variantQuantity = variantQuantities.get(variant.id);
-              return variantQuantity !== undefined
-                ? { ...variant, stock: variant.stock - variantQuantity }
-                : variant;
-            }),
-          })),
+          ...item,
+          stock: item.stock - (productQuantities.get(item.id) ?? 0),
+          variants: item.variants.map((variant) => {
+            const variantQuantity = variantQuantities.get(variant.id);
+            return variantQuantity !== undefined
+              ? { ...variant, stock: variant.stock - variantQuantity }
+              : variant;
+          }),
+        })),
       }));
       saveCategories(next, branchId);
       setCategoriesUpdatedAt(Date.now(), branchId);
