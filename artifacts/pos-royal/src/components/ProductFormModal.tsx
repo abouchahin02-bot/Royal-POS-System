@@ -80,6 +80,7 @@ interface ProductFormModalProps {
   onDelete?: (productId: string) => void;
   onClose: () => void;
   currency: string;
+  initialVariantId?: string;
 }
 
 export default function ProductFormModal({
@@ -89,6 +90,7 @@ export default function ProductFormModal({
   onDelete,
   onClose,
   currency,
+  initialVariantId,
 }: ProductFormModalProps) {
   const { t, language } = useLanguage();
   const [name, setName] = useState(product?.name || "");
@@ -230,7 +232,6 @@ export default function ProductFormModal({
                 <input type="checkbox" checked={hasVariantsMode} onChange={(e) => setHasVariantsMode(e.target.checked)} className="h-4 w-4 accent-[#d4af37]" />
                 {t("هذه المادة لها متغيرات", "This item has variants")}
               </label>
-
               {!hasVariantsMode && (
                 <label className="flex items-center gap-2 text-xs text-ivory">
                   <input type="checkbox" checked={isWeighted} onChange={(e) => setIsWeighted(e.target.checked)} className="h-4 w-4 accent-[#d4af37]" />
@@ -278,6 +279,7 @@ export default function ProductFormModal({
                     onChange={(next) => setVariants((prev) => prev.map((vv, j) => (j === i ? next : vv)))}
                     onRemove={() => setVariants((prev) => prev.filter((_, j) => j !== i))}
                     onScan={() => setScannerTarget(i)}
+                    defaultOpen={v.id === initialVariantId}
                   />
                 ))}
 
@@ -334,15 +336,17 @@ function VariantRow({
   onChange,
   onRemove,
   onScan,
+  defaultOpen = false,
 }: {
   variant: ProductVariant;
   currency: string;
   onChange: (next: ProductVariant) => void;
   onRemove: () => void;
   onScan: () => void;
+  defaultOpen?: boolean;
 }) {
   const { t } = useLanguage();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [price, setPrice] = useState(numStr(variant.price));
   const [cost, setCost] = useState(numStr(variant.cost));
   const [stock, setStock] = useState(numStr(variant.stock));
@@ -357,19 +361,13 @@ function VariantRow({
         <button type="button" onClick={() => setOpen(!open)} className="min-w-0 flex-1 text-right">
           <span className="block truncate text-xs font-medium text-ivory">
             {variant.name}
-            {variant.isWeighted && (
-              <span className="mr-1.5 rounded bg-gold/15 px-1.5 py-0.5 text-[9px] text-gold">{t("ميزان", "Scale")}</span>
-            )}
+            {variant.isWeighted && <span className="mr-1.5 rounded bg-gold/15 px-1.5 py-0.5 text-[9px] text-gold">{t("ميزان", "Scale")}</span>}
           </span>
-          <span className="numeric text-[10px] text-gold">
-            {toLatinDigits(variant.price.toFixed(2))} {currency}
-          </span>
+          <span className="numeric text-[10px] text-gold">{toLatinDigits(variant.price.toFixed(2))} {currency}</span>
           <span className={`numeric mr-2 text-[10px] ${lowStock ? "text-amber-400" : "text-muted-foreground"}`}>
             {t("مخزون:", "Stock:")} {toLatinDigits(String(variant.stock))}
           </span>
-          {variant.expiryDate && (
-            <span className="numeric mr-2 text-[10px] text-muted-foreground">{t("ينتهي:", "Expires:")} {variant.expiryDate}</span>
-          )}
+          {variant.expiryDate && <span className="numeric mr-2 text-[10px] text-muted-foreground">{t("ينتهي:", "Expires:")} {variant.expiryDate}</span>}
         </button>
         <button type="button" onClick={() => setOpen(!open)} className="shrink-0 p-1 text-muted-foreground">
           <ChevronDown size={14} className={open ? "rotate-180" : ""} />
@@ -426,15 +424,7 @@ function BarcodeField({
     <div>
       {label && <label className="mb-1 block text-xs text-muted-foreground">{label}</label>}
       <div className="flex gap-1.5">
-        <input
-          type="text"
-          lang="en"
-          value={value}
-          onChange={(e) => onChange(toLatinDigits(e.target.value))}
-          placeholder={placeholder || t("أدخل الباركود يدوياً...", "Enter barcode manually...")}
-          className={`numeric flex-1 rounded-lg border border-gold/20 bg-white/5 px-3 text-ivory placeholder:text-muted-foreground/50 focus:border-gold/50 focus:outline-none ${compact ? "py-1.5 text-xs" : "py-2.5 text-sm"}`}
-          dir="ltr"
-        />
+        <input type="text" lang="en" value={value} onChange={(e) => onChange(toLatinDigits(e.target.value))} placeholder={placeholder || t("أدخل الباركود يدوياً...", "Enter barcode manually...")} className={`numeric flex-1 rounded-lg border border-gold/20 bg-white/5 px-3 text-ivory placeholder:text-muted-foreground/50 focus:border-gold/50 focus:outline-none ${compact ? "py-1.5 text-xs" : "py-2.5 text-sm"}`} dir="ltr" />
         <button type="button" onClick={onScan} title={t("مسح بالكاميرا", "Scan with camera")} className={`flex items-center justify-center rounded-lg border border-gold/25 bg-gold/10 text-gold hover:bg-gold/20 ${compact ? "h-8 w-8" : "h-10 w-10"}`}>
           <ScanBarcode size={compact ? 14 : 18} />
         </button>
@@ -467,17 +457,7 @@ function Field({
   return (
     <div>
       <label className="mb-1 block text-xs text-muted-foreground">{label}</label>
-      <input
-        type={type === "date" ? "date" : "text"}
-        inputMode={type === "number" ? "decimal" : undefined}
-        lang={type === "text" ? undefined : "en"}
-        value={value}
-        onChange={(e) => handle(e.target.value)}
-        placeholder={type === "date" ? undefined : placeholder}
-        autoFocus={autoFocus}
-        dir={type === "text" ? (language === "ar" ? "rtl" : "ltr") : "ltr"}
-        className={`w-full rounded-lg border border-gold/20 bg-white/5 px-3 py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:border-gold/50 focus:outline-none ${type === "text" ? "" : "numeric"}`}
-      />
+      <input type={type === "date" ? "date" : "text"} inputMode={type === "number" ? "decimal" : undefined} lang={type === "text" ? undefined : "en"} value={value} onChange={(e) => handle(e.target.value)} placeholder={type === "date" ? undefined : placeholder} autoFocus={autoFocus} dir={type === "text" ? (language === "ar" ? "rtl" : "ltr") : "ltr"} className={`w-full rounded-lg border border-gold/20 bg-white/5 px-3 py-2.5 text-sm text-ivory placeholder:text-muted-foreground/50 focus:border-gold/50 focus:outline-none ${type === "text" ? "" : "numeric"}`} />
     </div>
   );
 }
