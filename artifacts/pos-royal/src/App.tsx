@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react";
+import { Lock } from "lucide-react";
 import { SettingsProvider } from "./context/SettingsContext";
 import { CartProvider } from "./context/CartContext";
 import BottomNav, { type ActiveView } from "./components/BottomNav";
@@ -13,7 +14,7 @@ import MorePage from "./components/MorePage";
 import ProductFormModal from "./components/ProductFormModal";
 import SyncIndicator from "./components/SyncIndicator";
 import BranchSelector from "./components/BranchSelector";
-import type { Branch, CatalogCategory, Receipt, CartItem, PaymentMethod, Product, ProductVariant } from "./types";
+import type { Branch, CatalogCategory, Receipt, CartItem, PaymentMethod, Product } from "./types";
 import {
   getActiveBranchId,
   getBranches,
@@ -201,6 +202,14 @@ function BranchWorkspace({
   const [editingSalesProduct, setEditingSalesProduct] = useState<Product | null>(null);
   const [editingSalesVariantId, setEditingSalesVariantId] = useState<string | undefined>(undefined);
 
+  // ✅ حالة نافذة القفل الموحّد
+  const [lockPrompt, setLockPrompt] = useState<{
+    targetView: ActiveView;
+    password: string;
+    entered: string;
+    error: string;
+  } | null>(null);
+
   categoriesRef.current = categories;
   receiptsRef.current = receipts;
 
@@ -318,6 +327,30 @@ function BranchWorkspace({
     setCategoriesUpdatedAt(Date.now(), branchId);
     triggerDebouncedSync();
   }, [branchId, triggerDebouncedSync]);
+
+  // ✅ الحصول على كلمة السر الموحّدة (من أي من الحقلين)
+  const getUnifiedPassword = useCallback(() => {
+    const s = getSettings(branchId);
+    return (s.inventoryPassword ?? "").trim() || (s.reportsPassword ?? "").trim();
+  }, [branchId]);
+
+  // ✅ التنقل مع التحقق من القفل
+  const handleNavigate = useCallback((nextView: ActiveView) => {
+    const protectedViews: ActiveView[] = ["products", "reports"];
+    if (protectedViews.includes(nextView)) {
+      const required = getUnifiedPassword();
+      if (required.length > 0) {
+        setLockPrompt({
+          targetView: nextView,
+          password: required,
+          entered: "",
+          error: "",
+        });
+        return;
+      }
+    }
+    setActiveView(nextView);
+  }, [getUnifiedPassword]);
 
   const handleCompleteSale = useCallback((sale: {
     items: CartItem[];
@@ -454,7 +487,7 @@ function BranchWorkspace({
             onCompleteSale={handleCompleteSale}
             externalScannerOpen={salesScannerOpen}
             onExternalScannerClose={() => setSalesScannerOpen(false)}
-            onOpenProducts={() => setActiveView("products")}
+            onOpenProducts={() => handleNavigate("products")}
             branches={branches}
             currentBranchId={branchId}
             onSwitchBranch={onSwitchBranch}
@@ -493,7 +526,7 @@ function BranchWorkspace({
 
       <BottomNav
         activeView={activeView}
-        onNavigate={setActiveView}
+        onNavigate={handleNavigate}
         onOpenScanner={() => { setActiveView("sales"); setSalesScannerOpen(true); }}
         onCloseScanner={() => setSalesScannerOpen(false)}
         scannerOpen={salesScannerOpen}
@@ -513,6 +546,66 @@ function BranchWorkspace({
           currency={getSettings(branchId).currency}
           initialVariantId={editingSalesVariantId}
         />
+      )}
+
+      {/* ✅ نافذة إدخال كلمة السر للقفل الموحّد */}
+      {lockPrompt && (
+        <div className="fixed inset-0 z-[200] flex items-start justify-center p-4 pt-6 bg-black/75" dir="rtl">
+          <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 animate-slide-up text-center border border-gold/30">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-gold/15 border border-gold/30 text-gold">
+              <Lock size={22} />
+            </div>
+            <h3 className="text-base font-bold text-ivory mb-2">
+              {lockPrompt.targetView === "reports" ? "صفحة التقارير مقفلة" : "إدارة المنتجات مقفلة"}
+            </h3>
+            <p className="text-xs text-muted-foreground mb-3">أدخل كلمة السر للمتابعة</p>
+            <input
+              type="password"
+              autoFocus
+              value={lockPrompt.entered}
+              onChange={(e) => setLockPrompt((p) => p ? { ...p, entered: e.target.value, error: "" } : p)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  if (lockPrompt.entered === lockPrompt.password) {
+                    const target = lockPrompt.targetView;
+                    setLockPrompt(null);
+                    setActiveView(target);
+                  } else {
+                    setLockPrompt((p) => p ? { ...p, error: "كلمة السر غير صحيحة" } : p);
+                  }
+                }
+              }}
+              className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-2.5 text-sm text-ivory text-center numeric"
+              dir="ltr"
+              placeholder="••••••"
+            />
+            {lockPrompt.error && <p className="text-[11px] text-red-400 mt-2">{lockPrompt.error}</p>}
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setLockPrompt(null)}
+                className="py-2.5 rounded-xl bg-white/5 border border-white/10 text-ivory text-xs font-bold"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (lockPrompt.entered === lockPrompt.password) {
+                    const target = lockPrompt.targetView;
+                    setLockPrompt(null);
+                    setActiveView(target);
+                  } else {
+                    setLockPrompt((p) => p ? { ...p, error: "كلمة السر غير صحيحة" } : p);
+                  }
+                }}
+                className="py-2.5 rounded-xl gold-gradient text-black text-xs font-bold"
+              >
+                دخول
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
