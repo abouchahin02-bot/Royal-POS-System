@@ -214,7 +214,18 @@ interface WeightedTargetProduct { productId: string; variantId?: string; name: s
 interface SalesViewProps {
   categories: CatalogCategory[];
   onCategoriesChange: (cats: CatalogCategory[]) => void;
-  onCompleteSale: (receipt: { items: CartItem[]; total: number; profit: number; discount: number; paymentMethod: PaymentMethod; paidAmount: number; remainingAmount: number; debtorName?: string; customerPhone?: string; }) => void;
+  onCompleteSale: (receipt: {
+    items: CartItem[];
+    total: number;
+    profit: number;
+    discount: number;
+    paymentMethod: PaymentMethod;
+    paidAmount: number;
+    remainingAmount: number;
+    debtorName?: string;
+    customerName?: string;
+    customerPhone?: string;
+  }) => void;
   externalScannerOpen?: boolean;
   onExternalScannerClose?: () => void;
   onOpenProducts?: () => void;
@@ -693,9 +704,25 @@ export default function SalesView({
 
   const finalTotal = Math.max(0, total - discount);
   const handleCompleteSale = () => { if (items.length === 0) return; setPaymentModalOpen(true); };
-  const handlePaymentConfirm = (payment: { paymentMethod: PaymentMethod; paidAmount: number; remainingAmount: number; debtorName?: string; customerPhone?: string; }) => {
-    onCompleteSale({ items: [...items], total: finalTotal, profit: totalProfit - discount, discount, ...payment });
-    setPaymentModalOpen(false); clearCart(); setDiscount(0); setLastCartUndo(null);
+  const handlePaymentConfirm = (payment: {
+    paymentMethod: PaymentMethod;
+    paidAmount: number;
+    remainingAmount: number;
+    debtorName?: string;
+    customerName?: string;
+    customerPhone?: string;
+  }) => {
+    onCompleteSale({
+      items: [...items],
+      total: finalTotal,
+      profit: totalProfit - discount,
+      discount,
+      ...payment,
+    });
+    setPaymentModalOpen(false);
+    clearCart();
+    setDiscount(0);
+    setLastCartUndo(null);
   };
 
   const handleCreateBranchInline = async () => {
@@ -1256,25 +1283,50 @@ function ScannedProductCard({ item, onIncrease, onDecrease, onRemove, highlightN
   );
 }
 
-function PaymentModal({ total, currency, onConfirm, onClose }: { total: number; currency: string; onConfirm: (payment: { paymentMethod: PaymentMethod; paidAmount: number; remainingAmount: number; debtorName?: string; customerPhone?: string; }) => void; onClose: () => void; }) {
+function PaymentModal({ total, currency, onConfirm, onClose }: {
+  total: number;
+  currency: string;
+  onConfirm: (payment: {
+    paymentMethod: PaymentMethod;
+    paidAmount: number;
+    remainingAmount: number;
+    debtorName?: string;
+    customerName?: string;
+    customerPhone?: string;
+  }) => void;
+  onClose: () => void;
+}) {
   const { t, language } = useLanguage();
   const [method, setMethod] = useState<"cash" | "credit">("cash");
   const [paidInput, setPaidInput] = useState("");
   const [debtorName, setDebtorName] = useState("");
+  const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [showDebtorSuggestions, setShowDebtorSuggestions] = useState(false);
+
   const savedDebtorNames = useMemo(() => {
     const names = new Set<string>();
     const branchId = getActiveBranchId();
     const allReceipts = branchId ? getReceipts(branchId) : [];
-    for (const r of allReceipts) { const d = r.debtorName?.trim(); if (d) names.add(d); const c = r.customerName?.trim(); if (c) names.add(c); }
+    for (const r of allReceipts) {
+      const d = r.debtorName?.trim();
+      if (d) names.add(d);
+      const c = r.customerName?.trim();
+      if (c) names.add(c);
+    }
     return Array.from(names).sort((a, b) => a.localeCompare(b, "ar"));
   }, []);
-  const filteredDebtorNames = useMemo(() => { const q = debtorName.trim().toLowerCase(); return q ? savedDebtorNames.filter((n) => n.toLowerCase().includes(q)) : savedDebtorNames; }, [savedDebtorNames, debtorName]);
+
+  const filteredDebtorNames = useMemo(() => {
+    const q = debtorName.trim().toLowerCase();
+    return q ? savedDebtorNames.filter((n) => n.toLowerCase().includes(q)) : savedDebtorNames;
+  }, [savedDebtorNames, debtorName]);
+
   const paidAmount = method === "cash" ? total : Math.min(Math.max(parseFloat(paidInput) || 0, 0), total);
   const remainingAmount = Math.max(0, total - paidAmount);
   const needsDebtor = remainingAmount > 0;
   const canConfirm = !needsDebtor || debtorName.trim().length >= 2;
+
   return (
     <div className="fixed inset-0 z-[100] flex items-start justify-center p-4 pt-4 overflow-y-auto" dir={language === "ar" ? "rtl" : "ltr"}>
       <div className="absolute inset-0 bg-black/75" onClick={onClose} />
@@ -1311,8 +1363,24 @@ function PaymentModal({ total, currency, onConfirm, onClose }: { total: number; 
             <div className="flex justify-between rounded-xl bg-red-500/10 border border-red-500/20 px-3 py-2"><span className="text-xs text-muted-foreground">{t("المتبقي على الزبون", "Remaining on debtor")}</span><span className="text-sm font-bold text-red-300 numeric">{remainingAmount.toFixed(2)} {currency}</span></div>
           </div>
         )}
+
+        {/* ✅ اسم الزبون (اختياري) - يظهر عند الدفع النقدي أو الدين */}
+        <div className="mt-4">
+          <label className="text-xs text-muted-foreground mb-1 block">
+            {t("اسم الزبون (اختياري)", "Customer name (optional)")}
+          </label>
+          <input
+            type="text"
+            value={customerName}
+            onChange={(e) => setCustomerName(e.target.value)}
+            placeholder={t("اسم الزبون", "Customer name")}
+            className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 text-sm text-ivory"
+            dir={language === "ar" ? "rtl" : "ltr"}
+          />
+        </div>
+
         <div className="mt-4"><label className="text-xs text-muted-foreground mb-1 block">{t("هاتف العميل (اختياري)", "Customer phone (optional)")}</label><input type="tel" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder={t("رقم الهاتف", "Phone number")} className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-3 text-sm text-ivory numeric" dir="ltr" /></div>
-        <button onClick={() => canConfirm && onConfirm({ paymentMethod: method, paidAmount, remainingAmount, debtorName: needsDebtor ? debtorName.trim() : undefined, customerPhone: customerPhone.trim() || undefined })} disabled={!canConfirm} className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm disabled:opacity-40">{t("تأكيد البيع", "Confirm Sale")}</button>
+        <button onClick={() => canConfirm && onConfirm({ paymentMethod: method, paidAmount, remainingAmount, debtorName: needsDebtor ? debtorName.trim() : undefined, customerName: customerName.trim() || undefined, customerPhone: customerPhone.trim() || undefined })} disabled={!canConfirm} className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm disabled:opacity-40">{t("تأكيد البيع", "Confirm Sale")}</button>
       </div>
     </div>
   );
