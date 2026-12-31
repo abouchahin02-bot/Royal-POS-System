@@ -19,12 +19,24 @@ import {
   BarChart3,
   Palette,
   Globe,
+  Database,
+  Download,
+  Upload,
+  Trash2,
 } from "lucide-react";
 import { useSettings } from "../context/SettingsContext";
 import { useLanguage } from "../lib/language";
 import type { AppSettings, Branch } from "../types";
 import { FONT_FAMILIES } from "../types";
-import { getActiveBranchId, getSettings, saveSettings } from "../services/localDB";
+import {
+  getActiveBranchId,
+  getCategories,
+  getReceipts,
+  getSettings,
+  saveCategories,
+  saveReceipts,
+  saveSettings,
+} from "../services/localDB";
 import PrinterManagement from "./PrinterManagement";
 
 interface SettingsDrawerProps {
@@ -34,7 +46,7 @@ interface SettingsDrawerProps {
   onSwitchBranch: () => void;
 }
 
-type View = "main" | "general" | "printer" | "store" | "sounds" | "themes" | "language";
+type View = "main" | "general" | "printer" | "store" | "sounds" | "themes" | "language" | "data";
 
 const fonts: { id: AppSettings["fontFamily"]; label: string }[] = [
   { id: "cairo", label: "Cairo" },
@@ -81,6 +93,9 @@ export default function SettingsDrawer({
   const { language, setLanguage, t } = useLanguage();
   const [view, setView] = useState<View>("main");
 
+  // ✅ حالة تأكيد مسح البيانات
+  const [showConfirmClear, setShowConfirmClear] = useState(false);
+
   const titles: Record<View, string> = {
     main: t("الإعدادات", "Settings"),
     store: t("إعدادات المتجر", "Store Settings"),
@@ -89,6 +104,7 @@ export default function SettingsDrawer({
     sounds: t("إعدادات صوت الماسح", "Scanner Sounds"),
     themes: t("الثيمات", "Themes"),
     language: t("اللغة", "Language"),
+    data: t("البيانات", "Data"),
   };
 
   const savedPassword = (settings.inventoryPassword ?? "").trim();
@@ -318,6 +334,55 @@ export default function SettingsDrawer({
     );
   };
 
+  // ✅ دوال البيانات
+  const handleExportData = () => {
+    const branchId = branch.id || getActiveBranchId() || "";
+    const categories = branchId ? getCategories(branchId) : [];
+    const receipts = branchId ? getReceipts(branchId) : [];
+    const data = { categories, receipts, settings: getSettings(branchId), exportedAt: new Date().toISOString() };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `royal-pos-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportData = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json";
+    input.onchange = async (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        const branchId = branch.id || getActiveBranchId() || "";
+        if (branchId && data.categories) saveCategories(data.categories, branchId);
+        if (branchId && data.receipts) saveReceipts(data.receipts, branchId);
+        window.dispatchEvent(new CustomEvent("royal-pos:categories-changed"));
+        window.dispatchEvent(new CustomEvent("royal-pos:receipts-changed"));
+        alert(t("تم استيراد البيانات بنجاح", "Data imported successfully"));
+      } catch {
+        alert(t("ملف غير صالح", "Invalid file"));
+      }
+    };
+    input.click();
+  };
+
+  const handleClearData = () => {
+    const branchId = branch.id || getActiveBranchId() || "";
+    if (branchId) {
+      saveCategories([], branchId);
+      saveReceipts([], branchId);
+    }
+    window.dispatchEvent(new CustomEvent("royal-pos:categories-changed"));
+    window.dispatchEvent(new CustomEvent("royal-pos:receipts-changed"));
+    setShowConfirmClear(false);
+  };
+
   const menu = [
     {
       id: "store" as const,
@@ -348,6 +413,13 @@ export default function SettingsDrawer({
       label: titles.printer,
       hint: t("إضافة الطابعات واختبارها", "Add and test printers"),
       Icon: Printer,
+    },
+    // ✅ قسم البيانات تحت إعدادات الطابعة
+    {
+      id: "data" as const,
+      label: titles.data,
+      hint: t("تصدير، استيراد، ومسح البيانات", "Export, import, and clear data"),
+      Icon: Database,
     },
   ];
 
@@ -1191,8 +1263,88 @@ export default function SettingsDrawer({
           )}
 
           {view === "printer" && <PrinterManagement />}
+
+          {/* ✅ قسم البيانات: تصدير / استيراد / مسح */}
+          {view === "data" && (
+            <div className="space-y-3">
+              <p className="text-xs text-muted-foreground">
+                {t("إدارة النسخ الاحتياطي والبيانات المحلية", "Manage backup and local data")}
+              </p>
+
+              <button
+                type="button"
+                onClick={handleExportData}
+                className="w-full flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-right hover:border-gold/30 transition-all"
+              >
+                <div className="w-9 h-9 rounded-lg bg-green-500/10 flex items-center justify-center shrink-0">
+                  <Download size={17} className="text-green-400" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-ivory">{t("تصدير البيانات", "Export Data")}</p>
+                  <p className="text-[10px] text-muted-foreground">{t("حفظ نسخة احتياطية", "Save backup")}</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleImportData}
+                className="w-full flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-right hover:border-gold/30 transition-all"
+              >
+                <div className="w-9 h-9 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0">
+                  <Upload size={17} className="text-blue-400" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-ivory">{t("استيراد البيانات", "Import Data")}</p>
+                  <p className="text-[10px] text-muted-foreground">{t("استعادة نسخة احتياطية", "Restore backup")}</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowConfirmClear(true)}
+                className="w-full flex items-center gap-3 rounded-xl border border-red-500/20 bg-red-500/5 p-3 text-right hover:border-red-500/40 transition-all"
+              >
+                <div className="w-9 h-9 rounded-lg bg-red-500/10 flex items-center justify-center shrink-0">
+                  <Trash2 size={17} className="text-red-400" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-ivory">{t("مسح جميع البيانات", "Clear All Data")}</p>
+                  <p className="text-[10px] text-muted-foreground">{t("حذف كل البيانات المحلية", "Delete all local data")}</p>
+                </div>
+              </button>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* ✅ نافذة تأكيد مسح البيانات */}
+      {showConfirmClear && (
+        <div
+          className="fixed inset-0 z-[90] flex items-start justify-center p-4 pt-6 animate-fade-in"
+          dir={language === "ar" ? "rtl" : "ltr"}
+        >
+          <div className="absolute inset-0 bg-black/70" onClick={() => setShowConfirmClear(false)} />
+          <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 animate-slide-up text-center">
+            <Trash2 size={32} className="text-red-400 mx-auto mb-3" />
+            <h3 className="text-base font-bold text-ivory mb-2">{t("تأكيد الحذف", "Confirm Delete")}</h3>
+            <p className="text-xs text-muted-foreground mb-4">{t("سيتم حذف جميع البيانات بشكل نهائي", "All data will be permanently deleted")}</p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setShowConfirmClear(false)}
+                className="flex-1 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-ivory"
+              >
+                {t("إلغاء", "Cancel")}
+              </button>
+              <button
+                onClick={handleClearData}
+                className="flex-1 py-2.5 rounded-xl bg-red-500 text-white text-sm font-bold"
+              >
+                {t("حذف الكل", "Delete All")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
