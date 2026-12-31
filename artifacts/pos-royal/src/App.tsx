@@ -10,9 +10,10 @@ import SellProductsPage from "./components/SellProductsPage";
 import ReceiptsPage from "./components/ReceiptsPage";
 import ReportsPage from "./components/ReportsPage";
 import MorePage from "./components/MorePage";
+import ProductFormModal from "./components/ProductFormModal";
 import SyncIndicator from "./components/SyncIndicator";
 import BranchSelector from "./components/BranchSelector";
-import type { Branch, CatalogCategory, Receipt, CartItem, PaymentMethod } from "./types";
+import type { Branch, CatalogCategory, Receipt, CartItem, PaymentMethod, Product, ProductVariant } from "./types";
 import {
   getActiveBranchId,
   getBranches,
@@ -196,6 +197,10 @@ function BranchWorkspace({
   const receiptsRef = useRef(receipts);
   const localVersionRef = useRef(0);
 
+  // ✅ حالة فتح ProductFormModal من صفحة المبيعات (منتج أو متغير)
+  const [editingSalesProduct, setEditingSalesProduct] = useState<Product | null>(null);
+  const [editingSalesVariantId, setEditingSalesVariantId] = useState<string | undefined>(undefined);
+
   categoriesRef.current = categories;
   receiptsRef.current = receipts;
 
@@ -207,10 +212,7 @@ function BranchWorkspace({
     settingsUpdatedAt: getSettingsUpdatedAt(branchId),
   }), [branchId]);
 
-  const applyMerged = useCallback((merged: {
-    categories: CatalogCategory[];
-    receipts: Receipt[];
-  } | null) => {
+  const applyMerged = useCallback((merged: { categories: CatalogCategory[]; receipts: Receipt[]; } | null) => {
     if (!merged) return;
     setCategories(merged.categories);
     setReceipts(merged.receipts);
@@ -234,27 +236,12 @@ function BranchWorkspace({
     syncInFlightRef.current = true;
     const versionAtStart = localVersionRef.current;
     try {
-      const result = await syncNow(
-        branchId,
-        getLocalState(),
-        setSyncStatus,
-        () => localVersionRef.current === versionAtStart,
-      );
-      if (!result) {
-        pendingSyncRef.current = true;
-        scheduleSyncRetry();
-        return;
-      }
-
+      const result = await syncNow(branchId, getLocalState(), setSyncStatus, () => localVersionRef.current === versionAtStart);
+      if (!result) { pendingSyncRef.current = true; scheduleSyncRetry(); return; }
       retryAttemptRef.current = 0;
       setLastSyncedAt(getLastSyncedAt(branchId));
-      if (localVersionRef.current === versionAtStart) {
-        applyMerged(result);
-        pendingSyncRef.current = false;
-      } else {
-        pendingSyncRef.current = true;
-        scheduleSyncRetry();
-      }
+      if (localVersionRef.current === versionAtStart) { applyMerged(result); pendingSyncRef.current = false; }
+      else { pendingSyncRef.current = true; scheduleSyncRetry(); }
     } catch {
       pendingSyncRef.current = true;
       setSyncStatus("error");
@@ -267,27 +254,15 @@ function BranchWorkspace({
 
   const handleManualSync = useCallback(async () => {
     pendingSyncRef.current = true;
-    if (retryTimerRef.current) {
-      clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
+    if (retryTimerRef.current) { clearTimeout(retryTimerRef.current); retryTimerRef.current = null; }
     await performSync();
   }, [performSync]);
 
   useEffect(() => {
     const versionAtStart = localVersionRef.current;
-    pullSync(
-      branchId,
-      getLocalState(),
-      setSyncStatus,
-      () => localVersionRef.current === versionAtStart,
-    ).then((merged) => {
-      if (merged && localVersionRef.current === versionAtStart) {
-        applyMerged(merged);
-      } else if (!merged) {
-        pendingSyncRef.current = true;
-        scheduleSyncRetry();
-      }
+    pullSync(branchId, getLocalState(), setSyncStatus, () => localVersionRef.current === versionAtStart).then((merged) => {
+      if (merged && localVersionRef.current === versionAtStart) applyMerged(merged);
+      else if (!merged) { pendingSyncRef.current = true; scheduleSyncRetry(); }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchId, getLocalState, applyMerged, scheduleSyncRetry]);
@@ -296,18 +271,12 @@ function BranchWorkspace({
     const handleOnline = () => {
       setIsOnline(true);
       setSyncStatus("idle");
-      if (retryTimerRef.current) {
-        clearTimeout(retryTimerRef.current);
-        retryTimerRef.current = null;
-      }
+      if (retryTimerRef.current) { clearTimeout(retryTimerRef.current); retryTimerRef.current = null; }
       pendingSyncRef.current = true;
       void syncBranchDirectory();
       void handleManualSync();
     };
-    const handleOffline = () => {
-      setIsOnline(false);
-      setSyncStatus("offline");
-    };
+    const handleOffline = () => { setIsOnline(false); setSyncStatus("offline"); };
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
     if (!navigator.onLine) setSyncStatus("offline");
@@ -321,10 +290,7 @@ function BranchWorkspace({
   const triggerDebouncedSync = useCallback(() => {
     pendingSyncRef.current = true;
     localVersionRef.current += 1;
-    if (retryTimerRef.current) {
-      clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
+    if (retryTimerRef.current) { clearTimeout(retryTimerRef.current); retryTimerRef.current = null; }
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(async () => {
       if (!pendingSyncRef.current) return;
@@ -353,7 +319,6 @@ function BranchWorkspace({
     triggerDebouncedSync();
   }, [branchId, triggerDebouncedSync]);
 
-  // ✅ إضافة customerName إلى دالة إتمام البيع
   const handleCompleteSale = useCallback((sale: {
     items: CartItem[];
     total: number;
@@ -386,33 +351,16 @@ function BranchWorkspace({
       debtorName: sale.debtorName,
       createdAt,
       updatedAt: createdAt,
-      paymentHistory: sale.paidAmount > 0
-        ? [{ id: generateId(), at: createdAt, amount: sale.paidAmount, kind: "sale" }]
-        : [],
+      paymentHistory: sale.paidAmount > 0 ? [{ id: generateId(), at: createdAt, amount: sale.paidAmount, kind: "sale" }] : [],
     };
-    if (currentSettings.printer?.autoPrint) {
-      printReceipt(receipt, currentSettings);
-    }
-    setReceipts((prev) => {
-      const next = [receipt, ...prev];
-      saveReceipts(next, branchId);
-      return next;
-    });
+    if (currentSettings.printer?.autoPrint) printReceipt(receipt, currentSettings);
+    setReceipts((prev) => { const next = [receipt, ...prev]; saveReceipts(next, branchId); return next; });
     setCategories((prev) => {
       const productQuantities = new Map<string, number>();
       const variantQuantities = new Map<string, number>();
       for (const soldItem of sale.items) {
-        if (soldItem.variantId) {
-          variantQuantities.set(
-            soldItem.variantId,
-            (variantQuantities.get(soldItem.variantId) ?? 0) + soldItem.qty,
-          );
-        } else {
-          productQuantities.set(
-            soldItem.productId,
-            (productQuantities.get(soldItem.productId) ?? 0) + soldItem.qty,
-          );
-        }
+        if (soldItem.variantId) variantQuantities.set(soldItem.variantId, (variantQuantities.get(soldItem.variantId) ?? 0) + soldItem.qty);
+        else productQuantities.set(soldItem.productId, (productQuantities.get(soldItem.productId) ?? 0) + soldItem.qty);
       }
       const next = prev.map((cat) => ({
         ...cat,
@@ -421,9 +369,7 @@ function BranchWorkspace({
           stock: item.stock - (productQuantities.get(item.id) ?? 0),
           variants: item.variants.map((variant) => {
             const variantQuantity = variantQuantities.get(variant.id);
-            return variantQuantity !== undefined
-              ? { ...variant, stock: variant.stock - variantQuantity }
-              : variant;
+            return variantQuantity !== undefined ? { ...variant, stock: variant.stock - variantQuantity } : variant;
           }),
         })),
       }));
@@ -437,29 +383,13 @@ function BranchWorkspace({
   const handleUpdateReceipt = useCallback((updated: Receipt): InvoiceUpdateResult => {
     const current = receipts.find((receipt) => receipt.id === updated.id);
     if (!current) return { ok: false, error: "تعذر العثور على الفاتورة. أعد فتح سجل الفواتير." };
-
     const currentSettings = getSettings(branchId);
-    const result = applyInvoiceEdit(
-      categories,
-      current,
-      {
-        items: updated.items,
-        paymentMethod: updated.paymentMethod ?? "cash",
-        paidAmount: updated.paidAmount ?? updated.total,
-        customerName: updated.customerName,
-        debtorName: updated.debtorName,
-        customerPhone: updated.customerPhone,
-        notes: updated.notes,
-        discount: updated.discount,
-      },
-      Date.now(),
-      { allowZeroStockSale: Boolean(currentSettings.allowZeroStockSale) },
-    );
+    const result = applyInvoiceEdit(categories, current, {
+      items: updated.items, paymentMethod: updated.paymentMethod ?? "cash", paidAmount: updated.paidAmount ?? updated.total,
+      customerName: updated.customerName, debtorName: updated.debtorName, customerPhone: updated.customerPhone, notes: updated.notes, discount: updated.discount,
+    }, Date.now(), { allowZeroStockSale: Boolean(currentSettings.allowZeroStockSale) });
     if (!result.ok) return result;
-
-    const nextReceipts = receipts.map((receipt) =>
-      receipt.id === current.id ? result.receipt : receipt,
-    );
+    const nextReceipts = receipts.map((receipt) => receipt.id === current.id ? result.receipt : receipt);
     const categoryUpdatedAt = Date.now();
     setCategories(result.categories);
     saveCategories(result.categories, branchId);
@@ -474,9 +404,7 @@ function BranchWorkspace({
     const current = receipts.find((receipt) => receipt.id === id);
     if (!current) return { ok: false, error: "تعذر العثور على الفاتورة." };
     const currentSettings = getSettings(branchId);
-    const inventory = reconcileReceiptInventory(categories, current.items, [], {
-      allowZeroStockSale: Boolean(currentSettings.allowZeroStockSale),
-    });
+    const inventory = reconcileReceiptInventory(categories, current.items, [], { allowZeroStockSale: Boolean(currentSettings.allowZeroStockSale) });
     if (!inventory.ok) return inventory;
     const nextReceipts = receipts.filter((receipt) => receipt.id !== id);
     setCategories(inventory.categories);
@@ -488,35 +416,35 @@ function BranchWorkspace({
     return { ok: true, receipt: current, categories: inventory.categories };
   }, [branchId, categories, receipts, triggerDebouncedSync]);
 
+  // ✅ حفظ تعديل المنتج القادم من صفحة المبيعات
+  const handleSaveSalesProduct = useCallback((updated: Product) => {
+    const nextCategories = categories.map((cat) => ({
+      ...cat,
+      items: cat.items.map((item) => (item.id === updated.id ? updated : item)),
+    }));
+    handleCategoriesChange(nextCategories);
+    setEditingSalesProduct(null);
+    setEditingSalesVariantId(undefined);
+  }, [categories, handleCategoriesChange]);
+
+  const handleDeleteSalesProduct = useCallback((productId: string) => {
+    const nextCategories = categories.map((cat) => ({
+      ...cat,
+      items: cat.items.filter((item) => item.id !== productId),
+    }));
+    handleCategoriesChange(nextCategories);
+    setEditingSalesProduct(null);
+    setEditingSalesVariantId(undefined);
+  }, [categories, handleCategoriesChange]);
+
   return (
-    <div
-      dir="rtl"
-      style={{
-        height: "100dvh",
-        minHeight: "-webkit-fill-available",
-        overflow: "hidden",
-        position: "relative",
-        background: "#000000",
-      }}
-    >
+    <div dir="rtl" style={{ height: "100dvh", minHeight: "-webkit-fill-available", overflow: "hidden", position: "relative", background: "#000000" }}>
       <div className="absolute top-2 left-2 z-30">
-        <SyncIndicator
-          status={syncStatus}
-          lastSyncedAt={lastSyncedAt}
-          online={isOnline}
-          onManualSync={handleManualSync}
-        />
+        <SyncIndicator status={syncStatus} lastSyncedAt={lastSyncedAt} online={isOnline} onManualSync={handleManualSync} />
       </div>
 
       <DrawerToggle onClick={() => setSettingsOpen(true)} />
-      <SettingsDrawer
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        branch={branch}
-        onSwitchBranch={() => {
-          setSettingsOpen(false);
-        }}
-      />
+      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} branch={branch} onSwitchBranch={() => { setSettingsOpen(false); }} />
 
       <div className="h-full">
         {activeView === "sales" && (
@@ -539,15 +467,18 @@ function BranchWorkspace({
             categories={categories}
             onCategoriesChange={handleCategoriesChange}
             onOpenSales={() => setActiveView("sales")}
+            onEditProduct={(product) => {
+              setEditingSalesVariantId(undefined);
+              setEditingSalesProduct(product);
+            }}
+            onEditVariant={(product, variant) => {
+              setEditingSalesVariantId(variant.id);
+              setEditingSalesProduct(product);
+            }}
           />
         )}
         {activeView === "receipts" && (
-          <ReceiptsPage
-            receipts={receipts}
-            categories={categories}
-            onUpdateReceipt={handleUpdateReceipt}
-            onDeleteReceipt={handleDeleteReceipt}
-          />
+          <ReceiptsPage receipts={receipts} categories={categories} onUpdateReceipt={handleUpdateReceipt} onDeleteReceipt={handleDeleteReceipt} />
         )}
         {activeView === "reports" && <ReportsPage receipts={receipts} categories={categories} />}
         {activeView === "more" && (
@@ -555,11 +486,7 @@ function BranchWorkspace({
             categories={categories}
             receipts={receipts}
             onCategoriesChange={handleCategoriesChange}
-            onReceiptsChange={(next) => {
-              setReceipts(next);
-              saveReceipts(next, branchId);
-              triggerDebouncedSync();
-            }}
+            onReceiptsChange={(next) => { setReceipts(next); saveReceipts(next, branchId); triggerDebouncedSync(); }}
           />
         )}
       </div>
@@ -567,13 +494,26 @@ function BranchWorkspace({
       <BottomNav
         activeView={activeView}
         onNavigate={setActiveView}
-        onOpenScanner={() => {
-          setActiveView("sales");
-          setSalesScannerOpen(true);
-        }}
+        onOpenScanner={() => { setActiveView("sales"); setSalesScannerOpen(true); }}
         onCloseScanner={() => setSalesScannerOpen(false)}
         scannerOpen={salesScannerOpen}
       />
+
+      {/* ✅ نافذة تعديل المنتج/المتغير القادمة من صفحة المبيعات */}
+      {editingSalesProduct && (
+        <ProductFormModal
+          product={editingSalesProduct}
+          categories={categories}
+          onSave={handleSaveSalesProduct}
+          onDelete={handleDeleteSalesProduct}
+          onClose={() => {
+            setEditingSalesProduct(null);
+            setEditingSalesVariantId(undefined);
+          }}
+          currency={getSettings(branchId).currency}
+          initialVariantId={editingSalesVariantId}
+        />
+      )}
     </div>
   );
 }
