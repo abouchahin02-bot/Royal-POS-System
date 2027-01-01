@@ -1,6 +1,6 @@
 import ProductsPage, { OrderReceiptPage, buildOrderSlipItems } from "./ProductsPage";
 import {
-  Package, Download, Upload, Trash2, Info, Database, HandCoins, ChevronDown,
+  Package, Info, Database, HandCoins, ChevronDown,
   ChevronLeft, ArrowRight, CheckCircle2, FileText, UserRound, CalendarDays,
   WalletCards, Search, X, ClipboardList, PackagePlus,
 } from "lucide-react";
@@ -8,7 +8,7 @@ import { useMemo, useState } from "react";
 import type { CatalogCategory, Receipt } from "../types";
 import { useSettings } from "../context/SettingsContext";
 import { useLanguage, translateCategoryName } from "../lib/language";
-import { generateId, getActiveBranchId, saveCategories, saveReceipts } from "../services/localDB";
+import { generateId } from "../services/localDB";
 import { getReceiptNumber } from "../services/invoiceService";
 import InvoiceDetailView from "./InvoiceDetailView";
 import { printReceipt } from "./ReceiptPrinter";
@@ -19,7 +19,6 @@ interface MorePageProps {
   receipts: Receipt[];
   onCategoriesChange: (cats: CatalogCategory[]) => void;
   onReceiptsChange: (receipts: Receipt[]) => void;
-  /** ✅ يُستدعى عند طلب فتح إدارة المنتجات (يُتحقق من القفل في App.tsx) */
   onRequestManageProducts?: () => void;
 }
 
@@ -32,7 +31,6 @@ export default function MorePage({
 }: MorePageProps) {
   const { settings } = useSettings();
   const { t, language } = useLanguage();
-  const [showConfirmClear, setShowConfirmClear] = useState(false);
   const [showDebtors, setShowDebtors] = useState(false);
   const [showOrderReceipt, setShowOrderReceipt] = useState(false);
   const [showStockReceipt, setShowStockReceipt] = useState(false);
@@ -61,68 +59,7 @@ export default function MorePage({
   const activeDebtorCount = debtorGroups.filter((debtor) => debtor.total > 0.005).length;
   const totalDebtorInvoices = debtorGroups.reduce((sum, debtor) => sum + debtor.receipts.length, 0);
 
-  const handleExport = () => {
-    const data = { categories, receipts, settings, exportedAt: new Date().toISOString() };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `royal-pos-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleImport = () => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".json";
-    input.onchange = async (e) => {
-      const file = (e.target as HTMLInputElement).files?.[0];
-      if (!file) return;
-      try {
-        const text = await file.text();
-        const data = JSON.parse(text);
-        if (data.categories) onCategoriesChange(data.categories);
-        if (data.receipts) onReceiptsChange(data.receipts);
-      } catch {
-        alert(t("ملف غير صالح", "Invalid file"));
-      }
-    };
-    input.click();
-  };
-
-  const handleClearData = () => {
-    onCategoriesChange([]);
-    onReceiptsChange([]);
-    const branchId = getActiveBranchId();
-    if (branchId) {
-      saveCategories([], branchId);
-      saveReceipts([], branchId);
-    }
-    setShowConfirmClear(false);
-  };
-
   const totalProducts = categories.reduce((s, c) => s + c.items.length, 0);
-
-  // ✅ حساب إجمالي البيع والتكلفة من الفئات
-  const { totalSalesValue, totalCostValue } = useMemo(() => {
-    let sales = 0;
-    let cost = 0;
-    for (const cat of categories) {
-      for (const p of cat.items) {
-        if ((p.variants ?? []).length > 0) {
-          for (const v of p.variants) {
-            sales += (v.price || 0) * (v.stock || 0);
-            cost += (v.cost || 0) * (v.stock || 0);
-          }
-        } else {
-          sales += (p.price || 0) * (p.stock || 0);
-          cost += (p.cost || 0) * (p.stock || 0);
-        }
-      }
-    }
-    return { totalSalesValue: sales, totalCostValue: cost };
-  }, [categories]);
 
   return (
     <div className="flex flex-col h-full pb-16" dir={language === "ar" ? "rtl" : "ltr"}>
@@ -131,7 +68,6 @@ export default function MorePage({
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-        {/* ملخص البيانات مع إجمالي البيع والتكلفة */}
         <div className="glass-card rounded-xl p-4">
           <h3 className="text-sm font-semibold text-gold mb-3 flex items-center gap-2">
             <Database size={14} /> {t("ملخص البيانات", "Data Summary")}
@@ -141,25 +77,9 @@ export default function MorePage({
             <div><p className="text-lg font-bold text-gold numeric">{categories.length}</p><p className="text-[10px] text-muted-foreground">{t("فئة", "Categories")}</p></div>
             <div><p className="text-lg font-bold text-gold numeric">{receipts.length}</p><p className="text-[10px] text-muted-foreground">{t("فاتورة", "Receipts")}</p></div>
           </div>
-          <div className="h-px bg-white/10 my-3" />
-          <div className="grid grid-cols-2 gap-3 text-center">
-            <div className="rounded-lg bg-emerald-500/5 border border-emerald-400/20 p-2">
-              <p className="text-[10px] text-muted-foreground">{t("إجمالي البيع", "Total Sales Value")}</p>
-              <p className="text-base font-bold text-emerald-300 numeric mt-1">{totalSalesValue.toFixed(2)} {settings.currency}</p>
-            </div>
-            <div className="rounded-lg bg-amber-500/5 border border-amber-400/20 p-2">
-              <p className="text-[10px] text-muted-foreground">{t("إجمالي التكلفة", "Total Cost Value")}</p>
-              <p className="text-base font-bold text-amber-300 numeric mt-1">{totalCostValue.toFixed(2)} {settings.currency}</p>
-            </div>
-          </div>
         </div>
 
-        {/* إدارة المنتجات - يفتحها App.tsx مع القفل */}
-        <button
-          type="button"
-          onClick={() => onRequestManageProducts?.()}
-          className="w-full glass-card rounded-xl p-4 text-right hover:border-gold/40 transition-all"
-        >
+        <button type="button" onClick={() => onRequestManageProducts?.()} className="w-full glass-card rounded-xl p-4 text-right hover:border-gold/40 transition-all">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-lg bg-gold/10 flex items-center justify-center shrink-0"><Package size={19} className="text-gold" /></div>
@@ -224,57 +144,12 @@ export default function MorePage({
           </div>
         </button>
 
-        {/* البيانات (تصدير/استيراد/مسح) */}
-        <div className="glass-card rounded-xl p-4 space-y-3">
-          <h3 className="text-sm font-semibold text-gold flex items-center gap-2">
-            <Database size={14} /> {t("البيانات", "Data")}
-          </h3>
-          <div className="space-y-2">
-            <button type="button" onClick={handleExport} className="w-full flex items-center gap-3 rounded-lg border border-white/10 bg-white/[0.03] p-3 text-right hover:border-gold/30 transition-all">
-              <div className="w-9 h-9 rounded-lg bg-green-500/10 flex items-center justify-center shrink-0"><Download size={17} className="text-green-400" /></div>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-ivory">{t("تصدير البيانات", "Export Data")}</p>
-                <p className="text-[10px] text-muted-foreground">{t("حفظ نسخة احتياطية", "Save backup")}</p>
-              </div>
-            </button>
-            <button type="button" onClick={handleImport} className="w-full flex items-center gap-3 rounded-lg border border-white/10 bg-white/[0.03] p-3 text-right hover:border-gold/30 transition-all">
-              <div className="w-9 h-9 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0"><Upload size={17} className="text-blue-400" /></div>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-ivory">{t("استيراد البيانات", "Import Data")}</p>
-                <p className="text-[10px] text-muted-foreground">{t("استعادة نسخة احتياطية", "Restore backup")}</p>
-              </div>
-            </button>
-            <button type="button" onClick={() => setShowConfirmClear(true)} className="w-full flex items-center gap-3 rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-right hover:border-red-500/40 transition-all">
-              <div className="w-9 h-9 rounded-lg bg-red-500/10 flex items-center justify-center shrink-0"><Trash2 size={17} className="text-red-400" /></div>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-ivory">{t("مسح جميع البيانات", "Clear All Data")}</p>
-                <p className="text-[10px] text-muted-foreground">{t("حذف كل البيانات المحلية", "Delete all local data")}</p>
-              </div>
-            </button>
-          </div>
-        </div>
-
         <div className="glass-card rounded-xl p-4">
           <div className="flex items-center gap-2 mb-2"><Info size={14} className="text-gold" /><h3 className="text-sm font-semibold text-gold">{t("حول التطبيق", "About")}</h3></div>
           <p className="text-xs text-muted-foreground">{t("Royal POS - النسخة الملكية", "Royal POS - Royal Edition")}</p>
           <p className="text-[10px] text-muted-foreground mt-1">{t("نظام نقاط البيع مع تخزين محلي آمن", "Point of sale system with secure local storage")}</p>
         </div>
       </div>
-
-      {showConfirmClear && (
-        <div className="fixed inset-0 z-[80] flex items-start justify-center p-4 pt-6 animate-fade-in" dir={language === "ar" ? "rtl" : "ltr"}>
-          <div className="absolute inset-0 bg-black/70" onClick={() => setShowConfirmClear(false)} />
-          <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 animate-slide-up text-center">
-            <Trash2 size={32} className="text-red-400 mx-auto mb-3" />
-            <h3 className="text-base font-bold text-ivory mb-2">{t("تأكيد الحذف", "Confirm Delete")}</h3>
-            <p className="text-xs text-muted-foreground mb-4">{t("سيتم حذف جميع البيانات بشكل نهائي", "All data will be permanently deleted")}</p>
-            <div className="flex gap-2">
-              <button onClick={() => setShowConfirmClear(false)} className="flex-1 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-ivory">{t("إلغاء", "Cancel")}</button>
-              <button onClick={handleClearData} className="flex-1 py-2.5 rounded-xl bg-red-500 text-white text-sm font-bold">{t("حذف الكل", "Delete All")}</button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {showDebtors && (
         <DebtorsPage
