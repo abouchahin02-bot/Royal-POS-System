@@ -53,7 +53,7 @@ jobs:
           BASE_PATH: './'
         run: |
           pnpm install --no-frozen-lockfile
-          pnpm add @capacitor/core @capawesome/capacitor-torch @zxing/library
+          pnpm add @capacitor/core @capawesome/capacitor-torch @zxing/library @capacitor/splash-screen @capacitor/filesystem @capacitor/share @capawesome/capacitor-file-picker
           pnpm run build
 
       - name: Inject native print support into web build
@@ -77,18 +77,49 @@ jobs:
           if [ ! -d android ]; then
             pnpm exec cap add android
           fi
+
+          # ✅ ضبط إعدادات شاشة البداية
+          python3 - <<'PY'
+          import json, re
+          from pathlib import Path
+
+          splash_cfg = {
+              "backgroundColor": "#0b4632",
+              "showSpinner": False,
+              "launchShowDuration": 2000,
+          }
+
+          ts_path = Path("capacitor.config.ts")
+          json_path = Path("capacitor.config.json")
+
+          if ts_path.exists():
+              text = ts_path.read_text(encoding="utf-8")
+              plugin_block = f"\n  plugins: {json.dumps({'SplashScreen': splash_cfg}, ensure_ascii=False)},\n"
+              if "SplashScreen" not in text:
+                  text = re.sub(r"(\s*}\s*;?\s*)$", lambda m: plugin_block + m.group(1), text, count=1)
+                  ts_path.write_text(text, encoding="utf-8")
+                  print("Updated capacitor.config.ts with SplashScreen settings.")
+          elif json_path.exists():
+              cfg = json.loads(json_path.read_text(encoding="utf-8"))
+              cfg.setdefault("plugins", {})["SplashScreen"] = splash_cfg
+              json_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+              print("Updated capacitor.config.json with SplashScreen settings.")
+          else:
+              print("No capacitor config file found to update.")
+          PY
+
           pnpm exec cap sync android
 
-      # ✅ توليد أيقونات التطبيق من resources/icon.png
-      - name: Generate Android app icons
+      # ✅ توليد أيقونات التطبيق وشاشة البداية
+      - name: Generate Android app icons and splash screen
         working-directory: artifacts/pos-royal
         run: |
           if [ -f resources/icon.png ]; then
             pnpm add -D @capacitor/assets
             pnpm exec capacitor-assets generate --android
-            echo "Icons generated successfully from resources/icon.png"
+            echo "Icons and splash screen generated successfully from resources/"
           else
-            echo "No resources/icon.png found, skipping icon generation."
+            echo "No resources/icon.png found, skipping asset generation."
           fi
 
       - name: Cache Gradle packages and wrapper
