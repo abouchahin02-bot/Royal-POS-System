@@ -424,50 +424,15 @@ export default function SellProductsPage({
 }
 
 function ProductGridCard({
-  product,
-  hasVariants,
-  productIsWeighted,
-  stock,
-  isOutOfStock,
-  disabledByStock,
-  isLowStock,
-  expiry,
-  expanded,
-  inCart,
-  minPrice,
-  maxPrice,
-  currency,
-  t,
-  onTap,
-  onLongPress,
+  product, hasVariants, productIsWeighted, stock, isOutOfStock, disabledByStock, isLowStock, expiry, expanded, inCart, minPrice, maxPrice, currency, t, onTap, onLongPress,
 }: {
-  product: Product;
-  hasVariants: boolean;
-  productIsWeighted: boolean;
-  stock: number;
-  isOutOfStock: boolean;
-  disabledByStock: boolean;
-  isLowStock: boolean;
-  expiry: { label: string; tone: ExpiryTone } | null;
-  expanded: boolean;
-  inCart: number;
-  minPrice: number;
-  maxPrice: number;
-  currency: string;
-  t: (ar: string, en: string) => string;
-  onTap: () => void;
-  onLongPress?: () => void;
+  product: Product; hasVariants: boolean; productIsWeighted: boolean; stock: number; isOutOfStock: boolean; disabledByStock: boolean; isLowStock: boolean;
+  expiry: { label: string; tone: ExpiryTone } | null; expanded: boolean; inCart: number; minPrice: number; maxPrice: number; currency: string;
+  t: (ar: string, en: string) => string; onTap: () => void; onLongPress?: () => void;
 }) {
   const longPressTimerRef = useRef<number | null>(null);
   const longPressedRef = useRef(false);
-
-  const clearLongPress = () => {
-    if (longPressTimerRef.current !== null) {
-      window.clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  };
-
+  const clearLongPress = () => { if (longPressTimerRef.current !== null) { window.clearTimeout(longPressTimerRef.current); longPressTimerRef.current = null; } };
   return (
     <button
       type="button"
@@ -500,9 +465,7 @@ function ProductGridCard({
       {isOutOfStock && <span className="absolute left-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500" />}
       {inCart > 0 && <span className="numeric absolute right-1.5 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-gold px-1 text-[10px] font-bold text-black">{roundQty(inCart)}</span>}
       {product.imageUrl && (
-        <div className="mb-1 aspect-square w-full overflow-hidden rounded-lg">
-          <img src={product.imageUrl} alt={product.name} className="h-full w-full object-cover" />
-        </div>
+        <div className="mb-1 aspect-square w-full overflow-hidden rounded-lg"><img src={product.imageUrl} alt={product.name} className="h-full w-full object-cover" /></div>
       )}
       <p className="line-clamp-2 text-xs font-semibold leading-tight text-ivory">{product.name}</p>
       {!hasVariants && product.isWeighted && <span className="w-fit rounded bg-gold/15 px-1.5 py-0.5 text-[9px] font-semibold text-gold">{t("ميزان", "Scale")}</span>}
@@ -513,10 +476,7 @@ function ProductGridCard({
           {isOutOfStock ? t("نفذ", "Out") : `${productIsWeighted ? roundQty(stock) : stock}`}
         </span>
         {hasVariants && (
-          <span className="flex items-center gap-0.5 text-[9px] text-gold">
-            {t(`${product.variants.length} خيارات`, `${product.variants.length} options`)}
-            <ChevronDown size={10} className={expanded ? "rotate-180" : ""} />
-          </span>
+          <span className="flex items-center gap-0.5 text-[9px] text-gold">{t(`${product.variants.length} خيارات`, `${product.variants.length} options`)}<ChevronDown size={10} className={expanded ? "rotate-180" : ""} /></span>
         )}
       </div>
       {expiry && <span className={`text-[9px] ${EXPIRY_CLASS[expiry.tone]}`}>{expiry.label}</span>}
@@ -525,44 +485,15 @@ function ProductGridCard({
 }
 
 function VariantRowCard({
-  variant,
-  product,
-  qty,
-  variantOut,
-  variantDisabled,
-  variantLow,
-  variantExpiry,
-  variantIsWeighted,
-  currency,
-  t,
-  onDecrease,
-  onIncrease,
-  onLongPress,
+  variant, product, qty, variantOut, variantDisabled, variantLow, variantExpiry, variantIsWeighted, currency, t, onDecrease, onIncrease, onLongPress,
 }: {
-  variant: ProductVariant;
-  product: Product;
-  qty: number;
-  variantOut: boolean;
-  variantDisabled: boolean;
-  variantLow: boolean;
-  variantExpiry: { label: string; tone: ExpiryTone } | null;
-  variantIsWeighted: boolean;
-  currency: string;
-  t: (ar: string, en: string) => string;
-  onDecrease: () => void;
-  onIncrease: () => void;
-  onLongPress?: () => void;
+  variant: ProductVariant; product: Product; qty: number; variantOut: boolean; variantDisabled: boolean; variantLow: boolean;
+  variantExpiry: { label: string; tone: ExpiryTone } | null; variantIsWeighted: boolean; currency: string;
+  t: (ar: string, en: string) => string; onDecrease: () => void; onIncrease: () => void; onLongPress?: () => void;
 }) {
   const longPressTimerRef = useRef<number | null>(null);
   const longPressedRef = useRef(false);
-
-  const clearLongPress = () => {
-    if (longPressTimerRef.current !== null) {
-      window.clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  };
-
+  const clearLongPress = () => { if (longPressTimerRef.current !== null) { window.clearTimeout(longPressTimerRef.current); longPressTimerRef.current = null; } };
   return (
     <div
       onPointerDown={(e) => {
@@ -584,9 +515,7 @@ function VariantRowCard({
       onContextMenu={(e) => e.preventDefault()}
       className={`flex items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 py-2 ${variantDisabled ? "opacity-50" : ""}`}
     >
-      {variant.imageUrl && (
-        <img src={variant.imageUrl} alt={variant.name} className="h-10 w-10 shrink-0 rounded-lg object-cover" />
-      )}
+      {variant.imageUrl && <img src={variant.imageUrl} alt={variant.name} className="h-10 w-10 shrink-0 rounded-lg object-cover" />}
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 truncate text-xs font-semibold text-ivory">
           {variant.name}
@@ -601,15 +530,9 @@ function VariantRowCard({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        <button type="button" onClick={onDecrease} disabled={qty === 0} aria-label={t(`تقليل ${variant.name}`, `Decrease ${variant.name}`)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-ivory transition disabled:opacity-30">
-          <Minus size={14} />
-        </button>
-        <span className="numeric w-10 text-center text-xs font-bold text-ivory">
-          {variantIsWeighted ? `${roundQty(qty)} ${t("كغ", "kg")}` : qty}
-        </span>
-        <button type="button" onClick={onIncrease} disabled={variantDisabled} aria-label={t(`زيادة ${variant.name}`, `Increase ${variant.name}`)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-gold/30 bg-gold/10 text-gold transition disabled:opacity-30">
-          <Plus size={14} />
-        </button>
+        <button type="button" onClick={onDecrease} disabled={qty === 0} aria-label={t(`تقليل ${variant.name}`, `Decrease ${variant.name}`)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-ivory transition disabled:opacity-30"><Minus size={14} /></button>
+        <span className="numeric w-10 text-center text-xs font-bold text-ivory">{variantIsWeighted ? `${roundQty(qty)} ${t("كغ", "kg")}` : qty}</span>
+        <button type="button" onClick={onIncrease} disabled={variantDisabled} aria-label={t(`زيادة ${variant.name}`, `Increase ${variant.name}`)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-gold/30 bg-gold/10 text-gold transition disabled:opacity-30"><Plus size={14} /></button>
       </div>
     </div>
   );
@@ -621,74 +544,37 @@ function WeightEntryModal({ productName, unitPrice, currency, onConfirm, onClose
   const [priceInput, setPriceInput] = useState(toLatinDigits(String(unitPrice)));
   const [qtyInput, setQtyInput] = useState("");
   const [totalInput, setTotalInput] = useState("");
-
   const priceNum = parseFloat(cleanDecimal(priceInput)) || 0;
   const qtyNum = parseFloat(cleanDecimal(qtyInput)) || 0;
   const totalNum = parseFloat(cleanDecimal(totalInput)) || 0;
-
   const switchMode = (nextMode: "qty" | "total") => {
     setMode(nextMode);
     if (nextMode === "qty") {
-      if (qtyInput.trim() && priceNum > 0) { const q = parseFloat(cleanDecimal(qtyInput)) || 0; setTotalInput(toLatinDigits((q * priceNum).toFixed(2))); }
-      else setTotalInput("");
+      if (qtyInput.trim() && priceNum > 0) { const q = parseFloat(cleanDecimal(qtyInput)) || 0; setTotalInput(toLatinDigits((q * priceNum).toFixed(2))); } else setTotalInput("");
     } else {
-      if (totalInput.trim() && priceNum > 0) { const t2 = parseFloat(cleanDecimal(totalInput)) || 0; setQtyInput(toLatinDigits(String(roundQty(t2 / priceNum)))); }
-      else setQtyInput("");
+      if (totalInput.trim() && priceNum > 0) { const t2 = parseFloat(cleanDecimal(totalInput)) || 0; setQtyInput(toLatinDigits(String(roundQty(t2 / priceNum)))); } else setQtyInput("");
     }
   };
-
-  const handleQtyChange = (raw: string) => {
-    const cleaned = cleanDecimal(raw);
-    setQtyInput(cleaned); setMode("qty");
-    if (cleaned.trim() && priceNum > 0) { const q = parseFloat(cleaned) || 0; setTotalInput(toLatinDigits((q * priceNum).toFixed(2))); }
-    else setTotalInput("");
-  };
-
-  const handleTotalChange = (raw: string) => {
-    const cleaned = cleanDecimal(raw);
-    setTotalInput(cleaned); setMode("total");
-    if (cleaned.trim() && priceNum > 0) { const t2 = parseFloat(cleaned) || 0; setQtyInput(toLatinDigits(String(roundQty(t2 / priceNum)))); }
-    else setQtyInput("");
-  };
-
+  const handleQtyChange = (raw: string) => { const cleaned = cleanDecimal(raw); setQtyInput(cleaned); setMode("qty"); if (cleaned.trim() && priceNum > 0) { const q = parseFloat(cleaned) || 0; setTotalInput(toLatinDigits((q * priceNum).toFixed(2))); } else setTotalInput(""); };
+  const handleTotalChange = (raw: string) => { const cleaned = cleanDecimal(raw); setTotalInput(cleaned); setMode("total"); if (cleaned.trim() && priceNum > 0) { const t2 = parseFloat(cleaned) || 0; setQtyInput(toLatinDigits(String(roundQty(t2 / priceNum)))); } else setQtyInput(""); };
   const handlePriceChange = (raw: string) => {
-    const cleaned = cleanDecimal(raw);
-    setPriceInput(cleaned);
+    const cleaned = cleanDecimal(raw); setPriceInput(cleaned);
     const p = parseFloat(cleaned) || 0;
-    if (mode === "total") {
-      if (totalInput.trim() && p > 0) { const t2 = parseFloat(cleanDecimal(totalInput)) || 0; setQtyInput(toLatinDigits(String(roundQty(t2 / p)))); }
-      else setQtyInput("");
-    } else {
-      if (qtyInput.trim() && p > 0) { const q = parseFloat(cleanDecimal(qtyInput)) || 0; setTotalInput(toLatinDigits((q * p).toFixed(2))); }
-      else setTotalInput("");
-    }
+    if (mode === "total") { if (totalInput.trim() && p > 0) { const t2 = parseFloat(cleanDecimal(totalInput)) || 0; setQtyInput(toLatinDigits(String(roundQty(t2 / p)))); } else setQtyInput(""); }
+    else { if (qtyInput.trim() && p > 0) { const q = parseFloat(cleanDecimal(qtyInput)) || 0; setTotalInput(toLatinDigits((q * p).toFixed(2))); } else setTotalInput(""); }
   };
-
   const canSubmit = priceNum > 0 && (mode === "qty" ? qtyNum > 0 : totalNum > 0);
-
   const confirm = () => {
     if (priceNum <= 0) return;
-    if (mode === "total") {
-      const enteredTotal = Math.max(0, totalNum);
-      const computedQty = roundQty(enteredTotal / priceNum);
-      if (computedQty <= 0) return;
-      onConfirm({ qty: computedQty, price: priceNum, totalOverride: roundMoney(enteredTotal) });
-    } else {
-      const enteredQty = roundQty(qtyNum);
-      if (enteredQty <= 0) return;
-      onConfirm({ qty: enteredQty, price: priceNum });
-    }
+    if (mode === "total") { const enteredTotal = Math.max(0, totalNum); const computedQty = roundQty(enteredTotal / priceNum); if (computedQty <= 0) return; onConfirm({ qty: computedQty, price: priceNum, totalOverride: roundMoney(enteredTotal) }); }
+    else { const enteredQty = roundQty(qtyNum); if (enteredQty <= 0) return; onConfirm({ qty: enteredQty, price: priceNum }); }
   };
-
   return (
     <div className="fixed inset-0 z-[130] flex items-start sm:items-center justify-center p-4 pt-4" dir={language === "ar" ? "rtl" : "ltr"}>
       <div className="absolute inset-0 bg-black/75" onClick={onClose} />
       <div className="relative glass-card-strong rounded-2xl w-full max-w-md p-5 animate-slide-up">
         <div className="flex items-center justify-between mb-3">
-          <div>
-            <p className="text-xs text-muted-foreground">{t("إضافة مادة بالوزن / ميزان", "Add weighted item")}</p>
-            <h3 className="text-base font-bold gold-text">{productName}</h3>
-          </div>
+          <div><p className="text-xs text-muted-foreground">{t("إضافة مادة بالوزن / ميزان", "Add weighted item")}</p><h3 className="text-base font-bold gold-text">{productName}</h3></div>
           <button onClick={onClose} className="p-2 rounded-lg hover:bg-white/5 text-muted-foreground"><X size={18} /></button>
         </div>
         <div className="grid grid-cols-2 gap-2 mb-4 p-1 rounded-xl bg-white/5 border border-gold/15">
@@ -696,32 +582,13 @@ function WeightEntryModal({ productName, unitPrice, currency, onConfirm, onClose
           <button type="button" onClick={() => switchMode("qty")} className={`py-2 rounded-lg text-xs font-bold transition ${mode === "qty" ? "gold-gradient text-black" : "text-muted-foreground hover:text-ivory"}`}>{t("إدخال بالوزن (كغ)", "Enter weight (kg)")}</button>
         </div>
         <div className="space-y-3">
-          <div>
-            <label className="text-xs text-muted-foreground mb-1 block">{t(`سعر الكيلو (${currency})`, `Price per kg (${currency})`)}</label>
-            <input type="text" inputMode="decimal" value={priceInput} onChange={(e) => handlePriceChange(e.target.value)} className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/50" dir="ltr" />
-          </div>
+          <div><label className="text-xs text-muted-foreground mb-1 block">{t(`سعر الكيلو (${currency})`, `Price per kg (${currency})`)}</label><input type="text" inputMode="decimal" value={priceInput} onChange={(e) => handlePriceChange(e.target.value)} className="w-full bg-white/5 border border-gold/20 rounded-xl px-3 py-2.5 text-sm text-ivory numeric focus:outline-none focus:border-gold/50" dir="ltr" /></div>
           {mode === "total" ? (
-            <>
-              <div>
-                <label className="text-xs text-gold mb-1 block">{t(`السعر الإجمالي (${currency})`, `Total price (${currency})`)}</label>
-                <input type="text" inputMode="decimal" value={totalInput} onChange={(e) => handleTotalChange(e.target.value)} placeholder="0.00" autoFocus className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric placeholder:text-muted-foreground/40 focus:outline-none focus:border-gold/60" dir="ltr" />
-              </div>
-              <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">{t("الوزن المحسوب", "Computed weight")}</span>
-                <span className="text-base font-bold text-gold numeric">{totalInput.trim() && priceNum > 0 ? `${roundQty(totalNum / priceNum)} ${t("كغ", "kg")}` : "—"}</span>
-              </div>
-            </>
+            <><div><label className="text-xs text-gold mb-1 block">{t(`السعر الإجمالي (${currency})`, `Total price (${currency})`)}</label><input type="text" inputMode="decimal" value={totalInput} onChange={(e) => handleTotalChange(e.target.value)} placeholder="0.00" autoFocus className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric placeholder:text-muted-foreground/40 focus:outline-none focus:border-gold/60" dir="ltr" /></div>
+            <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex items-center justify-between"><span className="text-xs text-muted-foreground">{t("الوزن المحسوب", "Computed weight")}</span><span className="text-base font-bold text-gold numeric">{totalInput.trim() && priceNum > 0 ? `${roundQty(totalNum / priceNum)} ${t("كغ", "kg")}` : "—"}</span></div></>
           ) : (
-            <>
-              <div>
-                <label className="text-xs text-gold mb-1 block">{t("الوزن (كغ)", "Weight (kg)")}</label>
-                <input type="text" inputMode="decimal" value={qtyInput} onChange={(e) => handleQtyChange(e.target.value)} placeholder="0.000" autoFocus className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric placeholder:text-muted-foreground/40 focus:outline-none focus:border-gold/60" dir="ltr" />
-              </div>
-              <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">{t("السعر الإجمالي", "Total price")}</span>
-                <span className="text-base font-bold text-gold numeric">{qtyInput.trim() && priceNum > 0 ? `${(qtyNum * priceNum).toFixed(2)} ${currency}` : `0.00 ${currency}`}</span>
-              </div>
-            </>
+            <><div><label className="text-xs text-gold mb-1 block">{t("الوزن (كغ)", "Weight (kg)")}</label><input type="text" inputMode="decimal" value={qtyInput} onChange={(e) => handleQtyChange(e.target.value)} placeholder="0.000" autoFocus className="w-full bg-white/5 border border-gold/30 rounded-xl px-3 py-2.5 text-sm text-ivory numeric placeholder:text-muted-foreground/40 focus:outline-none focus:border-gold/60" dir="ltr" /></div>
+            <div className="rounded-xl bg-gold/10 border border-gold/25 px-3 py-2.5 flex items-center justify-between"><span className="text-xs text-muted-foreground">{t("السعر الإجمالي", "Total price")}</span><span className="text-base font-bold text-gold numeric">{qtyInput.trim() && priceNum > 0 ? `${(qtyNum * priceNum).toFixed(2)} ${currency}` : `0.00 ${currency}`}</span></div></>
           )}
         </div>
         <button type="button" onClick={confirm} disabled={!canSubmit} className="w-full mt-5 py-3 rounded-xl gold-gradient text-black font-bold text-sm disabled:opacity-40">{t("إضافة إلى الفاتورة", "Add to invoice")}</button>
