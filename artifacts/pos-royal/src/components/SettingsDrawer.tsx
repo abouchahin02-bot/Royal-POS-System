@@ -23,6 +23,10 @@ import {
   Upload,
   Trash2,
 } from "lucide-react";
+import { Capacitor } from "@capacitor/core";
+import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
+import { Share } from "@capacitor/share";
+import { FilePicker } from "@capawesome/capacitor-file-picker";
 import { useSettings } from "../context/SettingsContext";
 import { useLanguage } from "../lib/language";
 import type { AppSettings, Branch } from "../types";
@@ -92,6 +96,8 @@ export default function SettingsDrawer({
   const { language, setLanguage, t } = useLanguage();
   const [view, setView] = useState<View>("main");
   const [showConfirmClear, setShowConfirmClear] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const titles: Record<View, string> = {
     main: t("الإعدادات", "Settings"),
@@ -104,7 +110,6 @@ export default function SettingsDrawer({
     data: t("البيانات", "Data"),
   };
 
-  // ✅ قفل موحّد: نتحقق من وجود أي من الكلمتين (للتوافق مع البيانات القديمة)
   const savedInventoryPassword = (settings.inventoryPassword ?? "").trim();
   const savedReportsPassword = (settings.reportsPassword ?? "").trim();
   const savedPassword = savedInventoryPassword || savedReportsPassword;
@@ -149,7 +154,6 @@ export default function SettingsDrawer({
     setMode("idle");
   }, [open, isLocked]);
 
-  // ✅ حفظ/مسح كلمة السر في الحقلين معاً (قفل موحّد)
   const persistPassword = (value: string) => {
     const trimmed = value.trim();
     updateSettings({ inventoryPassword: trimmed, reportsPassword: trimmed });
@@ -246,42 +250,132 @@ export default function SettingsDrawer({
     );
   };
 
-  // ✅ دوال البيانات
-  const handleExportData = () => {
-    const branchId = branch.id || getActiveBranchId() || "";
-    const categories = branchId ? getCategories(branchId) : [];
-    const receipts = branchId ? getReceipts(branchId) : [];
-    const data = { categories, receipts, settings: getSettings(branchId), exportedAt: new Date().toISOString() };
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `royal-pos-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+  // ✅ تصدير البيانات: يعمل على Native و Web
+  const handleExportData = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const branchId = branch.id || getActiveBranchId() || "";
+      const categories = branchId ? getCategories(branchId) : [];
+      const receipts = branchId ? getReceipts(branchId) : [];
+      const data = {
+        categories,
+        receipts,
+        settings: getSettings(branchId),
+        exportedAt: new Date().toISOString(),
+      };
+      const jsonText = JSON.stringify(data, null, 2);
+      const fileName = `royal-pos-backup-${new Date().toISOString().slice(0, 10)}.json`;
+
+      // ✅ على Android/iOS (Native): كتابة الملف في الكاش ثم فتح نافذة المشاركة/الحفظ
+      if (Capacitor.isNativePlatform()) {
+        const result = await Filesystem.writeFile({
+          path: fileName,
+          data: jsonText,
+          directory: Directory.Cache,
+          encoding: Encoding.UTF8,
+        });
+
+        await Share.share({
+          title: t("نسخة احتياطية", "Backup"),
+          text: t("نسخة احتياطية من Royal POS", "Royal POS backup"),
+          url: result.uri,
+          dialogTitle: t("حفظ أو مشاركة النسخة الاحتياطية", "Save or share backup"),
+        });
+        return;
+      }
+
+      // ✅ على الويب: Web Share API ثم التنزيل المباشر
+      try {
+        const file = new File([jsonText], fileName, { type: "application/json" });
+        if (
+          typeof navigator !== "undefined" &&
+          typeof navigator.canShare === "function" &&
+          navigator.canShare({ files: [file] }) &&
+          typeof navigator.share === "function"
+        ) {
+          await navigator.share({ title: t("نسخة احتياطية", "Backup"), files: [file] });
+          return;
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") return;
+      }
+
+      const blob = new Blob([jsonText], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("Export failed:", err);
+      alert(t("فشل تصدير البيانات", "Failed to export data"));
+    } finally {
+      setExporting(false);
+    }
   };
 
-  const handleImportData = () => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".json";
-    input.onchange = async (e) => {
-      const file = (e.target as HTMLInputElement).files?.[0];
-      if (!file) return;
-      try {
-        const text = await file.text();
+  // ✅ استيراد البيانات: يعمل على Native و Web
+  const handleImportData = async () => {
+    if (importing) return;
+    setImporting(true);
+    try {
+      const branchId = branch.id || getActiveBranchId() || "";
+
+      const applyImported = (text: string) => {
         const data = JSON.parse(text);
-        const branchId = branch.id || getActiveBranchId() || "";
         if (branchId && data.categories) saveCategories(data.categories, branchId);
         if (branchId && data.receipts) saveReceipts(data.receipts, branchId);
         window.dispatchEvent(new CustomEvent("royal-pos:categories-changed"));
         window.dispatchEvent(new CustomEvent("royal-pos:receipts-changed"));
         alert(t("تم استيراد البيانات بنجاح", "Data imported successfully"));
-      } catch {
-        alert(t("ملف غير صالح", "Invalid file"));
+      };
+
+      // ✅ على Native: استخدام FilePicker لاختيار ملف JSON
+      if (Capacitor.isNativePlatform()) {
+        const result = await FilePicker.pickFiles({
+          types: ["application/json", ".json"],
+          limit: 1,
+          readData: true,
+        });
+        const file = result.files?.[0];
+        if (!file) return;
+        let text = file.data || "";
+        if (!text && file.path) {
+          const read = await Filesystem.readFile({
+            path: file.path,
+            encoding: Encoding.UTF8,
+          });
+          text = typeof read.data === "string" ? read.data : "";
+        }
+        applyImported(text);
+        return;
       }
-    };
-    input.click();
+
+      // ✅ على الويب: input file عادي
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = ".json,application/json";
+      input.onchange = async (e) => {
+        const file = (e.target as HTMLInputElement).files?.[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          applyImported(text);
+        } catch {
+          alert(t("ملف غير صالح", "Invalid file"));
+        }
+      };
+      input.click();
+    } catch (err) {
+      console.error("Import failed:", err);
+      alert(t("فشل استيراد البيانات", "Failed to import data"));
+    } finally {
+      setImporting(false);
+    }
   };
 
   const handleClearData = () => {
@@ -395,12 +489,8 @@ export default function SettingsDrawer({
                 <div className="flex items-start gap-2.5 min-w-0">
                   <PackageCheck size={18} className="text-gold shrink-0 mt-0.5" />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ivory">
-                      {t("البيع عند نفاد المخزون", "Sell on zero stock")}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      {t("السماح بإتمام البيع حتى لو كان المخزون صفر", "Allow selling even when stock is zero")}
-                    </p>
+                    <p className="text-sm font-semibold text-ivory">{t("البيع عند نفاد المخزون", "Sell on zero stock")}</p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">{t("السماح بإتمام البيع حتى لو كان المخزون صفر", "Allow selling even when stock is zero")}</p>
                   </div>
                 </div>
                 <input
@@ -411,17 +501,11 @@ export default function SettingsDrawer({
                 />
               </label>
 
-              {/* ✅ قفل موحّد لإدارة المخزون وصفحة التقارير */}
               <div className="rounded-xl border border-gold/20 bg-white/5 p-3.5 space-y-3">
                 <div className="flex items-center gap-2.5">
-                  <Lock
-                    size={18}
-                    className={isLocked ? "text-emerald-400 shrink-0" : "text-gold shrink-0"}
-                  />
+                  <Lock size={18} className={isLocked ? "text-emerald-400 shrink-0" : "text-gold shrink-0"} />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ivory">
-                      {t("قفل إدارة المخزون والتقارير", "Lock Inventory & Reports")}
-                    </p>
+                    <p className="text-sm font-semibold text-ivory">{t("قفل إدارة المخزون والتقارير", "Lock Inventory & Reports")}</p>
                     <p className="text-[11px] text-muted-foreground mt-0.5">
                       {isLocked
                         ? t("إدارة المنتجات وإجمالي التكلفة والبيع وصفحة التقارير مقفلة حالياً", "Products management, totals, and reports page are currently locked")
@@ -436,21 +520,13 @@ export default function SettingsDrawer({
                       <input
                         type={showNew ? "text" : "password"}
                         value={passwordInput}
-                        onChange={(e) => {
-                          setPasswordInput(e.target.value);
-                          setError("");
-                          setSuccess("");
-                        }}
+                        onChange={(e) => { setPasswordInput(e.target.value); setError(""); setSuccess(""); }}
                         placeholder={t("كلمة السر", "Password")}
                         className={`${inputClass} pl-10`}
                         dir="ltr"
                         autoComplete="new-password"
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShowNew((v) => !v)}
-                        className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                      >
+                      <button type="button" onClick={() => setShowNew((v) => !v)} className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold">
                         {showNew ? <EyeOff size={16} /> : <Eye size={16} />}
                       </button>
                     </div>
@@ -458,37 +534,20 @@ export default function SettingsDrawer({
                       <input
                         type={showConfirm ? "text" : "password"}
                         value={confirmInput}
-                        onChange={(e) => {
-                          setConfirmInput(e.target.value);
-                          setError("");
-                          setSuccess("");
-                        }}
+                        onChange={(e) => { setConfirmInput(e.target.value); setError(""); setSuccess(""); }}
                         placeholder={t("تأكيد كلمة السر", "Confirm password")}
                         className={`${inputClass} pl-10`}
                         dir="ltr"
                         autoComplete="new-password"
                       />
-                      <button
-                        type="button"
-                        onClick={() => setShowConfirm((v) => !v)}
-                        className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                      >
+                      <button type="button" onClick={() => setShowConfirm((v) => !v)} className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold">
                         {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
                       </button>
                     </div>
                     {error && <p className="text-[11px] text-red-400">{error}</p>}
-                    {success && (
-                      <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                        <Check size={12} /> {success}
-                      </p>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleLock}
-                      className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold flex items-center justify-center gap-1.5"
-                    >
-                      <Lock size={14} />
-                      {t("تأكيد كلمة السر والقفل", "Confirm password and lock")}
+                    {success && <p className="text-[11px] text-emerald-400 flex items-center gap-1"><Check size={12} /> {success}</p>}
+                    <button type="button" onClick={handleLock} className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold flex items-center justify-center gap-1.5">
+                      <Lock size={14} /> {t("تأكيد كلمة السر والقفل", "Confirm password and lock")}
                     </button>
                   </>
                 ) : (
@@ -496,29 +555,15 @@ export default function SettingsDrawer({
                     <div className="grid grid-cols-2 gap-2 p-1 rounded-lg bg-white/5 border border-gold/15">
                       <button
                         type="button"
-                        onClick={() => {
-                          setMode(mode === "change" ? "idle" : "change");
-                          resetFields();
-                          setError("");
-                          setSuccess("");
-                        }}
-                        className={`py-1.5 rounded-md text-[11px] font-bold ${
-                          mode === "change" ? "gold-gradient text-black" : "text-muted-foreground"
-                        }`}
+                        onClick={() => { setMode(mode === "change" ? "idle" : "change"); resetFields(); setError(""); setSuccess(""); }}
+                        className={`py-1.5 rounded-md text-[11px] font-bold ${mode === "change" ? "gold-gradient text-black" : "text-muted-foreground"}`}
                       >
                         {t("تغيير كلمة السر", "Change password")}
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setMode(mode === "remove" ? "idle" : "remove");
-                          resetFields();
-                          setError("");
-                          setSuccess("");
-                        }}
-                        className={`py-1.5 rounded-md text-[11px] font-bold ${
-                          mode === "remove" ? "bg-red-500/20 text-red-300" : "text-muted-foreground"
-                        }`}
+                        onClick={() => { setMode(mode === "remove" ? "idle" : "remove"); resetFields(); setError(""); setSuccess(""); }}
+                        className={`py-1.5 rounded-md text-[11px] font-bold ${mode === "remove" ? "bg-red-500/20 text-red-300" : "text-muted-foreground"}`}
                       >
                         {t("إلغاء القفل", "Remove lock")}
                       </button>
@@ -527,124 +572,32 @@ export default function SettingsDrawer({
                     {mode === "change" && (
                       <>
                         <div className="relative">
-                          <input
-                            type={showOld ? "text" : "password"}
-                            value={oldPasswordInput}
-                            onChange={(e) => {
-                              setOldPasswordInput(e.target.value);
-                              setError("");
-                              setSuccess("");
-                            }}
-                            placeholder={t("كلمة السر الحالية", "Current password")}
-                            className={`${inputClass} pl-10`}
-                            dir="ltr"
-                            autoComplete="current-password"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowOld((v) => !v)}
-                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                          >
-                            {showOld ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
+                          <input type={showOld ? "text" : "password"} value={oldPasswordInput} onChange={(e) => { setOldPasswordInput(e.target.value); setError(""); setSuccess(""); }} placeholder={t("كلمة السر الحالية", "Current password")} className={`${inputClass} pl-10`} dir="ltr" autoComplete="current-password" />
+                          <button type="button" onClick={() => setShowOld((v) => !v)} className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold">{showOld ? <EyeOff size={16} /> : <Eye size={16} />}</button>
                         </div>
                         <div className="relative">
-                          <input
-                            type={showNew ? "text" : "password"}
-                            value={passwordInput}
-                            onChange={(e) => {
-                              setPasswordInput(e.target.value);
-                              setError("");
-                              setSuccess("");
-                            }}
-                            placeholder={t("كلمة السر الجديدة", "New password")}
-                            className={`${inputClass} pl-10`}
-                            dir="ltr"
-                            autoComplete="new-password"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowNew((v) => !v)}
-                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                          >
-                            {showNew ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
+                          <input type={showNew ? "text" : "password"} value={passwordInput} onChange={(e) => { setPasswordInput(e.target.value); setError(""); setSuccess(""); }} placeholder={t("كلمة السر الجديدة", "New password")} className={`${inputClass} pl-10`} dir="ltr" autoComplete="new-password" />
+                          <button type="button" onClick={() => setShowNew((v) => !v)} className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold">{showNew ? <EyeOff size={16} /> : <Eye size={16} />}</button>
                         </div>
                         <div className="relative">
-                          <input
-                            type={showConfirm ? "text" : "password"}
-                            value={confirmInput}
-                            onChange={(e) => {
-                              setConfirmInput(e.target.value);
-                              setError("");
-                              setSuccess("");
-                            }}
-                            placeholder={t("تأكيد كلمة السر الجديدة", "Confirm new password")}
-                            className={`${inputClass} pl-10`}
-                            dir="ltr"
-                            autoComplete="new-password"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowConfirm((v) => !v)}
-                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                          >
-                            {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
+                          <input type={showConfirm ? "text" : "password"} value={confirmInput} onChange={(e) => { setConfirmInput(e.target.value); setError(""); setSuccess(""); }} placeholder={t("تأكيد كلمة السر الجديدة", "Confirm new password")} className={`${inputClass} pl-10`} dir="ltr" autoComplete="new-password" />
+                          <button type="button" onClick={() => setShowConfirm((v) => !v)} className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold">{showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}</button>
                         </div>
                         {error && <p className="text-[11px] text-red-400">{error}</p>}
-                        {success && (
-                          <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                            <Check size={12} /> {success}
-                          </p>
-                        )}
-                        <button
-                          type="button"
-                          onClick={handleChangePassword}
-                          className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold"
-                        >
-                          {t("تغيير كلمة السر", "Change password")}
-                        </button>
+                        {success && <p className="text-[11px] text-emerald-400 flex items-center gap-1"><Check size={12} /> {success}</p>}
+                        <button type="button" onClick={handleChangePassword} className="w-full py-2.5 rounded-xl gold-gradient text-black text-xs font-bold">{t("تغيير كلمة السر", "Change password")}</button>
                       </>
                     )}
 
                     {mode === "remove" && (
                       <>
                         <div className="relative">
-                          <input
-                            type={showOld ? "text" : "password"}
-                            value={oldPasswordInput}
-                            onChange={(e) => {
-                              setOldPasswordInput(e.target.value);
-                              setError("");
-                              setSuccess("");
-                            }}
-                            placeholder={t("كلمة السر الحالية", "Current password")}
-                            className={`${inputClass} pl-10`}
-                            dir="ltr"
-                            autoComplete="current-password"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowOld((v) => !v)}
-                            className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold"
-                          >
-                            {showOld ? <EyeOff size={16} /> : <Eye size={16} />}
-                          </button>
+                          <input type={showOld ? "text" : "password"} value={oldPasswordInput} onChange={(e) => { setOldPasswordInput(e.target.value); setError(""); setSuccess(""); }} placeholder={t("كلمة السر الحالية", "Current password")} className={`${inputClass} pl-10`} dir="ltr" autoComplete="current-password" />
+                          <button type="button" onClick={() => setShowOld((v) => !v)} className="absolute left-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-gold">{showOld ? <EyeOff size={16} /> : <Eye size={16} />}</button>
                         </div>
                         {error && <p className="text-[11px] text-red-400">{error}</p>}
-                        {success && (
-                          <p className="text-[11px] text-emerald-400 flex items-center gap-1">
-                            <Check size={12} /> {success}
-                          </p>
-                        )}
-                        <button
-                          type="button"
-                          onClick={handleRemoveLock}
-                          className="w-full py-2.5 rounded-xl bg-red-500/20 border border-red-400/30 text-red-300 text-xs font-bold"
-                        >
-                          {t("تأكيد إلغاء القفل", "Confirm unlock")}
-                        </button>
+                        {success && <p className="text-[11px] text-emerald-400 flex items-center gap-1"><Check size={12} /> {success}</p>}
+                        <button type="button" onClick={handleRemoveLock} className="w-full py-2.5 rounded-xl bg-red-500/20 border border-red-400/30 text-red-300 text-xs font-bold">{t("تأكيد إلغاء القفل", "Confirm unlock")}</button>
                       </>
                     )}
                   </>
@@ -656,134 +609,47 @@ export default function SettingsDrawer({
           {view === "general" && (
             <>
               <div className="space-y-3">
-                <div className="flex items-center gap-2 text-gold">
-                  <Store size={16} />
-                  <span className="text-sm font-semibold">{t("اسم المتجر", "Store name")}</span>
-                </div>
-                <input
-                  type="text"
-                  value={settings.storeName}
-                  onChange={(e) => updateSettings({ storeName: e.target.value })}
-                  className={inputClass}
-                  dir="rtl"
-                />
+                <div className="flex items-center gap-2 text-gold"><Store size={16} /><span className="text-sm font-semibold">{t("اسم المتجر", "Store name")}</span></div>
+                <input type="text" value={settings.storeName} onChange={(e) => updateSettings({ storeName: e.target.value })} className={inputClass} dir="rtl" />
               </div>
-
               <div className="space-y-3">
-                <div className="flex items-center gap-2 text-gold">
-                  <Phone size={16} />
-                  <span className="text-sm font-semibold">{t("هاتف المتجر", "Store phone")}</span>
-                </div>
-                <input
-                  type="tel"
-                  value={settings.storePhone}
-                  onChange={(e) => updateSettings({ storePhone: e.target.value })}
-                  className={inputClass}
-                  dir="ltr"
-                  placeholder={t("رقم هاتف المتجر", "Store phone number")}
-                />
+                <div className="flex items-center gap-2 text-gold"><Phone size={16} /><span className="text-sm font-semibold">{t("هاتف المتجر", "Store phone")}</span></div>
+                <input type="tel" value={settings.storePhone} onChange={(e) => updateSettings({ storePhone: e.target.value })} className={inputClass} dir="ltr" placeholder={t("رقم هاتف المتجر", "Store phone number")} />
               </div>
-
               <div className="space-y-3">
-                <div className="flex items-center gap-2 text-gold">
-                  <span className="text-sm font-semibold">{t("العملة", "Currency")}</span>
-                </div>
-                <input
-                  type="text"
-                  value={settings.currency}
-                  onChange={(e) => updateSettings({ currency: e.target.value })}
-                  className={inputClass}
-                  dir="rtl"
-                />
+                <div className="flex items-center gap-2 text-gold"><span className="text-sm font-semibold">{t("العملة", "Currency")}</span></div>
+                <input type="text" value={settings.currency} onChange={(e) => updateSettings({ currency: e.target.value })} className={inputClass} dir="rtl" />
               </div>
-
               <div className="space-y-3">
-                <div className="flex items-center gap-2 text-gold">
-                  <Type size={16} />
-                  <span className="text-sm font-semibold">{t("نوع الخط", "Font type")}</span>
-                </div>
+                <div className="flex items-center gap-2 text-gold"><Type size={16} /><span className="text-sm font-semibold">{t("نوع الخط", "Font type")}</span></div>
                 <div className="grid grid-cols-2 gap-2">
                   {fonts.map(({ id, label }) => (
-                    <button
-                      key={id}
-                      onClick={() => updateSettings({ fontFamily: id })}
-                      className={`py-2.5 px-3 rounded-lg text-sm transition-all border ${
-                        String(settings.fontFamily) === id
-                          ? "border-gold bg-gold/10 text-gold"
-                          : "border-white/10 bg-white/5 text-muted-foreground hover:border-gold/30"
-                      }`}
-                      style={{ fontFamily: FONT_FAMILIES[id] }}
-                    >
-                      {label}
-                    </button>
+                    <button key={id} onClick={() => updateSettings({ fontFamily: id })} className={`py-2.5 px-3 rounded-lg text-sm transition-all border ${String(settings.fontFamily) === id ? "border-gold bg-gold/10 text-gold" : "border-white/10 bg-white/5 text-muted-foreground hover:border-gold/30"}`} style={{ fontFamily: FONT_FAMILIES[id] }}>{label}</button>
                   ))}
                 </div>
               </div>
-
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-gold">
-                    <Maximize2 size={16} />
-                    <span className="text-sm font-semibold">{t("حجم خط المنتجات", "Products font size")}</span>
-                  </div>
-                  <span className="text-xs numeric text-muted-foreground">
-                    {settings.productsFontSize ?? settings.fontSize}px
-                  </span>
+                  <div className="flex items-center gap-2 text-gold"><Maximize2 size={16} /><span className="text-sm font-semibold">{t("حجم خط المنتجات", "Products font size")}</span></div>
+                  <span className="text-xs numeric text-muted-foreground">{settings.productsFontSize ?? settings.fontSize}px</span>
                 </div>
-                <input
-                  type="range"
-                  min={12}
-                  max={22}
-                  step={1}
-                  value={settings.productsFontSize ?? settings.fontSize}
-                  onChange={(e) => updateSettings({ productsFontSize: Number(e.target.value) })}
-                  className="w-full accent-gold h-1.5"
-                />
-                <div className="flex justify-between text-[10px] text-muted-foreground numeric">
-                  <span>12</span>
-                  <span>17</span>
-                  <span>22</span>
-                </div>
+                <input type="range" min={12} max={22} step={1} value={settings.productsFontSize ?? settings.fontSize} onChange={(e) => updateSettings({ productsFontSize: Number(e.target.value) })} className="w-full accent-gold h-1.5" />
+                <div className="flex justify-between text-[10px] text-muted-foreground numeric"><span>12</span><span>17</span><span>22</span></div>
               </div>
-
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-gold">
-                    <Maximize2 size={16} />
-                    <span className="text-sm font-semibold">{t("حجم خط الأزرار", "Buttons font size")}</span>
-                  </div>
-                  <span className="text-xs numeric text-muted-foreground">
-                    {settings.buttonsFontSize ?? settings.fontSize}px
-                  </span>
+                  <div className="flex items-center gap-2 text-gold"><Maximize2 size={16} /><span className="text-sm font-semibold">{t("حجم خط الأزرار", "Buttons font size")}</span></div>
+                  <span className="text-xs numeric text-muted-foreground">{settings.buttonsFontSize ?? settings.fontSize}px</span>
                 </div>
-                <input
-                  type="range"
-                  min={12}
-                  max={20}
-                  step={1}
-                  value={settings.buttonsFontSize ?? settings.fontSize}
-                  onChange={(e) => updateSettings({ buttonsFontSize: Number(e.target.value) })}
-                  className="w-full accent-gold h-1.5"
-                />
-                <div className="flex justify-between text-[10px] text-muted-foreground numeric">
-                  <span>12</span>
-                  <span>16</span>
-                  <span>20</span>
-                </div>
+                <input type="range" min={12} max={20} step={1} value={settings.buttonsFontSize ?? settings.fontSize} onChange={(e) => updateSettings({ buttonsFontSize: Number(e.target.value) })} className="w-full accent-gold h-1.5" />
+                <div className="flex justify-between text-[10px] text-muted-foreground numeric"><span>12</span><span>16</span><span>20</span></div>
               </div>
-
-              <button
-                type="button"
-                onClick={() => setView("sounds")}
-                className="flex w-full items-center justify-between gap-3 rounded-xl border border-gold/20 bg-white/5 p-3.5 text-right transition-colors hover:border-gold/40"
-              >
+              <button type="button" onClick={() => setView("sounds")} className="flex w-full items-center justify-between gap-3 rounded-xl border border-gold/20 bg-white/5 p-3.5 text-right transition-colors hover:border-gold/40">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <Volume2 size={18} className="text-gold shrink-0" />
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-ivory">{t("إعدادات صوت الماسح", "Scanner sound settings")}</p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      {t("اختيار نغمات المسح للمنتج المسجل وغير المسجل", "Choose scanner sounds for known/unknown products")}
-                    </p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">{t("اختيار نغمات المسح للمنتج المسجل وغير المسجل", "Choose scanner sounds for known/unknown products")}</p>
                   </div>
                 </div>
                 <ChevronLeft size={18} className="text-gold shrink-0" />
@@ -793,31 +659,15 @@ export default function SettingsDrawer({
 
           {view === "themes" && (
             <div className="space-y-3">
-              <p className="text-xs text-muted-foreground">
-                {t("اختر مظهر التطبيق المفضل لديك", "Choose your preferred app theme")}
-              </p>
+              <p className="text-xs text-muted-foreground">{t("اختر مظهر التطبيق المفضل لديك", "Choose your preferred app theme")}</p>
               <div className="space-y-2">
                 {themes.map((th) => {
                   const current = (settings.appTheme || "green") === th.id;
                   return (
-                    <button
-                      key={th.id}
-                      type="button"
-                      onClick={() => updateSettings({ appTheme: th.id })}
-                      className={`w-full flex items-center justify-between gap-3 rounded-xl border p-3 text-right transition-all ${
-                        current
-                          ? "border-gold bg-gold/10"
-                          : "border-white/10 bg-white/5 hover:border-gold/40"
-                      }`}
-                    >
+                    <button key={th.id} type="button" onClick={() => updateSettings({ appTheme: th.id })} className={`w-full flex items-center justify-between gap-3 rounded-xl border p-3 text-right transition-all ${current ? "border-gold bg-gold/10" : "border-white/10 bg-white/5 hover:border-gold/40"}`}>
                       <div className="flex items-center gap-3 min-w-0">
-                        <span
-                          className="h-9 w-9 rounded-lg border border-white/20 shrink-0 shadow-inner"
-                          style={{ background: th.preview }}
-                        />
-                        <span className="text-sm font-semibold text-ivory truncate">
-                          {t(th.labelAr, th.labelEn)}
-                        </span>
+                        <span className="h-9 w-9 rounded-lg border border-white/20 shrink-0 shadow-inner" style={{ background: th.preview }} />
+                        <span className="text-sm font-semibold text-ivory truncate">{t(th.labelAr, th.labelEn)}</span>
                       </div>
                       {current && <Check size={16} className="text-gold shrink-0" />}
                     </button>
@@ -829,32 +679,10 @@ export default function SettingsDrawer({
 
           {view === "language" && (
             <div className="space-y-3">
-              <p className="text-xs text-muted-foreground">
-                {t("اختر لغة التطبيق", "Choose app language")}
-              </p>
+              <p className="text-xs text-muted-foreground">{t("اختر لغة التطبيق", "Choose app language")}</p>
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setLanguage("ar")}
-                  className={`py-3 rounded-xl border text-sm font-bold transition ${
-                    language === "ar"
-                      ? "border-gold bg-gold/10 text-gold"
-                      : "border-white/10 bg-white/5 text-muted-foreground hover:border-gold/40"
-                  }`}
-                >
-                  العربية
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLanguage("en")}
-                  className={`py-3 rounded-xl border text-sm font-bold transition ${
-                    language === "en"
-                      ? "border-gold bg-gold/10 text-gold"
-                      : "border-white/10 bg-white/5 text-muted-foreground hover:border-gold/40"
-                  }`}
-                >
-                  English
-                </button>
+                <button type="button" onClick={() => setLanguage("ar")} className={`py-3 rounded-xl border text-sm font-bold transition ${language === "ar" ? "border-gold bg-gold/10 text-gold" : "border-white/10 bg-white/5 text-muted-foreground hover:border-gold/40"}`}>العربية</button>
+                <button type="button" onClick={() => setLanguage("en")} className={`py-3 rounded-xl border text-sm font-bold transition ${language === "en" ? "border-gold bg-gold/10 text-gold" : "border-white/10 bg-white/5 text-muted-foreground hover:border-gold/40"}`}>English</button>
               </div>
             </div>
           )}
@@ -862,66 +690,20 @@ export default function SettingsDrawer({
           {view === "sounds" && (
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-white/5 border border-gold/15">
-                <button
-                  type="button"
-                  onClick={() => setSoundTab("found")}
-                  className={`py-2 rounded-lg text-xs font-bold ${
-                    soundTab === "found" ? "gold-gradient text-black" : "text-muted-foreground"
-                  }`}
-                >
-                  {t("المادة المسجلة", "Known product")}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSoundTab("new")}
-                  className={`py-2 rounded-lg text-xs font-bold ${
-                    soundTab === "new" ? "gold-gradient text-black" : "text-muted-foreground"
-                  }`}
-                >
-                  {t("المادة غير المسجلة", "Unknown product")}
-                </button>
+                <button type="button" onClick={() => setSoundTab("found")} className={`py-2 rounded-lg text-xs font-bold ${soundTab === "found" ? "gold-gradient text-black" : "text-muted-foreground"}`}>{t("المادة المسجلة", "Known product")}</button>
+                <button type="button" onClick={() => setSoundTab("new")} className={`py-2 rounded-lg text-xs font-bold ${soundTab === "new" ? "gold-gradient text-black" : "text-muted-foreground"}`}>{t("المادة غير المسجلة", "Unknown product")}</button>
               </div>
-
               <div className="space-y-2 max-h-[52vh] overflow-y-auto">
                 {SOUND_FILES.map((sound) => {
                   const currentFile = soundTab === "found" ? foundSoundFile : newSoundFile;
                   const isSelected = currentFile === sound.file;
                   return (
-                    <div
-                      key={sound.file}
-                      className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 ${
-                        isSelected
-                          ? "border-gold bg-gold/10"
-                          : "border-white/10 bg-white/[0.03]"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          soundTab === "found"
-                            ? chooseFoundSound(sound.file)
-                            : chooseNewSound(sound.file)
-                        }
-                        className="flex-1 text-right min-w-0"
-                      >
+                    <div key={sound.file} className={`rounded-xl border p-2.5 flex items-center justify-between gap-2 ${isSelected ? "border-gold bg-gold/10" : "border-white/10 bg-white/[0.03]"}`}>
+                      <button type="button" onClick={() => soundTab === "found" ? chooseFoundSound(sound.file) : chooseNewSound(sound.file)} className="flex-1 text-right min-w-0">
                         <p className="text-xs font-bold text-ivory">{t(sound.labelAr, sound.labelEn)}</p>
-                        <p className="text-[10px] text-muted-foreground">
-                          {t(sound.descAr, sound.descEn)}
-                        </p>
+                        <p className="text-[10px] text-muted-foreground">{t(sound.descAr, sound.descEn)}</p>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          try {
-                            const audio = new Audio(
-                              new URL(sound.file, window.location.href).href,
-                            );
-                            audio.volume = 1;
-                            void audio.play().catch(() => {});
-                          } catch {}
-                        }}
-                        className="shrink-0 rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1.5 text-[10px] font-bold text-gold flex items-center gap-1"
-                      >
+                      <button type="button" onClick={() => { try { const audio = new Audio(new URL(sound.file, window.location.href).href); audio.volume = 1; void audio.play().catch(() => {}); } catch {} }} className="shrink-0 rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1.5 text-[10px] font-bold text-gold flex items-center gap-1">
                         <Play size={11} /> {t("تجربة", "Test")}
                       </button>
                     </div>
@@ -935,34 +717,38 @@ export default function SettingsDrawer({
 
           {view === "data" && (
             <div className="space-y-3">
-              <p className="text-xs text-muted-foreground">
-                {t("إدارة النسخ الاحتياطي والبيانات المحلية", "Manage backup and local data")}
-              </p>
+              <p className="text-xs text-muted-foreground">{t("إدارة النسخ الاحتياطي والبيانات المحلية", "Manage backup and local data")}</p>
 
               <button
                 type="button"
                 onClick={handleExportData}
-                className="w-full flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-right hover:border-gold/30 transition-all"
+                disabled={exporting}
+                className="w-full flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-right hover:border-gold/30 transition-all disabled:opacity-50"
               >
                 <div className="w-9 h-9 rounded-lg bg-green-500/10 flex items-center justify-center shrink-0">
                   <Download size={17} className="text-green-400" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-ivory">{t("تصدير البيانات", "Export Data")}</p>
-                  <p className="text-[10px] text-muted-foreground">{t("حفظ نسخة احتياطية", "Save backup")}</p>
+                  <p className="text-sm font-medium text-ivory">
+                    {exporting ? t("جارٍ التصدير...", "Exporting...") : t("تصدير البيانات", "Export Data")}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">{t("حفظ نسخة احتياطية في أي مكان", "Save backup anywhere")}</p>
                 </div>
               </button>
 
               <button
                 type="button"
                 onClick={handleImportData}
-                className="w-full flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-right hover:border-gold/30 transition-all"
+                disabled={importing}
+                className="w-full flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-right hover:border-gold/30 transition-all disabled:opacity-50"
               >
                 <div className="w-9 h-9 rounded-lg bg-blue-500/10 flex items-center justify-center shrink-0">
                   <Upload size={17} className="text-blue-400" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-ivory">{t("استيراد البيانات", "Import Data")}</p>
+                  <p className="text-sm font-medium text-ivory">
+                    {importing ? t("جارٍ الاستيراد...", "Importing...") : t("استيراد البيانات", "Import Data")}
+                  </p>
                   <p className="text-[10px] text-muted-foreground">{t("استعادة نسخة احتياطية", "Restore backup")}</p>
                 </div>
               </button>
@@ -986,28 +772,15 @@ export default function SettingsDrawer({
       </div>
 
       {showConfirmClear && (
-        <div
-          className="fixed inset-0 z-[90] flex items-start justify-center p-4 pt-6 animate-fade-in"
-          dir={language === "ar" ? "rtl" : "ltr"}
-        >
+        <div className="fixed inset-0 z-[90] flex items-start justify-center p-4 pt-6 animate-fade-in" dir={language === "ar" ? "rtl" : "ltr"}>
           <div className="absolute inset-0 bg-black/70" onClick={() => setShowConfirmClear(false)} />
           <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 animate-slide-up text-center">
             <Trash2 size={32} className="text-red-400 mx-auto mb-3" />
             <h3 className="text-base font-bold text-ivory mb-2">{t("تأكيد الحذف", "Confirm Delete")}</h3>
             <p className="text-xs text-muted-foreground mb-4">{t("سيتم حذف جميع البيانات بشكل نهائي", "All data will be permanently deleted")}</p>
             <div className="flex gap-2">
-              <button
-                onClick={() => setShowConfirmClear(false)}
-                className="flex-1 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-ivory"
-              >
-                {t("إلغاء", "Cancel")}
-              </button>
-              <button
-                onClick={handleClearData}
-                className="flex-1 py-2.5 rounded-xl bg-red-500 text-white text-sm font-bold"
-              >
-                {t("حذف الكل", "Delete All")}
-              </button>
+              <button onClick={() => setShowConfirmClear(false)} className="flex-1 py-2.5 rounded-xl bg-white/5 border border-white/10 text-sm text-ivory">{t("إلغاء", "Cancel")}</button>
+              <button onClick={handleClearData} className="flex-1 py-2.5 rounded-xl bg-red-500 text-white text-sm font-bold">{t("حذف الكل", "Delete All")}</button>
             </div>
           </div>
         </div>
