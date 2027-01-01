@@ -16,23 +16,11 @@ import SyncIndicator from "./components/SyncIndicator";
 import BranchSelector from "./components/BranchSelector";
 import type { Branch, CatalogCategory, Receipt, CartItem, PaymentMethod, Product } from "./types";
 import {
-  getActiveBranchId,
-  getBranches,
-  getCategories,
-  getCategoriesUpdatedAt,
-  getLastSyncedAt,
-  getReceipts,
-  getSettings,
-  getSettingsUpdatedAt,
-  renameBranch,
-  saveActiveBranchId,
-  saveCategories,
-  saveReceipts,
-  setCategoriesUpdatedAt,
-  hydrateLocalDataFromIndexedDB,
-  requestPersistentLocalStorage,
-  generateId,
-  generateReceiptNumber,
+  getActiveBranchId, getBranches, getCategories, getCategoriesUpdatedAt,
+  getLastSyncedAt, getReceipts, getSettings, getSettingsUpdatedAt,
+  renameBranch, saveActiveBranchId, saveCategories, saveReceipts,
+  setCategoriesUpdatedAt, hydrateLocalDataFromIndexedDB,
+  requestPersistentLocalStorage, generateId, generateReceiptNumber,
 } from "./services/localDB";
 import { createBranch, syncBranchDirectory } from "./services/branchService";
 import { syncNow, pullSync, type SyncStatus } from "./services/syncService";
@@ -50,10 +38,7 @@ function BranchGate() {
   useEffect(() => {
     let active = true;
     let localReady = false;
-    const handleOnline = () => {
-      setOnline(true);
-      if (localReady) void syncBranchDirectory().then((updated) => active && setBranches(updated));
-    };
+    const handleOnline = () => { setOnline(true); if (localReady) void syncBranchDirectory().then((updated) => active && setBranches(updated)); };
     const handleOffline = () => setOnline(false);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
@@ -73,17 +58,11 @@ function BranchGate() {
         const updated = await syncBranchDirectory();
         if (!active) return;
         setBranches(updated);
-        if (storedActive && updated.some((branch) => branch.id === storedActive)) {
-          setActiveBranchId(storedActive);
-        }
+        if (storedActive && updated.some((branch) => branch.id === storedActive)) setActiveBranchId(storedActive);
       }
     })();
 
-    return () => {
-      active = false;
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
-    };
+    return () => { active = false; window.removeEventListener("online", handleOnline); window.removeEventListener("offline", handleOffline); };
   }, []);
 
   useEffect(() => {
@@ -91,9 +70,7 @@ function BranchGate() {
       const updated = getBranches();
       setBranches(updated);
       const active = getActiveBranchId();
-      if (!updated.some((b) => b.id === active)) {
-        setActiveBranchId(updated[0]?.id ?? null);
-      }
+      if (!updated.some((b) => b.id === active)) setActiveBranchId(updated[0]?.id ?? null);
     };
     window.addEventListener("royal-pos:branches-changed", onBranchesChanged);
     return () => window.removeEventListener("royal-pos:branches-changed", onBranchesChanged);
@@ -101,32 +78,19 @@ function BranchGate() {
 
   const handleCreate = useCallback(async (name: string) => {
     const branch = await createBranch(name);
-    setBranches((current) => [
-      ...current.filter((item) => item.id !== branch.id),
-      branch,
-    ].sort((a, b) => a.createdAt - b.createdAt));
-    window.dispatchEvent(
-      new CustomEvent("royal-pos:branches-changed", { detail: { branchId: branch.id } }),
-    );
+    setBranches((current) => [...current.filter((item) => item.id !== branch.id), branch].sort((a, b) => a.createdAt - b.createdAt));
+    window.dispatchEvent(new CustomEvent("royal-pos:branches-changed", { detail: { branchId: branch.id } }));
     return branch;
   }, []);
 
-  const handleSelect = useCallback((branch: Branch) => {
-    saveActiveBranchId(branch.id);
-    setActiveBranchId(branch.id);
-  }, []);
-
+  const handleSelect = useCallback((branch: Branch) => { saveActiveBranchId(branch.id); setActiveBranchId(branch.id); }, []);
   const handleSwitchBranch = useCallback((branchId: string) => {
     const target = branches.find((b) => b.id === branchId);
     if (!target) return;
     saveActiveBranchId(target.id);
     setActiveBranchId(target.id);
   }, [branches]);
-
-  const handleRenameBranch = useCallback((branchId: string, name: string) => {
-    const updated = renameBranch(branchId, name);
-    setBranches(updated);
-  }, []);
+  const handleRenameBranch = useCallback((branchId: string, name: string) => { setBranches(renameBranch(branchId, name)); }, []);
 
   if (!localStorageReady) {
     return (
@@ -140,44 +104,19 @@ function BranchGate() {
   }
 
   const activeBranch = branches.find((branch) => branch.id === activeBranchId);
-  if (!activeBranch) {
-    return (
-      <BranchSelector
-        branches={branches}
-        online={online}
-        onSelect={handleSelect}
-        onCreate={handleCreate}
-      />
-    );
-  }
+  if (!activeBranch) return <BranchSelector branches={branches} online={online} onSelect={handleSelect} onCreate={handleCreate} />;
 
   return (
     <SettingsProvider key={activeBranch.id} branchId={activeBranch.id}>
       <CartProvider key={activeBranch.id} branchId={activeBranch.id}>
-        <BranchWorkspace
-          branch={activeBranch}
-          branches={branches}
-          onSwitchBranch={handleSwitchBranch}
-          onCreateBranch={handleCreate}
-          onRenameBranch={handleRenameBranch}
-        />
+        <BranchWorkspace branch={activeBranch} branches={branches} onSwitchBranch={handleSwitchBranch} onCreateBranch={handleCreate} onRenameBranch={handleRenameBranch} />
       </CartProvider>
     </SettingsProvider>
   );
 }
 
-function BranchWorkspace({
-  branch,
-  branches,
-  onSwitchBranch,
-  onCreateBranch,
-  onRenameBranch,
-}: {
-  branch: Branch;
-  branches: Branch[];
-  onSwitchBranch: (branchId: string) => void;
-  onCreateBranch: (name: string) => Promise<Branch | null>;
-  onRenameBranch: (branchId: string, name: string) => void;
+function BranchWorkspace({ branch, branches, onSwitchBranch, onCreateBranch, onRenameBranch }: {
+  branch: Branch; branches: Branch[]; onSwitchBranch: (branchId: string) => void; onCreateBranch: (name: string) => Promise<Branch | null>; onRenameBranch: (branchId: string, name: string) => void;
 }) {
   const branchId = branch.id;
   const [activeView, setActiveView] = useState<ActiveView>("sales");
@@ -198,13 +137,14 @@ function BranchWorkspace({
   const receiptsRef = useRef(receipts);
   const localVersionRef = useRef(0);
 
-  // ✅ حالة فتح ProductFormModal من صفحة المبيعات (منتج أو متغير)
   const [editingSalesProduct, setEditingSalesProduct] = useState<Product | null>(null);
   const [editingSalesVariantId, setEditingSalesVariantId] = useState<string | undefined>(undefined);
+  const [showManageProducts, setShowManageProducts] = useState(false);
 
-  // ✅ حالة نافذة القفل الموحّد
   const [lockPrompt, setLockPrompt] = useState<{
-    targetView: ActiveView;
+    target: "reports" | "manage-products" | "edit-product";
+    product?: Product;
+    variantId?: string;
     password: string;
     entered: string;
     error: string;
@@ -214,19 +154,14 @@ function BranchWorkspace({
   receiptsRef.current = receipts;
 
   const getLocalState = useCallback(() => ({
-    categories: categoriesRef.current,
-    receipts: receiptsRef.current,
-    settings: getSettings(branchId),
-    categoriesUpdatedAt: getCategoriesUpdatedAt(branchId),
-    settingsUpdatedAt: getSettingsUpdatedAt(branchId),
+    categories: categoriesRef.current, receipts: receiptsRef.current, settings: getSettings(branchId),
+    categoriesUpdatedAt: getCategoriesUpdatedAt(branchId), settingsUpdatedAt: getSettingsUpdatedAt(branchId),
   }), [branchId]);
 
   const applyMerged = useCallback((merged: { categories: CatalogCategory[]; receipts: Receipt[]; } | null) => {
     if (!merged) return;
-    setCategories(merged.categories);
-    setReceipts(merged.receipts);
-    categoriesRef.current = merged.categories;
-    receiptsRef.current = merged.receipts;
+    setCategories(merged.categories); setReceipts(merged.receipts);
+    categoriesRef.current = merged.categories; receiptsRef.current = merged.receipts;
     setLastSyncedAt(getLastSyncedAt(branchId));
   }, [branchId]);
 
@@ -234,10 +169,7 @@ function BranchWorkspace({
     if (!navigator.onLine || retryTimerRef.current) return;
     const delay = Math.min(60_000, 1_500 * 2 ** retryAttemptRef.current);
     retryAttemptRef.current += 1;
-    retryTimerRef.current = setTimeout(() => {
-      retryTimerRef.current = null;
-      if (navigator.onLine) void syncRunnerRef.current();
-    }, delay);
+    retryTimerRef.current = setTimeout(() => { retryTimerRef.current = null; if (navigator.onLine) void syncRunnerRef.current(); }, delay);
   }, []);
 
   const performSync = useCallback(async () => {
@@ -251,13 +183,8 @@ function BranchWorkspace({
       setLastSyncedAt(getLastSyncedAt(branchId));
       if (localVersionRef.current === versionAtStart) { applyMerged(result); pendingSyncRef.current = false; }
       else { pendingSyncRef.current = true; scheduleSyncRetry(); }
-    } catch {
-      pendingSyncRef.current = true;
-      setSyncStatus("error");
-      scheduleSyncRetry();
-    } finally {
-      syncInFlightRef.current = false;
-    }
+    } catch { pendingSyncRef.current = true; setSyncStatus("error"); scheduleSyncRetry(); }
+    finally { syncInFlightRef.current = false; }
   }, [branchId, getLocalState, applyMerged, scheduleSyncRetry]);
   syncRunnerRef.current = performSync;
 
@@ -277,34 +204,18 @@ function BranchWorkspace({
   }, [branchId, getLocalState, applyMerged, scheduleSyncRetry]);
 
   useEffect(() => {
-    const handleOnline = () => {
-      setIsOnline(true);
-      setSyncStatus("idle");
-      if (retryTimerRef.current) { clearTimeout(retryTimerRef.current); retryTimerRef.current = null; }
-      pendingSyncRef.current = true;
-      void syncBranchDirectory();
-      void handleManualSync();
-    };
+    const handleOnline = () => { setIsOnline(true); setSyncStatus("idle"); if (retryTimerRef.current) { clearTimeout(retryTimerRef.current); retryTimerRef.current = null; } pendingSyncRef.current = true; void syncBranchDirectory(); void handleManualSync(); };
     const handleOffline = () => { setIsOnline(false); setSyncStatus("offline"); };
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline); window.addEventListener("offline", handleOffline);
     if (!navigator.onLine) setSyncStatus("offline");
-    return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-    };
+    return () => { window.removeEventListener("online", handleOnline); window.removeEventListener("offline", handleOffline); if (retryTimerRef.current) clearTimeout(retryTimerRef.current); };
   }, [handleManualSync]);
 
   const triggerDebouncedSync = useCallback(() => {
-    pendingSyncRef.current = true;
-    localVersionRef.current += 1;
+    pendingSyncRef.current = true; localVersionRef.current += 1;
     if (retryTimerRef.current) { clearTimeout(retryTimerRef.current); retryTimerRef.current = null; }
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-    syncTimerRef.current = setTimeout(async () => {
-      if (!pendingSyncRef.current) return;
-      await performSync();
-    }, SYNC_DEBOUNCE_MS);
+    syncTimerRef.current = setTimeout(async () => { if (!pendingSyncRef.current) return; await performSync(); }, SYNC_DEBOUNCE_MS);
   }, [performSync]);
 
   useEffect(() => {
@@ -322,30 +233,41 @@ function BranchWorkspace({
   }, []);
 
   const handleCategoriesChange = useCallback((cats: CatalogCategory[]) => {
-    setCategories(cats);
-    saveCategories(cats, branchId);
-    setCategoriesUpdatedAt(Date.now(), branchId);
-    triggerDebouncedSync();
+    setCategories(cats); saveCategories(cats, branchId); setCategoriesUpdatedAt(Date.now(), branchId); triggerDebouncedSync();
   }, [branchId, triggerDebouncedSync]);
 
-  // ✅ الحصول على كلمة السر الموحّدة (من أي من الحقلين)
   const getUnifiedPassword = useCallback(() => {
     const s = getSettings(branchId);
     return (s.inventoryPassword ?? "").trim() || (s.reportsPassword ?? "").trim();
   }, [branchId]);
 
-  // ✅ التنقل مع التحقق من القفل
+  // ✅ إدارة المنتجات من صفحة المزيد: تُقفل
+  const requestManageProducts = useCallback(() => {
+    const required = getUnifiedPassword();
+    if (required.length > 0) {
+      setLockPrompt({ target: "manage-products", password: required, entered: "", error: "" });
+      return;
+    }
+    setShowManageProducts(true);
+  }, [getUnifiedPassword]);
+
+  // ✅ الضغط المطول على منتج/متغير: يُقفل
+  const requestEditProduct = useCallback((product: Product, variantId?: string) => {
+    const required = getUnifiedPassword();
+    if (required.length > 0) {
+      setLockPrompt({ target: "edit-product", product, variantId, password: required, entered: "", error: "" });
+      return;
+    }
+    setEditingSalesVariantId(variantId);
+    setEditingSalesProduct(product);
+  }, [getUnifiedPassword]);
+
+  // ✅ التنقل: التقارير فقط محمية (صفحة المواد لا تُقفل)
   const handleNavigate = useCallback((nextView: ActiveView) => {
-    const protectedViews: ActiveView[] = ["products", "reports"];
-    if (protectedViews.includes(nextView)) {
+    if (nextView === "reports") {
       const required = getUnifiedPassword();
       if (required.length > 0) {
-        setLockPrompt({
-          targetView: nextView,
-          password: required,
-          entered: "",
-          error: "",
-        });
+        setLockPrompt({ target: "reports", password: required, entered: "", error: "" });
         return;
       }
     }
@@ -353,16 +275,8 @@ function BranchWorkspace({
   }, [getUnifiedPassword]);
 
   const handleCompleteSale = useCallback((sale: {
-    items: CartItem[];
-    total: number;
-    profit: number;
-    discount: number;
-    paymentMethod: PaymentMethod;
-    paidAmount: number;
-    remainingAmount: number;
-    debtorName?: string;
-    customerName?: string;
-    customerPhone?: string;
+    items: CartItem[]; total: number; profit: number; discount: number; paymentMethod: PaymentMethod;
+    paidAmount: number; remainingAmount: number; debtorName?: string; customerName?: string; customerPhone?: string;
   }) => {
     const currentSettings = getSettings(branchId);
     const createdAt = Date.now();
@@ -371,19 +285,11 @@ function BranchWorkspace({
       receiptNumber: generateReceiptNumber(branchId, getReceipts(branchId)),
       items: sale.items,
       subtotal: sale.items.reduce((sum, item) => sum + item.price * item.qty, 0),
-      total: sale.total,
-      profit: sale.profit,
-      discount: sale.discount,
-      storeName: currentSettings.storeName,
-      storePhone: currentSettings.storePhone,
-      customerName: sale.customerName,
-      customerPhone: sale.customerPhone,
-      paymentMethod: sale.paymentMethod,
-      paidAmount: sale.paidAmount,
-      remainingAmount: sale.remainingAmount,
-      debtorName: sale.debtorName,
-      createdAt,
-      updatedAt: createdAt,
+      total: sale.total, profit: sale.profit, discount: sale.discount,
+      storeName: currentSettings.storeName, storePhone: currentSettings.storePhone,
+      customerName: sale.customerName, customerPhone: sale.customerPhone,
+      paymentMethod: sale.paymentMethod, paidAmount: sale.paidAmount, remainingAmount: sale.remainingAmount,
+      debtorName: sale.debtorName, createdAt, updatedAt: createdAt,
       paymentHistory: sale.paidAmount > 0 ? [{ id: generateId(), at: createdAt, amount: sale.paidAmount, kind: "sale" }] : [],
     };
     if (currentSettings.printer?.autoPrint) printReceipt(receipt, currentSettings);
@@ -406,9 +312,7 @@ function BranchWorkspace({
           }),
         })),
       }));
-      saveCategories(next, branchId);
-      setCategoriesUpdatedAt(Date.now(), branchId);
-      return next;
+      saveCategories(next, branchId); setCategoriesUpdatedAt(Date.now(), branchId); return next;
     });
     triggerDebouncedSync();
   }, [branchId, triggerDebouncedSync]);
@@ -424,12 +328,8 @@ function BranchWorkspace({
     if (!result.ok) return result;
     const nextReceipts = receipts.map((receipt) => receipt.id === current.id ? result.receipt : receipt);
     const categoryUpdatedAt = Date.now();
-    setCategories(result.categories);
-    saveCategories(result.categories, branchId);
-    setCategoriesUpdatedAt(categoryUpdatedAt, branchId);
-    setReceipts(nextReceipts);
-    saveReceipts(nextReceipts, branchId);
-    triggerDebouncedSync();
+    setCategories(result.categories); saveCategories(result.categories, branchId); setCategoriesUpdatedAt(categoryUpdatedAt, branchId);
+    setReceipts(nextReceipts); saveReceipts(nextReceipts, branchId); triggerDebouncedSync();
     return result;
   }, [branchId, categories, receipts, triggerDebouncedSync]);
 
@@ -440,34 +340,21 @@ function BranchWorkspace({
     const inventory = reconcileReceiptInventory(categories, current.items, [], { allowZeroStockSale: Boolean(currentSettings.allowZeroStockSale) });
     if (!inventory.ok) return inventory;
     const nextReceipts = receipts.filter((receipt) => receipt.id !== id);
-    setCategories(inventory.categories);
-    saveCategories(inventory.categories, branchId);
-    setCategoriesUpdatedAt(Date.now(), branchId);
-    setReceipts(nextReceipts);
-    saveReceipts(nextReceipts, branchId);
-    triggerDebouncedSync();
+    setCategories(inventory.categories); saveCategories(inventory.categories, branchId); setCategoriesUpdatedAt(Date.now(), branchId);
+    setReceipts(nextReceipts); saveReceipts(nextReceipts, branchId); triggerDebouncedSync();
     return { ok: true, receipt: current, categories: inventory.categories };
   }, [branchId, categories, receipts, triggerDebouncedSync]);
 
-  // ✅ حفظ تعديل المنتج القادم من صفحة المبيعات
   const handleSaveSalesProduct = useCallback((updated: Product) => {
-    const nextCategories = categories.map((cat) => ({
-      ...cat,
-      items: cat.items.map((item) => (item.id === updated.id ? updated : item)),
-    }));
+    const nextCategories = categories.map((cat) => ({ ...cat, items: cat.items.map((item) => (item.id === updated.id ? updated : item)) }));
     handleCategoriesChange(nextCategories);
-    setEditingSalesProduct(null);
-    setEditingSalesVariantId(undefined);
+    setEditingSalesProduct(null); setEditingSalesVariantId(undefined);
   }, [categories, handleCategoriesChange]);
 
   const handleDeleteSalesProduct = useCallback((productId: string) => {
-    const nextCategories = categories.map((cat) => ({
-      ...cat,
-      items: cat.items.filter((item) => item.id !== productId),
-    }));
+    const nextCategories = categories.map((cat) => ({ ...cat, items: cat.items.filter((item) => item.id !== productId) }));
     handleCategoriesChange(nextCategories);
-    setEditingSalesProduct(null);
-    setEditingSalesVariantId(undefined);
+    setEditingSalesProduct(null); setEditingSalesVariantId(undefined);
   }, [categories, handleCategoriesChange]);
 
   return (
@@ -487,7 +374,7 @@ function BranchWorkspace({
             onCompleteSale={handleCompleteSale}
             externalScannerOpen={salesScannerOpen}
             onExternalScannerClose={() => setSalesScannerOpen(false)}
-            onOpenProducts={() => handleNavigate("products")}
+            onOpenProducts={() => setActiveView("products")}
             branches={branches}
             currentBranchId={branchId}
             onSwitchBranch={onSwitchBranch}
@@ -500,14 +387,8 @@ function BranchWorkspace({
             categories={categories}
             onCategoriesChange={handleCategoriesChange}
             onOpenSales={() => setActiveView("sales")}
-            onEditProduct={(product) => {
-              setEditingSalesVariantId(undefined);
-              setEditingSalesProduct(product);
-            }}
-            onEditVariant={(product, variant) => {
-              setEditingSalesVariantId(variant.id);
-              setEditingSalesProduct(product);
-            }}
+            onEditProduct={(product) => requestEditProduct(product)}
+            onEditVariant={(product, variant) => requestEditProduct(product, variant.id)}
           />
         )}
         {activeView === "receipts" && (
@@ -520,6 +401,7 @@ function BranchWorkspace({
             receipts={receipts}
             onCategoriesChange={handleCategoriesChange}
             onReceiptsChange={(next) => { setReceipts(next); saveReceipts(next, branchId); triggerDebouncedSync(); }}
+            onRequestManageProducts={requestManageProducts}
           />
         )}
       </div>
@@ -532,23 +414,30 @@ function BranchWorkspace({
         scannerOpen={salesScannerOpen}
       />
 
-      {/* ✅ نافذة تعديل المنتج/المتغير القادمة من صفحة المبيعات */}
+      {showManageProducts && (
+        <div className="fixed inset-0 z-[70] flex flex-col bg-black animate-fade-in" dir="rtl">
+          <div className="glass-card-strong border-b border-gold/20 px-4 py-3 flex items-center gap-3 shrink-0">
+            <button type="button" onClick={() => setShowManageProducts(false)} className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-muted-foreground" aria-label="العودة">←</button>
+            <h2 className="text-lg font-bold gold-text">إدارة المنتجات</h2>
+          </div>
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <ProductsPage categories={categories} onCategoriesChange={handleCategoriesChange} />
+          </div>
+        </div>
+      )}
+
       {editingSalesProduct && (
         <ProductFormModal
           product={editingSalesProduct}
           categories={categories}
           onSave={handleSaveSalesProduct}
           onDelete={handleDeleteSalesProduct}
-          onClose={() => {
-            setEditingSalesProduct(null);
-            setEditingSalesVariantId(undefined);
-          }}
+          onClose={() => { setEditingSalesProduct(null); setEditingSalesVariantId(undefined); }}
           currency={getSettings(branchId).currency}
           initialVariantId={editingSalesVariantId}
         />
       )}
 
-      {/* ✅ نافذة إدخال كلمة السر للقفل الموحّد */}
       {lockPrompt && (
         <div className="fixed inset-0 z-[200] flex items-start justify-center p-4 pt-6 bg-black/75" dir="rtl">
           <div className="relative glass-card-strong rounded-2xl w-full max-w-xs p-5 animate-slide-up text-center border border-gold/30">
@@ -556,7 +445,7 @@ function BranchWorkspace({
               <Lock size={22} />
             </div>
             <h3 className="text-base font-bold text-ivory mb-2">
-              {lockPrompt.targetView === "reports" ? "صفحة التقارير مقفلة" : "إدارة المنتجات مقفلة"}
+              {lockPrompt.target === "reports" ? "صفحة التقارير مقفلة" : "إدارة المنتجات مقفلة"}
             </h3>
             <p className="text-xs text-muted-foreground mb-3">أدخل كلمة السر للمتابعة</p>
             <input
@@ -567,9 +456,14 @@ function BranchWorkspace({
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   if (lockPrompt.entered === lockPrompt.password) {
-                    const target = lockPrompt.targetView;
+                    const { target, product, variantId } = lockPrompt;
                     setLockPrompt(null);
-                    setActiveView(target);
+                    if (target === "reports") setActiveView("reports");
+                    else if (target === "manage-products") setShowManageProducts(true);
+                    else if (target === "edit-product" && product) {
+                      setEditingSalesVariantId(variantId);
+                      setEditingSalesProduct(product);
+                    }
                   } else {
                     setLockPrompt((p) => p ? { ...p, error: "كلمة السر غير صحيحة" } : p);
                   }
@@ -581,20 +475,19 @@ function BranchWorkspace({
             />
             {lockPrompt.error && <p className="text-[11px] text-red-400 mt-2">{lockPrompt.error}</p>}
             <div className="mt-4 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setLockPrompt(null)}
-                className="py-2.5 rounded-xl bg-white/5 border border-white/10 text-ivory text-xs font-bold"
-              >
-                إلغاء
-              </button>
+              <button type="button" onClick={() => setLockPrompt(null)} className="py-2.5 rounded-xl bg-white/5 border border-white/10 text-ivory text-xs font-bold">إلغاء</button>
               <button
                 type="button"
                 onClick={() => {
                   if (lockPrompt.entered === lockPrompt.password) {
-                    const target = lockPrompt.targetView;
+                    const { target, product, variantId } = lockPrompt;
                     setLockPrompt(null);
-                    setActiveView(target);
+                    if (target === "reports") setActiveView("reports");
+                    else if (target === "manage-products") setShowManageProducts(true);
+                    else if (target === "edit-product" && product) {
+                      setEditingSalesVariantId(variantId);
+                      setEditingSalesProduct(product);
+                    }
                   } else {
                     setLockPrompt((p) => p ? { ...p, error: "كلمة السر غير صحيحة" } : p);
                   }
