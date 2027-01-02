@@ -75,6 +75,7 @@
     "zod": "catalog:"
   },
   "dependencies": {
+    "@capacitor/app": "^7.0.0",
     "@clerk/react": "^6.13.1",
     "@clerk/themes": "^2.4.57",
     "html5-qrcode": "^2.3.8",
