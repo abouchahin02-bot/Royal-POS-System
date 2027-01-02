@@ -1,36 +1,41 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Search,
-  ArrowRight,
   Printer,
   Eye,
   Trash2,
   Calendar,
-  Filter,
-  X,
-  CheckCircle2,
   Clock,
-  Banknote,
-  HandCoins,
 } from "lucide-react";
 import type { CatalogCategory, Receipt } from "../types";
 import { useSettings } from "../context/SettingsContext";
 import { useLanguage } from "../lib/language";
-import { getReceiptNumber } from "../services/invoiceService";
-import InvoiceDetailView from "./InvoiceDetailView";
+import { getReceiptNumber, type InvoiceUpdateResult } from "../services/invoiceService";
+import InvoiceReceiptModal from "./InvoiceReceiptModal";
+import InvoiceEditModal, { type InvoiceEditDraft } from "./InvoiceEditModal";
 import { printReceipt } from "./ReceiptPrinter";
 
 interface ReceiptsPageProps {
   receipts: Receipt[];
   categories: CatalogCategory[];
-  onUpdateReceipt: (updated: Receipt) => void;
-  onDeleteReceipt: (id: string) => void;
+  onUpdateReceipt: (id: string, draft: InvoiceEditDraft) => InvoiceUpdateResult;
+  onDeleteReceipt: (id: string) => InvoiceUpdateResult;
 }
 
 function toLatinDigits(value: string): string {
   return value
     .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
     .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
+function formatLatinDateTime(ts: number): string {
+  const d = new Date(ts);
+  const day = String(d.getDate()).padStart(2, "0");
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const year = d.getFullYear();
+  const hours = String(d.getHours()).padStart(2, "0");
+  const minutes = String(d.getMinutes()).padStart(2, "0");
+  return `${day}/${month}/${year} ${hours}:${minutes}`;
 }
 
 export default function ReceiptsPage({
@@ -45,16 +50,48 @@ export default function ReceiptsPage({
   const [searchTerm, setSearchTerm] = useState("");
   const [filterType, setFilterType] = useState<"all" | "cash" | "credit" | "partial">("all");
   const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null);
+  const [editingReceipt, setEditingReceipt] = useState<Receipt | null>(null);
+  const [editError, setEditError] = useState<string>("");
+  const pushedRef = useRef(false);
+
+  useEffect(() => {
+    const onPop = () => {
+      if (pushedRef.current) {
+        pushedRef.current = false;
+        if (editingReceipt) setEditingReceipt(null);
+        else setSelectedReceiptId(null);
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [editingReceipt]);
+
+  const openReceipt = (id: string) => {
+    setSelectedReceiptId(id);
+    if (!pushedRef.current) {
+      pushedRef.current = true;
+      window.history.pushState({ receiptModal: true }, "");
+    }
+  };
+
+  const closeReceipt = () => {
+    if (pushedRef.current) {
+      pushedRef.current = false;
+      window.history.back();
+    } else {
+      setSelectedReceiptId(null);
+    }
+  };
 
   const filtered = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
+    const q = toLatinDigits(searchTerm.trim().toLowerCase());
     return receipts.filter((r) => {
       if (filterType !== "all" && (r.paymentMethod ?? "cash") !== filterType) return false;
       if (!q) return true;
-      const num = getReceiptNumber(r).toLowerCase();
-      const debtor = (r.debtorName ?? "").toLowerCase();
-      const phone = (r.customerPhone ?? "").toLowerCase();
-      const items = r.items.map((i) => i.name.toLowerCase()).join(" ");
+      const num = toLatinDigits(getReceiptNumber(r).toLowerCase());
+      const debtor = toLatinDigits((r.debtorName ?? "").toLowerCase());
+      const phone = toLatinDigits((r.customerPhone ?? "").toLowerCase());
+      const items = toLatinDigits(r.items.map((i) => i.name.toLowerCase()).join(" "));
       return num.includes(q) || debtor.includes(q) || phone.includes(q) || items.includes(q);
     });
   }, [receipts, searchTerm, filterType]);
@@ -64,51 +101,52 @@ export default function ReceiptsPage({
     : null;
 
   const handleDelete = (id: string) => {
-    if (!window.confirm(t("هل أنت متأكد من حذف هذه الفاتورة؟ سيتم استرجاع المخزون.", "Delete this invoice? Stock will be restored."))) return;
-    onDeleteReceipt(id);
+    const result = onDeleteReceipt(id);
+    if (!result.ok) {
+      window.alert(toLatinDigits(result.error ?? t("تعذر حذف الفاتورة.", "Could not delete invoice.")));
+      return;
+    }
     if (selectedReceiptId === id) setSelectedReceiptId(null);
+    if (editingReceipt?.id === id) setEditingReceipt(null);
+  };
+
+  const handleSaveEdit = async (draft: InvoiceEditDraft) => {
+    if (!editingReceipt) return;
+    setEditError("");
+    const result = onUpdateReceipt(editingReceipt.id, draft);
+    if (!result.ok) {
+      setEditError(toLatinDigits(result.error ?? t("تعذر حفظ التعديلات.", "Could not save changes.")));
+      return;
+    }
+    setEditingReceipt(null);
   };
 
   if (selectedReceipt) {
     return (
-      <InvoiceDetailView
-        receipt={selectedReceipt}
-        receiptNumber={getReceiptNumber(selectedReceipt)}
-        settings={settings}
-        currency={settings.currency}
-        editHistory={selectedReceipt.editHistory ?? []}
-        onBack={() => setSelectedReceiptId(null)}
-        onEdit={() => {
-          window.alert(t("لتعديل الفاتورة، يمكنك فتحها من صفحة الفواتير.", "To edit, open it from the invoices page."));
-        }}
-        onDirectPrint={() => printReceipt(selectedReceipt, settings)}
-        onDownload={() => {
-          const lines = [
-            `${t("فاتورة:", "Invoice:")} ${getReceiptNumber(selectedReceipt)}`,
-            `${t("التاريخ:", "Date:")} ${new Date(selectedReceipt.createdAt).toLocaleString(language === "ar" ? "ar-DZ" : "en-GB")}`,
-            `${t("الإجمالي:", "Total:")} ${selectedReceipt.total.toFixed(2)} ${settings.currency}`,
-            `${t("المدفوع:", "Paid:")} ${(selectedReceipt.paidAmount ?? 0).toFixed(2)} ${settings.currency}`,
-            `${t("المتبقي:", "Remaining:")} ${(selectedReceipt.remainingAmount ?? 0).toFixed(2)} ${settings.currency}`,
-            `--- ${t("الأصناف", "Items")} ---`,
-            ...selectedReceipt.items.map((item) => `${item.name} × ${item.qty} = ${(item.price * item.qty).toFixed(2)} ${settings.currency}`),
-          ].join("\n");
-          const blob = new Blob([lines], { type: "text/plain;charset=utf-8" });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = `invoice-${getReceiptNumber(selectedReceipt)}.txt`;
-          a.click();
-          URL.revokeObjectURL(url);
-        }}
-        onShare={async () => {
-          const text = `${t("فاتورة", "Invoice")} ${getReceiptNumber(selectedReceipt)} - ${t("الإجمالي", "Total")}: ${selectedReceipt.total.toFixed(2)} ${settings.currency} - ${t("المتبقي", "Remaining")}: ${(selectedReceipt.remainingAmount ?? 0).toFixed(2)} ${settings.currency}`;
-          if (typeof navigator.share === "function") {
-            try { await navigator.share({ title: t("فاتورة", "Invoice"), text }); } catch {}
-          } else {
-            window.alert(text);
-          }
-        }}
-      />
+      <>
+        <InvoiceReceiptModal
+          receipt={selectedReceipt}
+          categories={categories}
+          onClose={closeReceipt}
+          onEdit={(r) => setEditingReceipt(r)}
+          onDelete={(id) => handleDelete(id)}
+          skipDeleteConfirm={false}
+        />
+        {editingReceipt && (
+          <InvoiceEditModal
+            receipt={editingReceipt}
+            receiptNumber={toLatinDigits(getReceiptNumber(editingReceipt))}
+            categories={categories}
+            currency={settings.currency}
+            onClose={() => {
+              setEditingReceipt(null);
+              setEditError("");
+            }}
+            onSave={handleSaveEdit}
+            validationError={editError}
+          />
+        )}
+      </>
     );
   }
 
@@ -162,26 +200,28 @@ export default function ReceiptsPage({
           filtered.map((r) => {
             const remaining = Math.max(0, r.remainingAmount ?? 0);
             const isSettled = remaining <= 0.005;
+            const receiptNum = toLatinDigits(getReceiptNumber(r));
+            const totalStr = toLatinDigits(r.total.toFixed(2));
+            const remainingStr = toLatinDigits(remaining.toFixed(2));
+            const dateStr = formatLatinDateTime(r.createdAt);
             return (
               <div key={r.id} className="glass-card rounded-xl p-3 border border-white/10">
                 <div className="flex items-start justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => setSelectedReceiptId(r.id)}
+                    onClick={() => openReceipt(r.id)}
                     className="min-w-0 flex-1 text-right"
                   >
-                    <p className="text-sm font-bold text-gold numeric">{getReceiptNumber(r)}</p>
+                    <p className="text-sm font-bold text-gold numeric" dir="ltr">{receiptNum}</p>
                     <p className="text-[10px] text-muted-foreground numeric mt-0.5 flex items-center gap-1">
                       <Clock size={10} />
-                      {new Date(r.createdAt).toLocaleString(language === "ar" ? "ar-DZ" : "en-GB", {
-                        day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
-                      })}
+                      <span dir="ltr">{dateStr}</span>
                     </p>
                     {r.debtorName && (
                       <p className="text-[10px] text-ivory/80 truncate mt-0.5">{t("العميل:", "Customer:")} {r.debtorName}</p>
                     )}
-                    <p className="text-[10px] text-muted-foreground numeric mt-0.5">
-                      {t(`${r.items.length} صنف`, `${r.items.length} items`)} · {r.total.toFixed(2)} {settings.currency}
+                    <p className="text-[10px] text-muted-foreground numeric mt-0.5" dir="ltr">
+                      {t(`${r.items.length} صنف`, `${r.items.length} items`)} · {totalStr} {settings.currency}
                     </p>
                   </button>
 
@@ -190,13 +230,13 @@ export default function ReceiptsPage({
                       isSettled
                         ? "bg-emerald-500/15 text-emerald-300 border border-emerald-400/30"
                         : "bg-red-500/15 text-red-300 border border-red-400/30"
-                    }`}>
-                      {isSettled ? t("مسددة", "Paid") : t(`متبقي ${remaining.toFixed(2)}`, `Due ${remaining.toFixed(2)}`)}
+                    }`} dir="ltr">
+                      {isSettled ? t("مسددة", "Paid") : t(`متبقي ${remainingStr}`, `Due ${remainingStr}`)}
                     </span>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => setSelectedReceiptId(r.id)}
+                        onClick={() => openReceipt(r.id)}
                         className="p-1.5 rounded-lg bg-gold/10 border border-gold/25 text-gold"
                         title={t("عرض", "View")}
                       >
