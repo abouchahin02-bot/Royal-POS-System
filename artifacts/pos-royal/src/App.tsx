@@ -1,5 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { Lock } from "lucide-react";
+import { App as CapacitorApp } from "@capacitor/app";
+import { Capacitor } from "@capacitor/core";
 import { SettingsProvider } from "./context/SettingsContext";
 import { CartProvider } from "./context/CartContext";
 import BottomNav, { type ActiveView } from "./components/BottomNav";
@@ -16,18 +18,37 @@ import SyncIndicator from "./components/SyncIndicator";
 import BranchSelector from "./components/BranchSelector";
 import type { Branch, CatalogCategory, Receipt, CartItem, PaymentMethod, Product } from "./types";
 import {
-  getActiveBranchId, getBranches, getCategories, getCategoriesUpdatedAt,
-  getLastSyncedAt, getReceipts, getSettings, getSettingsUpdatedAt,
-  renameBranch, saveActiveBranchId, saveCategories, saveReceipts,
-  setCategoriesUpdatedAt, hydrateLocalDataFromIndexedDB,
-  requestPersistentLocalStorage, generateId, generateReceiptNumber,
+  getActiveBranchId,
+  getBranches,
+  getCategories,
+  getCategoriesUpdatedAt,
+  getLastSyncedAt,
+  getReceipts,
+  getSettings,
+  getSettingsUpdatedAt,
+  renameBranch,
+  saveActiveBranchId,
+  saveCategories,
+  saveReceipts,
+  setCategoriesUpdatedAt,
+  hydrateLocalDataFromIndexedDB,
+  requestPersistentLocalStorage,
+  generateId,
+  generateReceiptNumber,
 } from "./services/localDB";
 import { createBranch, syncBranchDirectory } from "./services/branchService";
 import { syncNow, pullSync, type SyncStatus } from "./services/syncService";
 import { printReceipt } from "./components/ReceiptPrinter";
 import { applyInvoiceEdit, reconcileReceiptInventory, type InvoiceUpdateResult } from "./services/invoiceService";
+import type { InvoiceEditDraft } from "./components/InvoiceEditModal";
 
 const SYNC_DEBOUNCE_MS = 3000;
+
+function toLatinDigits(value: string): string {
+  return value
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
 
 function BranchGate() {
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -153,6 +174,54 @@ function BranchWorkspace({ branch, branches, onSwitchBranch, onCreateBranch, onR
   categoriesRef.current = categories;
   receiptsRef.current = receipts;
 
+  // ── Capacitor: التعامل مع زر الرجوع في أندرويد ──
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let listener: { remove: () => void } | null = null;
+
+    const setup = async () => {
+      try {
+        listener = await CapacitorApp.addListener("backButton", ({ canGoBack }) => {
+          // 1) إذا كان هناك مودال مفتوح (قفل أو إدارة منتجات أو تعديل منتج) → أغلقه
+          if (lockPrompt) {
+            setLockPrompt(null);
+            return;
+          }
+          if (showManageProducts) {
+            setShowManageProducts(false);
+            return;
+          }
+          if (editingSalesProduct) {
+            setEditingSalesProduct(null);
+            setEditingSalesVariantId(undefined);
+            return;
+          }
+          // 2) إذا كنا في تبويب غير "sales" → ارجع إلى "sales"
+          if (activeView !== "sales") {
+            setActiveView("sales");
+            return;
+          }
+          // 3) إذا كان المتصفح يستطيع الرجوع → استخدم history.back()
+          if (canGoBack) {
+            window.history.back();
+            return;
+          }
+          // 4) في الجذر → اخرج من التطبيق
+          void CapacitorApp.exitApp();
+        });
+      } catch {
+        // تجاهل الأخطاء إن لم يكن البلجن متاحاً
+      }
+    };
+
+    void setup();
+
+    return () => {
+      listener?.remove();
+    };
+  }, [lockPrompt, showManageProducts, editingSalesProduct, activeView]);
+
   const getLocalState = useCallback(() => ({
     categories: categoriesRef.current, receipts: receiptsRef.current, settings: getSettings(branchId),
     categoriesUpdatedAt: getCategoriesUpdatedAt(branchId), settingsUpdatedAt: getSettingsUpdatedAt(branchId),
@@ -241,7 +310,6 @@ function BranchWorkspace({ branch, branches, onSwitchBranch, onCreateBranch, onR
     return (s.inventoryPassword ?? "").trim() || (s.reportsPassword ?? "").trim();
   }, [branchId]);
 
-  // ✅ إدارة المنتجات من صفحة المزيد: تُقفل
   const requestManageProducts = useCallback(() => {
     const required = getUnifiedPassword();
     if (required.length > 0) {
@@ -251,7 +319,6 @@ function BranchWorkspace({ branch, branches, onSwitchBranch, onCreateBranch, onR
     setShowManageProducts(true);
   }, [getUnifiedPassword]);
 
-  // ✅ الضغط المطول على منتج/متغير: يُقفل
   const requestEditProduct = useCallback((product: Product, variantId?: string) => {
     const required = getUnifiedPassword();
     if (required.length > 0) {
@@ -262,7 +329,6 @@ function BranchWorkspace({ branch, branches, onSwitchBranch, onCreateBranch, onR
     setEditingSalesProduct(product);
   }, [getUnifiedPassword]);
 
-  // ✅ التنقل: التقارير فقط محمية (صفحة المواد لا تُقفل)
   const handleNavigate = useCallback((nextView: ActiveView) => {
     if (nextView === "reports") {
       const required = getUnifiedPassword();
@@ -317,13 +383,20 @@ function BranchWorkspace({ branch, branches, onSwitchBranch, onCreateBranch, onR
     triggerDebouncedSync();
   }, [branchId, triggerDebouncedSync]);
 
-  const handleUpdateReceipt = useCallback((updated: Receipt): InvoiceUpdateResult => {
-    const current = receipts.find((receipt) => receipt.id === updated.id);
+  const handleUpdateReceipt = useCallback((id: string, draft: InvoiceEditDraft): InvoiceUpdateResult => {
+    const safeId = toLatinDigits(String(id ?? ""));
+    const current = receipts.find((receipt) => receipt.id === id || receipt.id === safeId);
     if (!current) return { ok: false, error: "تعذر العثور على الفاتورة. أعد فتح سجل الفواتير." };
     const currentSettings = getSettings(branchId);
     const result = applyInvoiceEdit(categories, current, {
-      items: updated.items, paymentMethod: updated.paymentMethod ?? "cash", paidAmount: updated.paidAmount ?? updated.total,
-      customerName: updated.customerName, debtorName: updated.debtorName, customerPhone: updated.customerPhone, notes: updated.notes, discount: updated.discount,
+      items: draft.items,
+      paymentMethod: draft.paymentMethod,
+      paidAmount: draft.paidAmount,
+      customerName: draft.customerName,
+      debtorName: draft.debtorName,
+      customerPhone: draft.customerPhone,
+      notes: draft.notes,
+      discount: draft.discount,
     }, Date.now(), { allowZeroStockSale: Boolean(currentSettings.allowZeroStockSale) });
     if (!result.ok) return result;
     const nextReceipts = receipts.map((receipt) => receipt.id === current.id ? result.receipt : receipt);
@@ -334,12 +407,13 @@ function BranchWorkspace({ branch, branches, onSwitchBranch, onCreateBranch, onR
   }, [branchId, categories, receipts, triggerDebouncedSync]);
 
   const handleDeleteReceipt = useCallback((id: string): InvoiceUpdateResult => {
-    const current = receipts.find((receipt) => receipt.id === id);
+    const safeId = toLatinDigits(String(id ?? ""));
+    const current = receipts.find((receipt) => receipt.id === id || receipt.id === safeId);
     if (!current) return { ok: false, error: "تعذر العثور على الفاتورة." };
     const currentSettings = getSettings(branchId);
     const inventory = reconcileReceiptInventory(categories, current.items, [], { allowZeroStockSale: Boolean(currentSettings.allowZeroStockSale) });
     if (!inventory.ok) return inventory;
-    const nextReceipts = receipts.filter((receipt) => receipt.id !== id);
+    const nextReceipts = receipts.filter((receipt) => receipt.id !== current.id);
     setCategories(inventory.categories); saveCategories(inventory.categories, branchId); setCategoriesUpdatedAt(Date.now(), branchId);
     setReceipts(nextReceipts); saveReceipts(nextReceipts, branchId); triggerDebouncedSync();
     return { ok: true, receipt: current, categories: inventory.categories };
@@ -392,7 +466,12 @@ function BranchWorkspace({ branch, branches, onSwitchBranch, onCreateBranch, onR
           />
         )}
         {activeView === "receipts" && (
-          <ReceiptsPage receipts={receipts} categories={categories} onUpdateReceipt={handleUpdateReceipt} onDeleteReceipt={handleDeleteReceipt} />
+          <ReceiptsPage
+            receipts={receipts}
+            categories={categories}
+            onUpdateReceipt={handleUpdateReceipt}
+            onDeleteReceipt={handleDeleteReceipt}
+          />
         )}
         {activeView === "reports" && <ReportsPage receipts={receipts} categories={categories} />}
         {activeView === "more" && (
@@ -452,10 +531,10 @@ function BranchWorkspace({ branch, branches, onSwitchBranch, onCreateBranch, onR
               type="password"
               autoFocus
               value={lockPrompt.entered}
-              onChange={(e) => setLockPrompt((p) => p ? { ...p, entered: e.target.value, error: "" } : p)}
+              onChange={(e) => setLockPrompt((p) => p ? { ...p, entered: toLatinDigits(e.target.value), error: "" } : p)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
-                  if (lockPrompt.entered === lockPrompt.password) {
+                  if (toLatinDigits(lockPrompt.entered) === toLatinDigits(lockPrompt.password)) {
                     const { target, product, variantId } = lockPrompt;
                     setLockPrompt(null);
                     if (target === "reports") setActiveView("reports");
@@ -479,7 +558,7 @@ function BranchWorkspace({ branch, branches, onSwitchBranch, onCreateBranch, onR
               <button
                 type="button"
                 onClick={() => {
-                  if (lockPrompt.entered === lockPrompt.password) {
+                  if (toLatinDigits(lockPrompt.entered) === toLatinDigits(lockPrompt.password)) {
                     const { target, product, variantId } = lockPrompt;
                     setLockPrompt(null);
                     if (target === "reports") setActiveView("reports");
